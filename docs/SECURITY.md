@@ -55,6 +55,10 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
   result), before each is made; every picture is within `Max_Side` and `Max_Frame_Pixels`. The one
   `Imagelib.Scale` call is charged in advance and is not interruptible; conversion and orientation check
   cancellation every row.
+- MP4 and QuickTime: each track reserves `6 x 4096 + 1024` bytes for its sample-table windows and state
+  before it is parsed; sample tables are never loaded whole, so a table of any length costs the same memory.
+  Tracks beyond `Max_Tracks` are ignored with `Track_Limit`. Codec configurations are within
+  `Max_Metadata_Field`.
 - GIF comments kept as tags are charged their length plus 64 bytes against `Max_Metadata_Bytes`.
 
 ## Work units
@@ -72,6 +76,7 @@ A work budget is charged before work is done and is never charged zero for a ste
 | GIF frame | packet bytes + canvas pixels, + 1 per giflib event |
 | Rendering | visible pixels for conversion, again for orientation, source + output pixels for scaling |
 | EBML element walk | 1 per element header, plus bytes read; CRC-32 verification charges the bytes covered |
+| MP4 box walk and tables | 1 per box header and per sample entry and edit, 1 per table entry validated at open (`stts`, `ctts`, `stsc`, `stss`), plus bytes read; per packet 1, plus 1 per sample skipped inside a chunk and per time run crossed; a seek 1 per sync sample examined |
 | IVF frame walk | bytes read, as for every demultiplexer; the key-frame scan for seeking is bounded by `Max_Seek_Scan_Bytes` and `Max_Seek_Scan_Packets` |
 | VP8 frame | 384 per macroblock of each row decoded, 256 per macroblock of each row loop-filtered |
 | VP9 frame | 6144 per 64x64 superblock of each tile row decoded, 4096 per superblock of each row loop-filtered |

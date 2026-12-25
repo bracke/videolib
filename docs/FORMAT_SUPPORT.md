@@ -17,8 +17,8 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | gif | verified |
 | matroska | verified |
 | webm | verified |
-| mp4 | planned |
-| quicktime | planned |
+| mp4 | verified |
+| quicktime | verified |
 | ogg | unsupported |
 | mpeg_ts | unsupported |
 | mpeg_ps | unsupported |
@@ -40,6 +40,11 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | matroska | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | webm | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | webm | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
+| mp4 | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| mp4 | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
+| mp4 | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
+| quicktime | raw_video | 'raw ' 24-bit RGB, rows padded to an even length |
+| quicktime | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 
 ### Features
 
@@ -160,6 +165,42 @@ through `Videolib.Packets.Create`.
 - WebM: only VP8, VP9, AV1, Vorbis, Opus and WebVTT tracks; another codec, content compression or
   Attachments are a violation (`Mkv_Webm_Violation`): the track is refused, attachments are ignored.
 
+### MP4 and QuickTime (M7)
+
+- ISO base media file format box structure (`ftyp` brands; no `ftyp` or brand `qt  ` is QuickTime): 32-bit,
+  64-bit (`size` 1) and to-the-end (`size` 0) sizes, `uuid` boxes, the QuickTime four-byte terminator; every
+  box checked against its parent, nesting bounded by `Max_Parse_Depth`. One `moov`, before or after the media
+  data; `free`, `skip`, `wide` and unknown boxes skipped. On a forward-only source the movie box must come
+  first (`Not_Seekable` otherwise).
+- Movie and track headers versions 0 and 1 (all-ones durations are unknown), track enabled flag, display size,
+  `mdhd` language, handlers `vide`, `soun`, `text`, `sbtl`, `subt`; other handlers are reported as other tracks
+  without packets.
+- Sample tables: `stts`, `ctts` (version 1 signed; version 0 signed in QuickTime, unsigned in MP4), `stss`
+  (absent: every sample is a sync sample), `stsc`, `stsz` and `stz2` (4, 8 and 16-bit), `stco` and `co64`. The
+  tables are read through 4 KiB windows, never loaded whole; their counts, order and coverage are checked
+  (`Mp4_Bad_Sample_Table`, the track becomes `Malformed`), and every sample must lie inside a media data box
+  (`Mp4_Sample_Outside_Mdat`). Packets of all selected tracks come in file order with exact PTS, DTS,
+  duration, sync flag, offset and sample index.
+- Edit lists (`elst` versions 0 and 1): leading empty edits followed by one media edit at rate 1 shift the
+  track's times and set its start and duration; any other edit list is `Unsupported_Feature`
+  (`Mp4_Unsupported_Edit`).
+- Orientation: the track matrix composed with the movie matrix, the eight rotations and mirrorings; any other
+  matrix is noted (`Mp4_Bad_Matrix`) and not applied. `pasp` aspect ratio, `colr` (`nclx`, `nclc`) and `vpcC`
+  colour, `fiel` field order.
+- Sample entries: `raw ` 24-bit RGB (QuickTime), `jpeg` and `mp4v`/`mp4a` with an `esds` object type (MP4RA)
+  mapped to codecs; `vp08` and `vp09` with `vpcC` (VP codec ISO media binding 1.0); `avc1`, `avc3`, `hvc1`,
+  `hev1` (`avcC`/`hvcC` kept as codec configuration, NAL length sizes 1, 2 and 4 as packet framing), `av01`;
+  QuickTime sound descriptions versions 0, 1 and 2, MP4 sound entries; `tx3g` and `text` timed text and other
+  subtitle entries (packets delivered, not parsed into cues: `Unsupported_Codec`).
+- Decoded: MJPEG, VP8 and VP9 in MP4; raw RGB and MJPEG in QuickTime. Other codecs deliver packets without a
+  decode claim.
+- Not supported: fragmented files (`mvex`, `moof`: `Unsupported_Feature`, `Mp4_Fragmented`, until M17),
+  compressed movie headers (`cmov`), data in other files (`Mp4_External_Reference`), more than one sample
+  description in use, protected entries (`encv`, `enca`, `sinf`: `Protected_Content`).
+- Evidence: hand-written files covering each table form, and the 39 published ISO BMFF files of the MPEG file
+  format conformance framework, whose delivered samples match the framework's reference box dumps (fetched at
+  test time, docs/TESTING.md).
+
 ### RGBA rendering (M8)
 
 - Every native format renders to straight RGBA (`Imagelib.Image`): gray, planar YCbCr 4:2:0, 4:2:2 and 4:4:4
@@ -261,7 +302,7 @@ through `Videolib.Packets.Create`.
   follows the active cues through seeks, track changes and discontinuities.
 - Not supported as cues: styled (`S_TEXT/ASS`, `S_TEXT/SSA`, `S_TEXT/USF`), bitmap (`S_VOBSUB`,
   `S_HDMV/PGS`, `S_DVBSUB`) and the WebM `D_WEBVTT/*` layout: these tracks are reported with
-  `Unsupported_Codec`. MP4 timed text joins with M7.
+  `Unsupported_Codec`. MP4 and QuickTime timed text tracks deliver their packets, not cues (M7).
 - Audio packets of a selected track delivered by playback (Matroska, WebM, AVI) with exact times, the codec
   configuration, flush and timing generations, backpressure and a caller-driven audio clock with stall and
   fallback policies. No audio is decoded and no audio device is used.

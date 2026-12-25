@@ -2,6 +2,21 @@
 
 ## 0.1.0-dev (unreleased)
 
+### ISO BMFF, MP4 and QuickTime (M7)
+
+- An MP4 and QuickTime demultiplexer for non-fragmented files: 32-bit, 64-bit and to-the-end box sizes,
+  movie box before or after the media, sample tables read lazily through bounded windows (`stsz`, `stz2`,
+  `stco`, `co64`, signed composition offsets), edit lists with leading empty edits and one media edit,
+  orientation matrices, aspect ratio, colour, QuickTime and MP4 video, sound and text sample entries, `avcC`
+  configuration and NAL length framing. Packets of every selected track come in file order with exact times.
+  Fragmented files, compressed movie headers, external data, protected entries and other edit lists are
+  refused with their diagnostics.
+- Decoded: MJPEG, VP8 and VP9 in MP4; raw RGB and MJPEG in QuickTime.
+- The specification comes from the QuickTime File Format and the box syntax and conformance files of the MPEG
+  File Format Conformance framework, which `fetch_vectors` now downloads with its GPAC box dumps; every
+  delivered sample of its 39 files matches the dumps. Three MP4/MOV files join the fixture catalogue and the
+  fuzz run. Opening beyond the work budget now also reports the `Work_Limit` diagnostic.
+
 ### VP9 profile 0 (M15)
 
 - A VP9 decoder written from the VP9 Bitstream and Decoding Process Specification v0.7: profile 0 key, inter

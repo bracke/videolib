@@ -4,13 +4,14 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M6, M8–M10, M12, M15 and M16 of
+**Status: 0.1.0-dev (milestones M0–M10, M12, M15 and M16 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video, AVI with raw video
-and Motion JPEG, GIF animations, Matroska/WebM with raw video, Motion JPEG, VP8 and VP9, IVF with VP8 and VP9, RGBA
-rendering, frame-exact seeking and stepping, thumbnails, headless playback and subtitles. MP4/MOV (blocked on
-access to ISO/IEC 14496) and the other compressed codecs are planned milestones, not features.
+and Motion JPEG, GIF animations, Matroska/WebM with raw video, Motion JPEG, VP8 and VP9, IVF with VP8 and VP9, MP4
+with Motion JPEG, VP8 and VP9, QuickTime with raw RGB and Motion JPEG, RGBA rendering, frame-exact seeking and
+stepping, thumbnails, headless playback and subtitles. Fragmented MP4, FFV1 and the other compressed codecs are
+planned milestones, not features.
 
 ## What it does now
 
@@ -29,6 +30,10 @@ access to ISO/IEC 14496) and the other compressed codecs are planned milestones,
   with a verified scan fallback, tags, chapters, attachment descriptions, header stripping, WebM
   restrictions), decoding raw video, Motion JPEG, VP8 and VP9 and delivering the packets of the other mapped
   codecs.
+- Reads MP4 and QuickTime files (not fragmented): lazy sample tables of any size, movie box first or last,
+  signed composition offsets, simple edit lists, orientation, aspect and colour, and the packets of every
+  track, decoding Motion JPEG, VP8 and VP9 in MP4 and raw RGB and Motion JPEG in QuickTime; other codecs (AVC,
+  HEVC, AAC, ...) are delivered as packets with their configuration, never decoded.
 - Decodes VP8 (RFC 6386, versions 0 to 3) from IVF, WebM and Matroska: every frame type and prediction mode,
   golden and altref references, hidden frames, segmentation, loop filter, token partitions and size changes,
   bit-exact on the WebM project's 61 test vectors.

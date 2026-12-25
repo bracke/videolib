@@ -2,6 +2,7 @@ with AUnit.Test_Cases;
 with Videolib.Testing.Test_AVI;
 with Videolib.Testing.Test_GIF;
 with Videolib.Testing.Test_Matroska;
+with Videolib.Testing.Test_MP4;
 with Videolib.Testing.Test_Rendering;
 with Videolib.Testing.Test_Seeking;
 with Videolib.Testing.Test_Playback;
@@ -28,6 +29,7 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_AVI.Test);
       Add (Result, new Videolib.Testing.Test_GIF.Test);
       Add (Result, new Videolib.Testing.Test_Matroska.Test);
+      Add (Result, new Videolib.Testing.Test_MP4.Test);
       Add (Result, new Videolib.Testing.Test_Rendering.Test);
       Add (Result, new Videolib.Testing.Test_Seeking.Test);
       Add (Result, new Videolib.Testing.Test_Playback.Test);

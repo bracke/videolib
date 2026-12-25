@@ -1050,8 +1050,7 @@ package body Videolib.Testing.Test_Playback is
          Check (Audio_Not_Decoded (S) and then Count (Events, Audio_Not_Decoded) = 1, "audio not decoded");
          Close (S);
       end;
-      --  Compressed MP4 is not claimed; playback is.
-      Check (Videolib.Capabilities.Container_Support (MP4) /= Videolib.Capabilities.Verified, "no MP4 claim");
+      --  MP4 is claimed only with the codecs that are decoded (M7); AVC in MP4 is not.
       Check (not Videolib.Capabilities.Is_Supported (MP4, AVC), "no MP4 AVC claim");
       Check (Videolib.Capabilities.Feature_Support (Videolib.Capabilities.Synchronous_Playback)
              = Videolib.Capabilities.Verified, "synchronous playback");

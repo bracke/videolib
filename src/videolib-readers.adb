@@ -152,6 +152,12 @@ package body Videolib.Readers is
          when Storage_Error =>
             Status := Out_Of_Memory;
       end;
+      if Status = Over_Limit and then Item.Env.Work.Used >= Item.Env.Work.Limit
+        and then not Videolib.Diagnostics.Contains (Item.Env.Diagnostics, Videolib.Diagnostics.Work_Limit)
+      then
+         Videolib.Diagnostics.Add (Item.Env.Diagnostics, Videolib.Diagnostics.Work_Limit,
+                                   Detail => "opening beyond Max_Work_Units");
+      end if;
       if Status /= Ok then
          Release_Everything (Item);
          return;

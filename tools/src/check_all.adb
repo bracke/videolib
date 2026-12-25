@@ -30,13 +30,12 @@ procedure Check_All is
    Pending  : Natural := 0;
 
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
-   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M8 M9 M10 M12 M15 M16";
+   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M12 M15 M16";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks; M13 and M14 are dropped by
    --  the owner, see docs/ROADMAP.md).
    Open_Milestones : constant array (Positive range <>) of Unbounded_String :=
-     [A ("M7 MP4 and QuickTime"),
-      A ("M11 FFV1"), A ("M17 fragmented MP4"),
+     [A ("M11 FFV1"), A ("M17 fragmented MP4"),
       A ("M18 performance"), A ("M19 release qualification")];
 
    procedure Report (Lane : String; Passed : Boolean) is
@@ -111,7 +110,8 @@ procedure Check_All is
       Pending := Pending + 1;
       Alr_Lane ("M0-01 test suite builds", Root & "/tests", [A ("-n"), A ("build")]);
       --  The external conformance corpora are fetched at test time, never committed (docs/TESTING.md).
-      Report ("M12-01 and M15-01 VP8 and VP9 conformance corpora fetched at their pinned versions and verified",
+      Report ("M7-01, M12-01 and M15-01 MP4, VP8 and VP9 conformance corpora fetched at their pinned versions and"
+              & " verified",
               Run ("fetch_vectors", Root, Tool ("fetch_vectors"), [1 .. 0 => <>]));
       Report ("M0-01 test suite passes (a failure exits nonzero)",
               Run ("tests", Root & "/tests", Exe (Root & "/tests/bin/videolib_tests"), [1 .. 0 => <>]));

@@ -147,6 +147,108 @@ package Videolib_Fixtures.External is
       (new String'("vp80-05-sharpness-1443.ivf"), "0f487aa71d618885ffc9c939fee8a644"),
       (new String'("vp80-05-sharpness-1443.ivf.md5"), "0c19a8169b4d201db364710dc17ab3cf")];
 
+   --  The ISO base media file format conformance files of the MPEG file format conformance framework
+   --  (github.com/MPEGGroup/FileFormatConformance, BSD-3-Clause-Clear) at commit MP4_Commit, with the GPAC box
+   --  dumps the framework publishes for each of them. The files are Git LFS objects served from
+   --  MP4_Media_URL; the dumps are plain files served from MP4_Dump_URL. Both go to MP4_Directory. The
+   --  unfragmented files of at most 2 MiB are taken, with a10-foreman_QCIF-raw, and the fragmented files whose
+   --  refusal is checked; the two zipped files of 64-bit layouts are left out.
+   MP4_Commit    : constant String := "767a5bcb9fa4841d1b3bb0ca112a6e7d4c6bf067";
+   MP4_Media_URL : constant String :=
+     "https://media.githubusercontent.com/media/MPEGGroup/FileFormatConformance/" & MP4_Commit
+     & "/data/file_features/published/isobmff/";
+   MP4_Dump_URL  : constant String :=
+     "https://raw.githubusercontent.com/MPEGGroup/FileFormatConformance/" & MP4_Commit
+     & "/data/file_features/published/isobmff/";
+   MP4_Directory : constant String := "mp4-conformance";
+
+   --  The conformance files with fragments, which are refused before M17.
+   MP4_Fragmented : constant String :=
+     " 10_fragments 21_segment a4-tone-fragmented fragment_random_access-2 fragment-random-access-1+AF8-rev1"
+     & " FX-VY-9436R.3_qhd-variant sg-tl-st ";
+
+   MP4_Media_Files : constant Corpus_Files :=
+     [(new String'("01_simple.mp4"), "21aaa557260d9aa40a3797cddbb8bfe1"),
+      (new String'("02_dref_edts_img.mp4"), "b3977389fcb547d6e120300c376fa17b"),
+      (new String'("03_hinted.mp4"), "905ab1fb840c65a2ef3e00d6992a6e62"),
+      (new String'("04_bifs_video.mp4"), "49cfef85b6b83ecdcad06a890d9c5494"),
+      (new String'("05_bifs_video_protected_v2.mp4"), "a119f7e8f2450deee97942a37d9e565b"),
+      (new String'("06_bifs.mp4"), "cc7fe4187bcb04792bfe1ff3bb320536"),
+      (new String'("07_bifs_sprite.mp4"), "0b36fc6327195c78252ba5031e8cd9a3"),
+      (new String'("08_bifs_carousel_v2.mp4"), "5716dc9d8d56868fa3cf76efb9d46a3e"),
+      (new String'("09_text.mp4"), "5fe3dcd9b71c7abde75110f1cc39a392"),
+      (new String'("12_metas_v2.mp4"), "8f27892078cd1ebb2befdf60f2b658a5"),
+      (new String'("13_long.mp4"), "8c06ddd0fe15cc4f00ba32823af987f4"),
+      (new String'("16_vtt.mp4"), "32eb8f30df0a12cbbbed1f908413aafe"),
+      (new String'("17_negative_ctso.mp4"), "5f4068bc8037c1f15641dbe8cb439274"),
+      (new String'("18_pssh_v2.mp4"), "d114625316391b9312a061679c3c0542"),
+      (new String'("19_ttml.mp4"), "c634afe5e9a4a46ebe7b676ef8f8a7f6"),
+      (new String'("20_stxt.mp4"), "c606629e45caefb43ca74c2e46614984"),
+      (new String'("22_tx3g.mp4"), "6a64cc4c31ea615f6b79d6fb671487da"),
+      (new String'("a1-foreman-QCIF.mp4"), "b9da5db62ee3751e2d3163e0a9ff7ff4"),
+      (new String'("a2-foreman-QCIF-hinted.mp4"), "49f51f7e20e69f02796248ed5900c27b"),
+      (new String'("a3-tone-protected.mp4"), "0ca4e979d1baabb89559d72be35ae372"),
+      (new String'("a3b-tone-deprot.mp4"), "e58e9e4da634ff531b49825795a9e541"),
+      (new String'("a5-foreman-AVC.mp4"), "da114d23f0e95b7f002836a29f0cfc8b"),
+      (new String'("a6_tone_multifile.mp4"), "1e7efbe1f9ff0d4df489e69b24457ad4"),
+      (new String'("a7-tone-oddities.mp4"), "d7f2af6d77225f61b146c7b910fe7ecb"),
+      (new String'("a8-foreman_QCIF_edit.mp4"), "c889092cb2e2ea807e6b96beb385a32d"),
+      (new String'("a9-aac-samplegroups-edit.mp4"), "37a4ed77ee71f0535fdddac1a9a88d0e"),
+      (new String'("a10-foreman_QCIF-raw.mp4"), "3762518688b90bc2234bb81fcd6d0a4f"),
+      (new String'("f1.mp4"), "6138df9c5b0dd2c2c3cae3b7408beb5d"),
+      (new String'("f2.mp4"), "484468147e422150b2fd094bdd0ff063"),
+      (new String'("restricted.mp4"), "f38f51702c2ffca5e2ce273f9f3230cb"),
+      (new String'("rtp_rtcp_reception_hint_tracks_v2.mp4"), "da94ab16200d99c24c4bdb3ab4811795"),
+      (new String'("timed-metadata.mp4"), "ba20172d771195319fef70f93c67af1a"),
+      (new String'("10_fragments.mp4"), "56367e4e66fa48b58edd11ab20558a4b"),
+      (new String'("21_segment.mp4"), "4e014e852cd5dfed00b8482a73bd8141"),
+      (new String'("a4-tone-fragmented.mp4"), "bc0c9b2fbb3962c09e52af779024abf0"),
+      (new String'("fragment_random_access-2.mp4"), "0395050b96deda8e568e5b7a11a9ec6a"),
+      (new String'("fragment-random-access-1+AF8-rev1.mp4"), "515ab2abcff5db65691e6c04974bbc2f"),
+      (new String'("FX-VY-9436R.3_qhd-variant.mp4"), "85e21115fa907829057c24cfc63af372"),
+      (new String'("sg-tl-st.mp4"), "db65750b2a7845307ce433f8b68d742e")];
+
+   MP4_Dump_Files : constant Corpus_Files :=
+     [(new String'("01_simple_gpac.json"), "3508eb7e9e9457f170ad1a49df44d868"),
+      (new String'("02_dref_edts_img_gpac.json"), "6355887e64deec88f10ce63433611f08"),
+      (new String'("03_hinted_gpac.json"), "e930eb9534bef2c697a821e8ca41702a"),
+      (new String'("04_bifs_video_gpac.json"), "0bc5c20ef3ca4c312e995b11302eedaa"),
+      (new String'("05_bifs_video_protected_v2_gpac.json"), "73a38e5ba687c611b4766e4ce1714d5e"),
+      (new String'("06_bifs_gpac.json"), "30958ecb7e8837e49f0c0349de9634a5"),
+      (new String'("07_bifs_sprite_gpac.json"), "b15be55ca92f51e251f90502ca071404"),
+      (new String'("08_bifs_carousel_v2_gpac.json"), "38e2a67edd8104ada4c499a4bf440211"),
+      (new String'("09_text_gpac.json"), "83c5bd24ff4d7ffe991d779ffaeb2790"),
+      (new String'("12_metas_v2_gpac.json"), "beb86da7781715714bafe66ab4cc604b"),
+      (new String'("13_long_gpac.json"), "34acb0dc9e09698a76277b4bad8525e2"),
+      (new String'("16_vtt_gpac.json"), "5fb7cae25ac1ee2198d0a3802beccabe"),
+      (new String'("17_negative_ctso_gpac.json"), "6395b0be76d53c5b774fa4009865c2fc"),
+      (new String'("18_pssh_v2_gpac.json"), "8e6a7636c942577ebded817716a9fd43"),
+      (new String'("19_ttml_gpac.json"), "95752466a0c3eccf629a0aec06dff0df"),
+      (new String'("20_stxt_gpac.json"), "1a55a76d4f550a2814a92e5ee0a2672f"),
+      (new String'("22_tx3g_gpac.json"), "25a85d9b3293db757a1d56d6cfe3c4f9"),
+      (new String'("a1-foreman-QCIF_gpac.json"), "15209068475cd510780ab76f333d269b"),
+      (new String'("a2-foreman-QCIF-hinted_gpac.json"), "d99a54c96c685f4e8497397af31ee381"),
+      (new String'("a3-tone-protected_gpac.json"), "fb61a16183bbdf7667fdcbf4fe260455"),
+      (new String'("a3b-tone-deprot_gpac.json"), "e3ecab211ed690bc8084f1dbd983a9bc"),
+      (new String'("a5-foreman-AVC_gpac.json"), "cb01a99ce13498ae26d7781ae719744e"),
+      (new String'("a6_tone_multifile_gpac.json"), "13ad8a30f250e4bfd2c0f4ed8c3f54d2"),
+      (new String'("a7-tone-oddities_gpac.json"), "78f929e2e3b9f725e20de9ebf9664384"),
+      (new String'("a8-foreman_QCIF_edit_gpac.json"), "32aadf05e41433b1b340745a26231d27"),
+      (new String'("a9-aac-samplegroups-edit_gpac.json"), "49b89eeab1c64fd8064e96c4a160cb9e"),
+      (new String'("a10-foreman_QCIF-raw_gpac.json"), "9b9a1f443141467023533ff2ae64f57e"),
+      (new String'("f1_gpac.json"), "13893ba20a2fbb996c83edbf70644a21"),
+      (new String'("f2_gpac.json"), "fbaa2f0a7cd9f9cfc776cef48166ec9b"),
+      (new String'("restricted_gpac.json"), "ca83c7cf1e1ba1b9ecfdab2f7167ca79"),
+      (new String'("rtp_rtcp_reception_hint_tracks_v2_gpac.json"), "ebbc2b416d938a5f6178479ec0a0ab67"),
+      (new String'("timed-metadata_gpac.json"), "c8e5e8af9631ecb0fb85c0de0eba07c5"),
+      (new String'("10_fragments_gpac.json"), "9e55e49bdec0c31b89e3c6ff9248de81"),
+      (new String'("21_segment_gpac.json"), "cb76b668128361154ed3392074f630c1"),
+      (new String'("a4-tone-fragmented_gpac.json"), "fbda4b5a883352aae76c06af0f30901d"),
+      (new String'("fragment_random_access-2_gpac.json"), "1ee6836ea795fc748f45ccbb15c897c1"),
+      (new String'("fragment-random-access-1+AF8-rev1_gpac.json"), "b5b443aedb63859f99dccec3d4b789d1"),
+      (new String'("FX-VY-9436R.3_qhd-variant_gpac.json"), "63bc5f95d541e073960958b698bc475e"),
+      (new String'("sg-tl-st_gpac.json"), "7f22b689b31d0ffb6a5024a22cc58121")];
+
    --  The VP9 test vectors of the libvpx project, as listed in test/test-data.sha1 at libvpx commit VP9_Commit:
    --  every vp90-2 stream with the MD5 digests of its decoded frames, and the invalid-* streams with their libvpx
    --  result files. The movie clips (tos, sintel, bbb) are left out. fetch_vectors downloads each file from
