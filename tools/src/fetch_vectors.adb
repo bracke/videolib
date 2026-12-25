@@ -10,10 +10,10 @@ with Videolib_Tool_Support;
 --
 --     alr --chdir=tools exec -- ./bin/fetch_vectors [--verify]
 --
---  Clones each corpus with git into tests/fixtures/external (a directory git ignores), checks out the pinned
---  commit and verifies every file against the digests in Videolib_Fixtures.External. A corpus already present
---  is only verified. --verify never fetches. The exit status is nonzero when a corpus cannot be fetched or a
---  file is missing or differs.
+--  Clones the VP8 corpus with git into tests/fixtures/external (a directory git ignores) and checks out the pinned
+--  commit; downloads each VP9 file that is missing or differs with curl. Every file is then verified against the
+--  digests in Videolib_Fixtures.External. A git corpus already present is only verified. --verify never fetches.
+--  The exit status is nonzero when a corpus cannot be fetched or a file is missing or differs.
 procedure Fetch_Vectors is
    use Ada.Strings.Unbounded;
    package Processes renames Project_Tools.Processes;
@@ -65,8 +65,74 @@ procedure Fetch_Vectors is
          end if;
       end;
    end Corpus;
+
+   --  A corpus served as individual files: download every file that is missing or differs, in batches of one
+   --  curl run each, then verify the whole directory.
+   procedure Downloaded_Corpus (Name, Base_URL : String; Files : External.Corpus_Files) is
+      Target : constant String := Base & "/" & Name;
+      Batch  : constant := 40;
+      Wanted : Processes.Argument_Vectors.Vector;
+      Count  : Natural := 0;
+      Fetched : Natural := 0;
+
+      procedure Fetch_Batch is
+      begin
+         if Count = 0 then
+            return;
+         end if;
+         if Processes.Run_Status ("download " & Name, Target, Processes.Locate_Command ("curl"), Wanted) /= 0 then
+            Ada.Text_IO.Put_Line ("fetch_vectors: could not download part of " & Name & " from " & Base_URL);
+            Failures := Failures + 1;
+         end if;
+         Fetched := Fetched + Count;
+         Wanted.Clear;
+         Count := 0;
+      end Fetch_Batch;
+   begin
+      if not Verify then
+         Ada.Directories.Create_Path (Target);
+         for F of Files loop
+            if not External.Matches (Target, F) then
+               if Count = 0 then
+                  Wanted.Append (A ("--fail"));
+                  Wanted.Append (A ("--silent"));
+                  Wanted.Append (A ("--show-error"));
+                  Wanted.Append (A ("--location"));
+               end if;
+               Wanted.Append (A ("--output"));
+               Wanted.Append (A (F.Name.all));
+               Wanted.Append (A (Base_URL & F.Name.all));
+               Count := Count + 1;
+               if Count = Batch then
+                  Fetch_Batch;
+               end if;
+            end if;
+         end loop;
+         Fetch_Batch;
+         if Fetched > 0 then
+            Ada.Text_IO.Put_Line ("fetch_vectors: " & Name & ": downloaded "
+                                  & Videolib_Tool_Support.Image (Long_Long_Integer (Fetched)) & " files");
+         end if;
+      elsif not Ada.Directories.Exists (Target) then
+         Ada.Text_IO.Put_Line ("fetch_vectors: " & Name & " is missing");
+         Failures := Failures + 1;
+         return;
+      end if;
+      declare
+         Bad : constant String := External.Mismatches (Target, Files);
+      begin
+         if Bad = "" then
+            Ada.Text_IO.Put_Line ("fetch_vectors: " & Name & " verified ("
+                                  & Videolib_Tool_Support.Image (Long_Long_Integer (Files'Length)) & " files)");
+         else
+            Ada.Text_IO.Put_Line ("fetch_vectors: " & Name & " differs from the pinned corpus: " & Bad);
+            Failures := Failures + 1;
+         end if;
+      end;
+   end Downloaded_Corpus;
 begin
    Corpus (External.VP8_Directory, External.VP8_Repository, External.VP8_Commit, External.VP8_Files);
+   Downloaded_Corpus (External.VP9_Directory, External.VP9_Base_URL, External.VP9_Files);
    if Failures > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    end if;

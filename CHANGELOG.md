@@ -2,6 +2,17 @@
 
 ## 0.1.0-dev (unreleased)
 
+### VP9 profile 0 (M15)
+
+- A VP9 decoder written from the VP9 Bitstream and Decoding Process Specification v0.7: profile 0 key, inter
+  and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound
+  and scaled prediction, every block and transform size including lossless, segmentation, loop filter, tiles
+  and probability adaptation, bound to IVF, WebM and Matroska. Profiles 1 to 3 are `Unsupported_Profile`.
+- `fetch_vectors` downloads the libvpx VP9 test vectors listed at a pinned libvpx commit and verifies every
+  file; all 304 vp90-2 streams decode to their frame digests and the 20 invalid streams end with a status.
+  `fuzz_video --vp9` mutates eight of them, and `check_all` runs it. Fixed: a finite Matroska Duration whose
+  scaled value overflows raised a validity check instead of being ignored (found by that fuzz run).
+
 ### VP8 and IVF (M12)
 
 - IVF demultiplexer (DKIF version 0, 64-bit timestamps in scale / rate units, lazy key-frame index for

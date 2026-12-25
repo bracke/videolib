@@ -12,7 +12,8 @@ package body Videolib.Capabilities is
    Bindings : constant array (Positive range <>) of Binding_Entry :=
      [(Y4M, Raw_Video, Verified), (AVI, Raw_Video, Verified), (AVI, MJPEG, Verified),
       (GIF, GIF_Animation, Verified), (Matroska, Raw_Video, Verified), (Matroska, MJPEG, Verified),
-      (IVF, VP8, Verified), (WebM, VP8, Verified), (Matroska, VP8, Verified)];
+      (IVF, VP8, Verified), (WebM, VP8, Verified), (Matroska, VP8, Verified), (IVF, VP9, Verified),
+      (WebM, VP9, Verified), (Matroska, VP9, Verified)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
@@ -56,6 +57,11 @@ package body Videolib.Capabilities is
               "RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies,"
               & " hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at"
               & " key frames; YUV420_8 cropped to the frame size",
+            when VP9 =>
+              "profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and"
+              & " show_existing_frame, eight reference slots, compound and scaled prediction, all block and"
+              & " transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size"
+              & " changes; YUV420_8 cropped to the frame size, one picture per packet",
             when others => ""));
 
    function Level_Image (Level : Support_Level) return String is

@@ -1595,14 +1595,10 @@ package body Videolib.Internal.Containers.Matroska is
          end;
       end loop;
 
-      if G.Has_Duration then
-         declare
-            Ns : constant Long_Float := G.Duration * Long_Float (D.Scale);
-         begin
-            if Ns < Long_Float (Tick'Last) / 2.0 then
-               Info.Duration := Videolib.Timestamps.At_Tick (Tick (Long_Float'Rounding (Ns)));
-            end if;
-         end;
+      --  A finite Duration can still overflow when scaled: compare before multiplying.
+      if G.Has_Duration and then G.Duration < Long_Float (Tick'Last) / 2.0 / Long_Float (D.Scale) then
+         Info.Duration :=
+           Videolib.Timestamps.At_Tick (Tick (Long_Float'Rounding (G.Duration * Long_Float (D.Scale))));
       end if;
       D.Cues_Valid := not D.Cues.Is_Empty;
       Info.Seekable := Can_Seek;

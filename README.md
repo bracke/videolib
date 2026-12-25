@@ -4,11 +4,11 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M6, M8–M10, M12 and M16 of
+**Status: 0.1.0-dev (milestones M0–M6, M8–M10, M12, M15 and M16 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video, AVI with raw video
-and Motion JPEG, GIF animations, Matroska/WebM with raw video, Motion JPEG and VP8, IVF with VP8, RGBA
+and Motion JPEG, GIF animations, Matroska/WebM with raw video, Motion JPEG, VP8 and VP9, IVF with VP8 and VP9, RGBA
 rendering, frame-exact seeking and stepping, thumbnails, headless playback and subtitles. MP4/MOV (blocked on
 access to ISO/IEC 14496) and the other compressed codecs are planned milestones, not features.
 
@@ -27,10 +27,14 @@ access to ISO/IEC 14496) and the other compressed codecs are planned milestones,
   sync points.
 - Reads Matroska and WebM (all lacing modes, unknown-size Segments and Clusters, CRC-32, SeekHead, cues
   with a verified scan fallback, tags, chapters, attachment descriptions, header stripping, WebM
-  restrictions), decoding raw video, Motion JPEG and VP8 and delivering the packets of the other mapped codecs.
+  restrictions), decoding raw video, Motion JPEG, VP8 and VP9 and delivering the packets of the other mapped
+  codecs.
 - Decodes VP8 (RFC 6386, versions 0 to 3) from IVF, WebM and Matroska: every frame type and prediction mode,
   golden and altref references, hidden frames, segmentation, loop filter, token partitions and size changes,
   bit-exact on the WebM project's 61 test vectors.
+- Decodes VP9 profile 0 from IVF, WebM and Matroska: key, inter and intra-only frames, superframes, hidden
+  and shown-again frames, compound and scaled references, every block and transform size, lossless,
+  segmentation, loop filter, tiles and size changes, bit-exact on libvpx's 304 vp90-2 test vectors.
 - Plays video (`Videolib.Playback`) on a monotonic or caller clock, synchronously or with one worker task:
   rates, pause, seek, steps, track switching, explicit looping and events (`examples/play_video`).
 - Parses SRT and WebVTT subtitles and Matroska/WebM text tracks into bounded cue tracks that playback follows

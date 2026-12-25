@@ -18,7 +18,7 @@ File content never raises a limit.
 | `Max_Packet_Bytes` | 32 MiB | 8 MiB | `Containers.Read_Payload`, `Packets.Create` |
 | `Max_Compressed_Queue_Bytes` | 32 MiB | 8 MiB | the audio packet queue of a playback session (M16) |
 | `Max_Output_Queue_Frames` | 4 | 4 | decoder output queue (`Need_Output`) |
-| `Max_Reference_Frames` | 16 | 16 | codecs with references: VP8 keeps three (M12) |
+| `Max_Reference_Frames` | 16 | 16 | codecs with references: VP8 keeps three (M12), VP9 eight slots (M15; below 8 is `Over_Limit`) |
 | `Max_Packet_Queue` | 64 | 64 | the audio packet queue of a playback session (M16): full stops video production |
 | `Max_Subtitle_Bytes` | 16 MiB | 1 MiB | one subtitle file or the packets of one text track (M16) |
 | `Max_Cues`, `Max_Cue_Bytes` | 100,000, 16 KiB | 10,000, 16 KiB | cues per track; bytes of one cue text, identifier or settings (M16) |
@@ -74,6 +74,7 @@ A work budget is charged before work is done and is never charged zero for a ste
 | EBML element walk | 1 per element header, plus bytes read; CRC-32 verification charges the bytes covered |
 | IVF frame walk | bytes read, as for every demultiplexer; the key-frame scan for seeking is bounded by `Max_Seek_Scan_Bytes` and `Max_Seek_Scan_Packets` |
 | VP8 frame | 384 per macroblock of each row decoded, 256 per macroblock of each row loop-filtered |
+| VP9 frame | 6144 per 64x64 superblock of each tile row decoded, 4096 per superblock of each row loop-filtered |
 
 A reader's budget, `Max_Probe_Read_Bytes + Max_Work_Units`, covers opening and is restarted for each
 `Next_Packet` and each `Seek`; a decoder's, `Max_Work_Units`, is restarted for each `Submit` and `Drain`. So

@@ -1,0 +1,369 @@
+with Videolib.Internal.Codecs.VP9_Tables;
+
+package body Videolib.Internal.Codecs.VP9_Transforms is
+
+   use type Interfaces.Integer_64;
+
+   --  Arithmetic shift right: floor (X / 2 ** N).
+   function Shift (X : Value; N : Natural) return Value is
+     (if X >= 0 then X / 2 ** N else -((-X - 1) / 2 ** N) - 1)
+   with Pre => N <= 62;
+
+   function Round2 (X : Value; N : Natural) return Value is
+     (if N = 0 then X else Shift (X + 2 ** (N - 1), N));
+
+   --  The working arrays T and S of section 8.7.1, for one row or column of up to 32 values.
+   type Vector is array (0 .. 31) of Value;
+
+   --  round (16384 * cos (Angle * pi / 64)) (section 8.7.1.1).
+   function Cos64 (Angle : Integer) return Value is
+      A : constant Natural := Angle mod 128;
+   begin
+      if A <= 32 then
+         return Value (VP9_Tables.Cos64_Lookup (A));
+      elsif A <= 64 then
+         return -Value (VP9_Tables.Cos64_Lookup (64 - A));
+      elsif A <= 96 then
+         return -Value (VP9_Tables.Cos64_Lookup (A - 64));
+      else
+         return Value (VP9_Tables.Cos64_Lookup (128 - A));
+      end if;
+   end Cos64;
+
+   function Sin64 (Angle : Integer) return Value is (Cos64 (Angle - 32));
+
+   --  The bit reversal of the low Bits bits of X.
+   function Brev (Bits : Natural; X : Natural) return Natural is
+      Result : Natural := 0;
+   begin
+      for I in 0 .. Bits - 1 loop
+         if (X / 2 ** I) mod 2 = 1 then
+            Result := Result + 2 ** (Bits - 1 - I);
+         end if;
+      end loop;
+      return Result;
+   end Brev;
+
+   --  Butterfly rotation B (A, B, Angle, Flip).
+   procedure B (T : in out Vector; A, Bx : Natural; Angle : Integer; Flip : Boolean) is
+      X : constant Value := T (A) * Cos64 (Angle) - T (Bx) * Sin64 (Angle);
+      Y : constant Value := T (A) * Sin64 (Angle) + T (Bx) * Cos64 (Angle);
+   begin
+      if Flip then
+         T (A) := Round2 (Y, 14);
+         T (Bx) := Round2 (X, 14);
+      else
+         T (A) := Round2 (X, 14);
+         T (Bx) := Round2 (Y, 14);
+      end if;
+   end B;
+
+   --  Hadamard rotation H (A, B, Flip).
+   procedure H (T : in out Vector; A, Bx : Natural; Flip : Boolean) is
+      First  : constant Natural := (if Flip then Bx else A);
+      Second : constant Natural := (if Flip then A else Bx);
+      X      : constant Value := T (First);
+      Y      : constant Value := T (Second);
+   begin
+      T (First) := X + Y;
+      T (Second) := X - Y;
+   end H;
+
+   --  Butterfly rotation into the high precision array: SB (A, B, Angle, Flip).
+   procedure SB (T : Vector; S : in out Vector; A, Bx : Natural; Angle : Integer; Flip : Boolean) is
+      X : constant Value := T (A) * Cos64 (Angle) - T (Bx) * Sin64 (Angle);
+      Y : constant Value := T (A) * Sin64 (Angle) + T (Bx) * Cos64 (Angle);
+   begin
+      if Flip then
+         S (A) := Y;
+         S (Bx) := X;
+      else
+         S (A) := X;
+         S (Bx) := Y;
+      end if;
+   end SB;
+
+   --  Hadamard rotation with rounding out of the high precision array: SH (A, B).
+   procedure SH (T : in out Vector; S : Vector; A, Bx : Natural) is
+   begin
+      T (A) := Round2 (S (A) + S (Bx), 14);
+      T (Bx) := Round2 (S (A) - S (Bx), 14);
+   end SH;
+
+   --  Inverse DCT array permutation (section 8.7.1.2).
+   procedure DCT_Permute (T : in out Vector; N : Log2_Size) is
+      Copy : constant Vector := T;
+   begin
+      for I in 0 .. 2 ** N - 1 loop
+         T (I) := Copy (Brev (N, I));
+      end loop;
+   end DCT_Permute;
+
+   --  Inverse DCT of the permuted array (section 8.7.1.3).
+   procedure Inverse_DCT (T : in out Vector; N : Log2_Size) is
+      N0 : constant Natural := 2 ** N;
+      N1 : constant Natural := 2 ** (N - 1);
+      N2 : constant Natural := 2 ** (N - 2);
+      N3 : constant Natural := (if N >= 3 then 2 ** (N - 3) else 0);
+   begin
+      if N = 2 then
+         B (T, 0, 1, 16, True);
+      else
+         Inverse_DCT (T, N - 1);
+      end if;
+      for I in 0 .. N2 - 1 loop
+         B (T, N1 + I, N0 - 1 - I, 32 - Brev (5, N1 + I), False);
+      end loop;
+      if N >= 3 then
+         for I in 0 .. N3 - 1 loop
+            for J in 0 .. 1 loop
+               H (T, N1 + 4 * I + 2 * J, N1 + 1 + 4 * I + 2 * J, J = 1);
+            end loop;
+         end loop;
+      end if;
+      if N = 5 then
+         for I in 0 .. 1 loop
+            for J in 0 .. 1 loop
+               B (T, N0 - N + 3 - N2 * J - 4 * I, N1 + N - 4 + N2 * J + 4 * I, 28 - 16 * I + 56 * J, True);
+            end loop;
+         end loop;
+         for I in 0 .. 1 loop
+            for J in 0 .. 3 loop
+               H (T, N1 + N3 * J + I, N1 + N2 - 5 + N3 * J - I, J mod 2 = 1);
+            end loop;
+         end loop;
+      end if;
+      if N >= 4 then
+         for I in 0 .. (if N = 5 then 1 else 0) loop
+            for J in 0 .. 1 loop
+               B (T, N0 - N + 2 - I - N2 * J, N1 + N - 3 + I + N2 * J, 24 + 48 * J, True);
+            end loop;
+         end loop;
+         for I in 0 .. 2 * N - 7 loop
+            for J in 0 .. 1 loop
+               H (T, N1 + N2 * J + I, N1 + N2 - 1 + N2 * J - I, J mod 2 = 1);
+            end loop;
+         end loop;
+      end if;
+      if N >= 3 then
+         for I in 0 .. N3 - 1 loop
+            B (T, N0 - N3 - 1 - I, N1 + N3 + I, 16, True);
+         end loop;
+      end if;
+      for I in 0 .. N1 - 1 loop
+         H (T, I, N0 - 1 - I, False);
+      end loop;
+   end Inverse_DCT;
+
+   --  Inverse ADST input array permutation (section 8.7.1.4).
+   procedure ADST_Input_Permute (T : in out Vector; N : Log2_Size) is
+      Copy : constant Vector := T;
+      N0   : constant Natural := 2 ** N;
+   begin
+      for I in 0 .. 2 ** (N - 1) - 1 loop
+         T (2 * I) := Copy (N0 - 1 - 2 * I);
+         T (2 * I + 1) := Copy (2 * I);
+      end loop;
+   end ADST_Input_Permute;
+
+   --  Inverse ADST output array permutation (section 8.7.1.5), for N = 3 or 4.
+   procedure ADST_Output_Permute (T : in out Vector; N : Log2_Size) is
+      Copy : constant Vector := T;
+   begin
+      for A in 0 .. 1 loop
+         for Bv in 0 .. 1 loop
+            for C in 0 .. 1 loop
+               if N = 4 then
+                  for D in 0 .. 1 loop
+                     T (8 * A + 4 * Bv + 2 * C + D) :=
+                       Copy (8 * ((D + C) mod 2) + 4 * ((C + Bv) mod 2) + 2 * ((Bv + A) mod 2) + A);
+                  end loop;
+               else
+                  T (4 * A + 2 * Bv + C) := Copy (4 * ((C + Bv) mod 2) + 2 * ((Bv + A) mod 2) + A);
+               end if;
+            end loop;
+         end loop;
+      end loop;
+   end ADST_Output_Permute;
+
+   Sinpi_1_9 : constant := 5283;
+   Sinpi_2_9 : constant := 9929;
+   Sinpi_3_9 : constant := 13377;
+   Sinpi_4_9 : constant := 15212;
+
+   --  Inverse ADST4 (section 8.7.1.6).
+   procedure Inverse_ADST4 (T : in out Vector) is
+      S0 : constant Value := Sinpi_1_9 * T (0);
+      S1 : constant Value := Sinpi_2_9 * T (0);
+      S2 : constant Value := Sinpi_3_9 * T (1);
+      S3 : constant Value := Sinpi_4_9 * T (2);
+      S4 : constant Value := Sinpi_1_9 * T (2);
+      S5 : constant Value := Sinpi_2_9 * T (3);
+      S6 : constant Value := Sinpi_4_9 * T (3);
+      V  : constant Value := T (0) - T (2) + T (3);
+      S7 : constant Value := Sinpi_3_9 * V;
+      X0 : constant Value := S0 + S3 + S5;
+      X1 : constant Value := S1 - S4 - S6;
+      X2 : constant Value := S7;
+      X3 : constant Value := S2;
+   begin
+      T (0) := Round2 (X0 + X3, 14);
+      T (1) := Round2 (X1 + X3, 14);
+      T (2) := Round2 (X2, 14);
+      T (3) := Round2 (X0 + X1 - X3, 14);
+   end Inverse_ADST4;
+
+   --  Inverse ADST8 (section 8.7.1.7).
+   procedure Inverse_ADST8 (T : in out Vector) is
+      S : Vector := [others => 0];
+   begin
+      ADST_Input_Permute (T, 3);
+      for I in 0 .. 3 loop
+         SB (T, S, 2 * I, 1 + 2 * I, 30 - 8 * I, True);
+      end loop;
+      for I in 0 .. 3 loop
+         SH (T, S, I, 4 + I);
+      end loop;
+      for I in 0 .. 1 loop
+         SB (T, S, 4 + 3 * I, 5 + I, 24 - 16 * I, True);
+      end loop;
+      for I in 0 .. 1 loop
+         SH (T, S, 4 + I, 6 + I);
+      end loop;
+      for I in 0 .. 1 loop
+         H (T, I, 2 + I, False);
+      end loop;
+      for I in 0 .. 1 loop
+         B (T, 2 + 4 * I, 3 + 4 * I, 16, True);
+      end loop;
+      ADST_Output_Permute (T, 3);
+      for I in 0 .. 3 loop
+         T (1 + 2 * I) := -T (1 + 2 * I);
+      end loop;
+   end Inverse_ADST8;
+
+   --  Inverse ADST16 (section 8.7.1.8).
+   procedure Inverse_ADST16 (T : in out Vector) is
+      S : Vector := [others => 0];
+   begin
+      ADST_Input_Permute (T, 4);
+      for I in 0 .. 7 loop
+         SB (T, S, 2 * I, 1 + 2 * I, 31 - 4 * I, True);
+      end loop;
+      for I in 0 .. 7 loop
+         SH (T, S, I, 8 + I);
+      end loop;
+      for I in 0 .. 3 loop
+         SB (T, S, 8 + 2 * I, 9 + 2 * I, 28 - 16 * I, True);
+      end loop;
+      for I in 0 .. 3 loop
+         SH (T, S, 8 + I, 12 + I);
+      end loop;
+      for I in 0 .. 3 loop
+         H (T, I, 4 + I, False);
+      end loop;
+      for I in 0 .. 1 loop
+         for J in 0 .. 1 loop
+            SB (T, S, 4 + 8 * I + 3 * J, 5 + 8 * I + J, 24 - 16 * J, True);
+         end loop;
+      end loop;
+      for I in 0 .. 1 loop
+         for J in 0 .. 1 loop
+            SH (T, S, 4 + 8 * J + I, 6 + 8 * J + I);
+         end loop;
+      end loop;
+      for I in 0 .. 1 loop
+         for J in 0 .. 1 loop
+            H (T, 8 * J + I, 2 + 8 * J + I, False);
+         end loop;
+      end loop;
+      for I in 0 .. 1 loop
+         for J in 0 .. 1 loop
+            B (T, 2 + 4 * J + 8 * I, 3 + 4 * J + 8 * I, 48 + 64 * ((I + J) mod 2), False);
+         end loop;
+      end loop;
+      ADST_Output_Permute (T, 4);
+      for I in 0 .. 1 loop
+         for J in 0 .. 1 loop
+            T (1 + 12 * J + 2 * I) := -T (1 + 12 * J + 2 * I);
+         end loop;
+      end loop;
+   end Inverse_ADST16;
+
+   procedure Inverse_ADST (T : in out Vector; N : Log2_Size) is
+   begin
+      case N is
+         when 2 => Inverse_ADST4 (T);
+         when 3 => Inverse_ADST8 (T);
+         when 4 => Inverse_ADST16 (T);
+         when 5 => raise Program_Error with "no 32-point ADST";
+      end case;
+   end Inverse_ADST;
+
+   --  Inverse Walsh-Hadamard transform (section 8.7.1.10).
+   procedure Inverse_WHT (T : in out Vector; Pre_Shift : Natural) is
+      A : Value := Shift (T (0), Pre_Shift);
+      C : Value := Shift (T (1), Pre_Shift);
+      D : Value := Shift (T (2), Pre_Shift);
+      Bv : Value := Shift (T (3), Pre_Shift);
+      E : Value;
+   begin
+      A := A + C;
+      D := D - Bv;
+      E := Shift (A - D, 1);
+      Bv := E - Bv;
+      C := E - C;
+      A := A - Bv;
+      D := D + C;
+      T (0) := A;
+      T (1) := Bv;
+      T (2) := C;
+      T (3) := D;
+   end Inverse_WHT;
+
+   procedure Inverse_2D
+     (Coefficients : in out Block;
+      Log2         : Log2_Size;
+      Kind         : Transform_Type;
+      Lossless     : Boolean)
+   is
+      N0 : constant Natural := 2 ** Log2;
+      T  : Vector := [others => 0];
+   begin
+      --  Rows: DCT for DCT_DCT and ADST_DCT, ADST otherwise.
+      for I in 0 .. N0 - 1 loop
+         for J in 0 .. N0 - 1 loop
+            T (J) := Coefficients (I * N0 + J);
+         end loop;
+         if Lossless then
+            Inverse_WHT (T, 2);
+         elsif Kind in DCT_DCT | ADST_DCT then
+            DCT_Permute (T, Log2);
+            Inverse_DCT (T, Log2);
+         else
+            Inverse_ADST (T, Log2);
+         end if;
+         for J in 0 .. N0 - 1 loop
+            Coefficients (I * N0 + J) := T (J);
+         end loop;
+      end loop;
+      --  Columns: DCT for DCT_DCT and DCT_ADST, ADST otherwise.
+      for J in 0 .. N0 - 1 loop
+         for I in 0 .. N0 - 1 loop
+            T (I) := Coefficients (I * N0 + J);
+         end loop;
+         if Lossless then
+            Inverse_WHT (T, 0);
+         elsif Kind in DCT_DCT | DCT_ADST then
+            DCT_Permute (T, Log2);
+            Inverse_DCT (T, Log2);
+         else
+            Inverse_ADST (T, Log2);
+         end if;
+         for I in 0 .. N0 - 1 loop
+            Coefficients (I * N0 + J) := (if Lossless then T (I) else Round2 (T (I), Natural'Min (6, Log2 + 2)));
+         end loop;
+      end loop;
+   end Inverse_2D;
+
+end Videolib.Internal.Codecs.VP9_Transforms;

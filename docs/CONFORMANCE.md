@@ -9,6 +9,7 @@ evidence is, and per planned codec what corpus is required before its milestone 
 |---|---|---|
 | YUV4MPEG2 8-bit progressive (all listed chroma modes) | M3-01, M3-03 tests over generated streams of every mode, rate, odd and 1x1 sizes, truncations and corruptions | expected samples come from the generator formulas, not from the library |
 | Raw video, every `Pixel_Format` | M3-02: every format, both row orders, two row alignments, exact sample comparison; wrong payload sizes rejected | same |
+| VP9 profile 0 in IVF, WebM and Matroska | M15-01 to M15-03: the 304 vp90-2 streams listed by libvpx `test/test-data.sha1` at commit 58d53b38 decode to the MD5 of every frame (corpus fetched at test time, every file's digest checked), grouped by tool: quantizers and lossless, intra-only, every size, filters and segmentation, references, scaling, hidden and shown-again frames, compound prediction, tiles and superframes; the 20 invalid streams end with a status; M15-04: playback and seeking in the three containers to the same digests, limits and fuzzing | the digests come from libvpx's decoder, not from this one; the stream-to-tool grouping was checked by inspecting the frame headers each stream carries |
 | VP8 (RFC 6386 versions 0 to 3) in IVF, WebM and Matroska | M12-01: the 61 vp80-00 to vp80-05 streams of webm/vp8-test-vectors at commit 8afcf05 decode to the MD5 of every frame and its size (corpus fetched at test time, every file's digest checked); M12-02 to M12-04: synthetic streams, malformed and corrupted input | the vectors' digests come from the WebM project; the synthetic streams' pictures follow from the RFC's arithmetic in the fixture writer, not from the decoder |
 
 ## Required before later milestones
@@ -19,7 +20,6 @@ evidence is, and per planned codec what corpus is required before its milestone 
 | M11 FFV1 | RFC 9043 conformance streams or streams with independently verifiable output | none found (2026-12); owner decision required (ROADMAP M11) |
 | M13 AVC | — | dropped (owner decision 2026-12-25) |
 | M14 MPEG-1/2 | — | dropped (owner decision 2026-12-25) |
-| M15 VP9 | VP9 conformance test vectors (vp90-2-*) with MD5 digests | owner decision 2026-12-25: fetched at test time, never committed (as for M12) |
 
 A milestone whose corpus cannot be obtained is blocked, recorded in ROADMAP.md, and its codec stays
 `planned`; a decoder is never approximated to pass an incomplete corpus.

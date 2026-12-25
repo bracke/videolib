@@ -273,6 +273,18 @@ package body Videolib.Testing.Test_Matroska is
             Check (Has (Videolib.Readers.Diagnostics (R), Videolib.Diagnostics.Ebml_Bad_Size), "non-finite noted");
          end;
       end loop;
+      --  A finite Duration whose scaled value overflows Long_Float is ignored (found by fuzz_video --vp9: the
+      --  product was computed before the range check).
+      declare
+         R : Videolib.Readers.Reader;
+         S : Status_Code;
+      begin
+         Open (R, Bytes (Wrap ("matroska", Element (Info_Id, UInt (Scale_Id, 1_000_000_000_000)
+                                                     & Float_64 (Duration_Id, Long_Float'Last / 4.0))
+                               & Basic_Tracks)), S);
+         Check_Status (S, Ok, "overflowing duration: open");
+         Check (not Videolib.Readers.Inspect (R).Duration.Known, "overflowing duration ignored");
+      end;
       Expect_Open (Bytes (Wrap ("matroska", From (Byte_Array'[0, 16#81#, 0]) & Base)), Malformed,
                    Videolib.Diagnostics.Ebml_Bad_Vint, "zero ID byte");
       Expect_Open (Bytes (Wrap ("matroska", Id_Bytes (Info_Id) & From (Byte_Array'[0, 0]) & Base)), Malformed,
@@ -843,8 +855,8 @@ package body Videolib.Testing.Test_Matroska is
             Id   : Unbounded_String;
             Want : Codec_Id;
          end record;
-         Cases : constant array (1 .. 9) of Case_Entry :=
-           [(To_Unbounded_String ("V_VP9"), VP9), (To_Unbounded_String ("V_AV1"), AV1),
+         Cases : constant array (1 .. 8) of Case_Entry :=
+           [(To_Unbounded_String ("V_AV1"), AV1),
             (To_Unbounded_String ("V_FFV1"), FFV1), (To_Unbounded_String ("V_MPEG1"), MPEG1_Video),
             (To_Unbounded_String ("V_MPEG2"), MPEG2_Video), (To_Unbounded_String ("V_MPEGH/ISO/HEVC"), HEVC),
             (To_Unbounded_String ("V_MPEG4/ISO/ASP"), MPEG4_Part2), (To_Unbounded_String ("V_THEORA"), Theora),

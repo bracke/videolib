@@ -22,16 +22,20 @@ package body Videolib_Fixtures.External is
       return GNAT.MD5.Digest (Context);
    end File_Digest;
 
+   function Matches (Directory : String; File : Corpus_File) return Boolean is
+      Path : constant String := Directory & "/" & File.Name.all;
+   begin
+      return Ada.Directories.Exists (Path) and then File_Digest (Path) = File.Digest;
+   end Matches;
+
    function Mismatches (Directory : String; Files : Corpus_Files) return String is
       use Ada.Strings.Unbounded;
       Result : Unbounded_String;
       Count  : Natural := 0;
    begin
       for F of Files loop
-         declare
-            Path : constant String := Directory & "/" & F.Name.all;
          begin
-            if not Ada.Directories.Exists (Path) or else File_Digest (Path) /= F.Digest then
+            if not Matches (Directory, F) then
                Count := Count + 1;
                if Count <= 5 then
                   Append (Result, (if Count > 1 then ", " else "") & F.Name.all);

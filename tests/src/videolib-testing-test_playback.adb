@@ -1061,12 +1061,12 @@ package body Videolib.Testing.Test_Playback is
       declare
          S      : Session;
          Status : Status_Code;
-         --  An IVF file whose FourCC says VP9, which is not decoded.
+         --  An IVF file whose FourCC names no known codec.
          Data   : Byte_Array := Videolib_Fixtures.VP8.IVF_File (Videolib_Fixtures.VP8.Plain, 32, 16);
       begin
-         Data (Data'First + 10) := Character'Pos ('9');
+         Data (Data'First + 10) := Character'Pos ('X');
          Open_Memory (S, Data, Status);
-         Check_Status (Status, Unsupported_Codec, "VP9 is not decodable");
+         Check_Status (Status, Unsupported_Codec, "an unknown FourCC is not decodable");
          Check (State (S) = Closed, "nothing open");
       end;
    end End_To_End;
