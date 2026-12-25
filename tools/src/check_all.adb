@@ -29,12 +29,11 @@ procedure Check_All is
    Pending  : Natural := 0;
 
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
-   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M8 M9";
+   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M8 M9 M10";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks).
    Open_Milestones : constant array (Positive range <>) of Unbounded_String :=
      [A ("M7 MP4 and QuickTime"),
-      A ("M10 playback engine"),
       A ("M11 FFV1"), A ("M12 VP8 and IVF"), A ("M13 AVC subset"), A ("M14 MPEG-1/2 video"),
       A ("M15 VP9 profile 0"), A ("M16 subtitles and audio packets"), A ("M17 fragmented MP4"),
       A ("M18 performance"), A ("M19 release qualification")];
@@ -119,6 +118,9 @@ procedure Check_All is
       Alr_Lane ("M0-01 examples build", Root & "/examples", [A ("-n"), A ("build")]);
       Report ("M0-01 headless example reads a generated stream",
               Run ("example", Root & "/examples", Exe (Root & "/examples/bin/inspect_video"), [A ("--self-test")]));
+      Report ("M10-05 headless playback example presents frames on time in both modes",
+              Run ("playback example", Root & "/examples", Exe (Root & "/examples/bin/play_video"),
+                   [A ("--self-test")]));
       Report ("M8-03 render example decodes, renders straight RGBA and checks its pixels",
               Run ("render example", Root & "/examples", Exe (Root & "/examples/bin/render_frame"),
                    [A ("--self-test")]));

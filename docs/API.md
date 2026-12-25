@@ -90,3 +90,17 @@ fitted within 256 x 256 without enlargement). The report gives the requested and
 `Time_Status` of `Timestamp_Unavailable` when the frame has no time, exactness and the rendering report.
 There is no content heuristic and no separate decoding path.
 
+## Playback
+
+`Videolib.Playback.Session` opens a file or bytes with one video track (the default one or
+`Session_Options.Video`) and presents its frames on a `Clock` (`System_Clock` by default; `Manual_Clock` for
+deterministic use). The caller calls `Poll` on its own thread: it answers `Ok` with the frame that became
+due, `Would_Block` when none is due (`Next_Due` says when), `End_Of_Stream` once Ended. Commands: `Play`,
+`Pause`, `Stop`, `Seek`, `Set_Rate` (1/4 to 4), `Step_Forward` and `Step_Backward` while paused, and
+`Select_Video`. Events (`Next_Event`) report state changes, format changes, seeks, failures, progress
+(coalesced), track changes, audio not decoded, discontinuities, dropped displays, repetitions and the end;
+when Max_Events essential events wait, commands answer `Need_Output`. Looping and late-frame dropping happen
+only when the options ask. In `Asynchronous` mode one worker task decodes up to `Ahead_Frames` ahead; the
+frames and their order are those of the synchronous mode. `Close` cancels and joins the worker; frames the
+caller kept stay valid. `Accounting` reports the memory still charged.
+

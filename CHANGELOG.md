@@ -2,6 +2,13 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Playback engine (M10)
+
+- `Videolib.Playback`: sessions with a synchronous reference mode and a one-worker asynchronous mode sharing
+  the producer, exact scheduling on `System_Clock` or `Manual_Clock`, rates, pause, seek, paused steps, track
+  switching, explicit looping, late display drop, discontinuities, bounded events with backpressure,
+  generation-safe queues, prompt Close; the `play_video` example and check_all lane.
+
 ### Indexing, seeking and thumbnails (M9)
 
 - `Videolib.Seeking`: frame-exact, nearest and sync-point seeks with bounded pre-roll, forward and backward

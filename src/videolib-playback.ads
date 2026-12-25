@@ -1,0 +1,458 @@
+with Videolib.Frames;
+with Videolib.Limits;
+with Videolib.Metadata;
+with Videolib.Readers;
+with Videolib.Timestamps;
+private with Ada.Finalization;
+private with Videolib.Decoders;
+private with Videolib.Seeking;
+
+package Videolib.Playback is
+
+   --  @summary
+   --  A playback session: one reader and one video decoder, a scheduler on a monotonic clock, commands and
+   --  events, run synchronously by Poll or ahead of time by one worker task.
+   --  @description
+   --  A Session presents the frames of the selected video track at their presentation times. The caller
+   --  calls Poll on its own thread; Poll gives the frame that became due, never one whose time has not
+   --  come. A frame is due at Anchor_Clock + (PTS - Anchor_Media) / Rate on the session's clock, rounded up to
+   --  the nanosecond. Gaps keep the last frame; a presentation time earlier than the previous one is a
+   --  timeline discontinuity (the scheduler re-anchors and reports Clock_Discontinuity), as is a clock that
+   --  goes backwards.
+   --
+   --  States: Closed; Ready after Open; Playing after Play; Paused after Pause (Play resumes, re-anchoring
+   --  at the paused media time); Buffering while asynchronous decoding has fallen behind; Seeking during a
+   --  seek, which then returns to Playing or Paused (Paused when the session was Ready, Stopped or Ended);
+   --  Stopped after Stop (back at the first frame when the input is seekable, otherwise only Close is
+   --  possible); Ended after the last frame was presented (and drained); Failed after a failure (the cause is
+   --  Failure and a Decoder_Failure event). Commands in another state answer Invalid_State.
+   --
+   --  Rates are positive rationals from 1/4 to 4. Step_Forward and Step_Backward work while Paused; a
+   --  backward step seeks (Videolib.Seeking), there is no backward decoding. Looping is the caller's choice
+   --  (Session_Options.Looping) and needs a seekable input whose frames advance time; each repetition
+   --  starts a new generation and re-anchors the clock. A GIF repetition count is applied only with
+   --  Loop_As_Signalled.
+   --
+   --  Frames without a presentation time are not scheduled unless the caller gives a fallback rate: Poll
+   --  then pauses the session and answers Timestamp_Unavailable, and Step_Forward still delivers them.
+   --  Late frames are shown unless Drop is Drop_Late: then a due frame whose successor is also due is
+   --  skipped (it was decoded; only its display is dropped) and counted in Frame_Dropped events.
+   --
+   --  Events are read with Next_Event, on the caller's thread; no caller code runs inside the library.
+   --  Progress events are coalesced; when the queue holds Max_Events essential events, Poll and the
+   --  commands answer Need_Output without acting until events are read.
+   --
+   --  When asynchronous decoding falls behind, the session is Buffering; a frame that arrives before its time
+   --  keeps its time, a late one restarts the timeline from itself (late frames never make later frames
+   --  early).
+   --
+   --  Asynchronous mode runs one worker task that owns the reader and the decoder: it decodes up to
+   --  Ahead_Frames frames ahead into a bounded protected queue. Commands are carried out by the worker in
+   --  order while the caller waits; every command that moves the position starts a new generation first, so
+   --  frames produced for an older one are released and never shown. The frames, their order and their times
+   --  are the same in both modes (only dropped displays may differ, by policy). Close cancels the worker,
+   --  waits for it to end and releases everything except the frames the caller kept. A Session is controlled
+   --  from one task; the clock must be safe to read from the worker.
+
+   --  A session's state.
+   --  @enum Closed Not open.
+   --  @enum Ready Open; nothing presented.
+   --  @enum Playing Frames are presented as they become due.
+   --  @enum Paused The media time stands still.
+   --  @enum Buffering Playing, but the next frame is not decoded yet (asynchronous mode).
+   --  @enum Seeking A seek is in progress.
+   --  @enum Stopped Stopped; Play starts from the first frame when the input is seekable.
+   --  @enum Ended Every frame was presented.
+   --  @enum Failed A failure; see Failure.
+   type Playback_State is (Closed, Ready, Playing, Paused, Buffering, Seeking, Stopped, Ended, Failed);
+
+   --  A monotonic clock in nanoseconds. Now must be safe to call from any task.
+   type Clock is limited interface;
+
+   --  The current time.
+   --  @param Item The clock.
+   --  @return Nanoseconds since an arbitrary origin; never decreasing for a real clock.
+   function Now (Item : Clock) return Tick is abstract;
+
+   --  A clock designated by a session.
+   type Clock_Access is access all Clock'Class;
+
+   --  Ada.Real_Time.
+   type System_Clock is limited new Clock with null record;
+
+   --  Ada.Real_Time.Clock in nanoseconds.
+   --  @param Item The clock.
+   --  @return The time.
+   overriding function Now (Item : System_Clock) return Tick;
+
+   --  A clock set by the caller (deterministic tests, offline rendering).
+   type Manual_Clock is limited new Clock with private;
+
+   --  The time last set.
+   --  @param Item The clock.
+   --  @return The time.
+   overriding function Now (Item : Manual_Clock) return Tick;
+
+   --  Set the time (it may go backwards, which a session reports as a discontinuity). Set and Advance are
+   --  called from one task; Now may be read from any.
+   --  @param Item The clock.
+   --  @param Value The time.
+   procedure Set (Item : in out Manual_Clock; Value : Tick);
+
+   --  Advance the time.
+   --  @param Item The clock.
+   --  @param By Nanoseconds.
+   procedure Advance (Item : in out Manual_Clock; By : Tick);
+
+   --  How the session decodes.
+   --  @enum Synchronous Poll and the commands decode on the caller's thread (the reference behaviour).
+   --  @enum Asynchronous One worker task decodes ahead.
+   type Execution_Mode is (Synchronous, Asynchronous);
+
+   --  Whether the presentation repeats.
+   --  @enum No_Loop Once (the default).
+   --  @enum Loop_Times Loop_Count more times.
+   --  @enum Loop_Forever Without end.
+   --  @enum Loop_As_Signalled As the container signals (GIF): a finite count is the number of repetitions
+   --  after the first showing; infinite repeats without end; nothing signalled plays once.
+   type Loop_Mode is (No_Loop, Loop_Times, Loop_Forever, Loop_As_Signalled);
+
+   --  What happens to frames presented late.
+   --  @enum Show_Late Every frame is shown (the default).
+   --  @enum Drop_Late A due frame is skipped when its successor is due too.
+   type Drop_Policy is (Show_Late, Drop_Late);
+
+   --  How a session runs.
+   --  @field Mode Synchronous or asynchronous.
+   --  @field Video The video track; No_Track selects the default one.
+   --  @field Looping Repetition.
+   --  @field Loop_Count Repetitions for Loop_Times.
+   --  @field Drop The late-frame policy.
+   --  @field Ahead_Frames Frames decoded ahead in asynchronous mode.
+   --  @field Fallback_Rate_Numerator Frames per second numerator used for frames without times; 0 for none.
+   --  @field Fallback_Rate_Denominator Its denominator.
+   type Session_Options is record
+      Mode                      : Execution_Mode := Synchronous;
+      Video                     : Track_Id := No_Track;
+      Looping                   : Loop_Mode := No_Loop;
+      Loop_Count                : Natural := 0;
+      Drop                      : Drop_Policy := Show_Late;
+      Ahead_Frames              : Positive := 3;
+      Fallback_Rate_Numerator   : Natural := 0;
+      Fallback_Rate_Denominator : Positive := 1;
+   end record;
+
+   --  The default options: synchronous, default track, no loop, every frame shown.
+   Default_Options : constant Session_Options := (others => <>);
+
+   --  What an event reports.
+   --  @enum Opened The session opened.
+   --  @enum State_Change The state changed (State is the new one; Status the cause when not Ok).
+   --  @enum Format_Change The presented frame's format or size differs from the previous one.
+   --  @enum Seek_Done A seek completed (Status, Position).
+   --  @enum Decoder_Failure Reading or decoding failed (Status).
+   --  @enum Progress The presented position (coalesced).
+   --  @enum Track_Change The video track changed (Track).
+   --  @enum Audio_Not_Decoded The input has audio, which is not decoded (Track: the first audio track).
+   --  @enum Clock_Discontinuity The clock went backwards or the presentation times jumped back; re-anchored.
+   --  @enum Frame_Dropped Late frames were skipped (Count: the total).
+   --  @enum Stream_Ended The last frame was presented.
+   --  @enum Loop_Restart The presentation started again (Count: repetitions so far).
+   type Event_Kind is
+     (Opened, State_Change, Format_Change, Seek_Done, Decoder_Failure, Progress, Track_Change,
+      Audio_Not_Decoded, Clock_Discontinuity, Frame_Dropped, Stream_Ended, Loop_Restart);
+
+   --  An event.
+   --  @field Kind What happened.
+   --  @field State The state after it.
+   --  @field Status A status (Ok unless a failure or a refusal is reported).
+   --  @field Position The media position in nanoseconds; may be unknown.
+   --  @field Generation The session generation.
+   --  @field Count A count (dropped frames, repetitions).
+   --  @field Track A track.
+   type Event is record
+      Kind       : Event_Kind := Progress;
+      State      : Playback_State := Closed;
+      Status     : Status_Code := Ok;
+      Position   : Videolib.Timestamps.Timestamp;
+      Generation : Generation_Number := 0;
+      Count      : Natural_64 := 0;
+      Track      : Track_Id := No_Track;
+   end record;
+
+   --  Counters since Open.
+   --  @field Presented Frames given by Poll and the steps.
+   --  @field Dropped Frames skipped by Drop_Late.
+   --  @field Decoded Frames received from the decoder.
+   --  @field Loops Repetitions started.
+   type Statistics is record
+      Presented : Natural_64 := 0;
+      Dropped   : Natural_64 := 0;
+      Decoded   : Natural_64 := 0;
+      Loops     : Natural_64 := 0;
+   end record;
+
+   --  A playback session.
+   type Session is limited private;
+
+   --  Open a file.
+   --  @param Item The session; Closed.
+   --  @param Path The file.
+   --  @param Status Ok, Invalid_State, Unsupported_Codec (no decodable video track), Invalid_Argument
+   --  (options), or any status of opening and configuring.
+   --  @param Options How the session runs.
+   --  @param Bounds The limits for the reader, the decoder and the session.
+   --  @param Time The clock; null for a System_Clock owned by the session.
+   procedure Open_File
+     (Item    : in out Session;
+      Path    : String;
+      Status  : out Status_Code;
+      Options : Session_Options := Default_Options;
+      Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Time    : Clock_Access := null);
+
+   --  Open a copy of bytes in memory.
+   --  @param Item The session; Closed.
+   --  @param Data The media.
+   --  @param Status As for Open_File.
+   --  @param Options How the session runs.
+   --  @param Bounds The limits.
+   --  @param Time The clock; null for a System_Clock owned by the session.
+   procedure Open_Memory
+     (Item    : in out Session;
+      Data    : Byte_Array;
+      Status  : out Status_Code;
+      Options : Session_Options := Default_Options;
+      Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Time    : Clock_Access := null);
+
+   --  Start or resume.
+   --  @param Item The session; Ready, Paused or Stopped (seekable).
+   --  @param Status Ok, Invalid_State, Need_Output or a failure while restarting.
+   procedure Play (Item : in out Session; Status : out Status_Code);
+
+   --  Pause: the media time stands still.
+   --  @param Item The session; Playing or Buffering.
+   --  @param Status Ok, Invalid_State or Need_Output.
+   procedure Pause (Item : in out Session; Status : out Status_Code);
+
+   --  Stop: back to the first frame when the input is seekable.
+   --  @param Item The session; Ready, Playing, Paused, Buffering or Ended.
+   --  @param Status Ok, Invalid_State, Need_Output, or a failure of the seek.
+   procedure Stop (Item : in out Session; Status : out Status_Code);
+
+   --  Seek; the frame found becomes the presented frame.
+   --  @param Item The session; Ready, Playing, Paused, Buffering, Stopped or Ended.
+   --  @param Target The time in nanoseconds.
+   --  @param Mode The seek mode (Videolib.Seeking).
+   --  @param Frame The frame found, when Status is Ok.
+   --  @param Status Ok; End_Of_Stream (no frame there; the session is Ended); a refusal (Not_Seekable,
+   --  Invalid_State, Invalid_Argument, Timestamp_Unavailable: nothing changed); Need_Output; a failure (Failed).
+   procedure Seek
+     (Item   : in out Session;
+      Target : Tick;
+      Mode   : Videolib.Readers.Seek_Mode;
+      Frame  : out Videolib.Frames.Frame;
+      Status : out Status_Code);
+
+   --  Change the rate, keeping the media time.
+   --  @param Item The session; open.
+   --  @param Numerator The rate numerator.
+   --  @param Denominator The rate denominator; the rate must be within 1/4 and 4.
+   --  @param Status Ok, Invalid_Argument or Invalid_State.
+   procedure Set_Rate (Item : in out Session; Numerator, Denominator : Positive; Status : out Status_Code);
+
+   --  The next frame while paused.
+   --  @param Item The session; Paused.
+   --  @param Frame The frame, when Status is Ok.
+   --  @param Status Ok, End_Of_Stream (still Paused), Invalid_State, Need_Output or a failure.
+   procedure Step_Forward (Item : in out Session; Frame : out Videolib.Frames.Frame; Status : out Status_Code);
+
+   --  The previous frame while paused.
+   --  @param Item The session; Paused.
+   --  @param Frame The frame, when Status is Ok.
+   --  @param Status Ok, End_Of_Stream (at the first frame), Not_Seekable, Invalid_State, Need_Output or a
+   --  failure.
+   procedure Step_Backward (Item : in out Session; Frame : out Videolib.Frames.Frame; Status : out Status_Code);
+
+   --  Switch to another video track, at the current position when the input is seekable.
+   --  @param Item The session; open, not Failed.
+   --  @param Track A video track of the input.
+   --  @param Status Ok, Invalid_Argument, Unsupported_Codec, Invalid_State, Need_Output or a failure.
+   procedure Select_Video (Item : in out Session; Track : Track_Id; Status : out Status_Code);
+
+   --  Present what has become due.
+   --  @param Item The session.
+   --  @param Frame The frame that became due, when Status is Ok.
+   --  @param Status Ok (a new frame); Would_Block (nothing new: not playing, or the next frame is not due;
+   --  see Next_Due); End_Of_Stream once Ended; Timestamp_Unavailable (paused: frames without times);
+   --  Need_Output (read events first); the failure once Failed; Invalid_State when Closed.
+   procedure Poll (Item : in out Session; Frame : out Videolib.Frames.Frame; Status : out Status_Code);
+
+   --  The next event.
+   --  @param Item The session.
+   --  @param Item_Event The event, when Status is Ok.
+   --  @param Status Ok or Would_Block (none).
+   procedure Next_Event (Item : in out Session; Item_Event : out Event; Status : out Status_Code);
+
+   --  Close: cancel and join the worker, release the reader, the decoder and queued frames. Idempotent.
+   --  @param Item The session.
+   procedure Close (Item : in out Session);
+
+   --  The state.
+   --  @param Item The session.
+   --  @return Its state.
+   function State (Item : Session) return Playback_State;
+
+   --  The cause of Failed.
+   --  @param Item The session.
+   --  @return The failure status, or Ok.
+   function Failure (Item : Session) return Status_Code;
+
+   --  The presented frame.
+   --  @param Item The session.
+   --  @return The frame, or the null frame.
+   function Current (Item : Session) return Videolib.Frames.Frame;
+
+   --  The presented frame's time.
+   --  @param Item The session.
+   --  @return Nanoseconds; unknown before the first frame.
+   function Position (Item : Session) return Videolib.Timestamps.Timestamp;
+
+   --  When the next frame is due on the session clock.
+   --  @param Item The session.
+   --  @return Nanoseconds; unknown when not playing or the next frame is not decoded yet.
+   function Next_Due (Item : Session) return Videolib.Timestamps.Timestamp;
+
+   --  The number of frames decoded ahead and not presented.
+   --  @param Item The session.
+   --  @return The count.
+   function Buffer_Depth (Item : Session) return Natural;
+
+   --  The counters.
+   --  @param Item The session.
+   --  @return The counters.
+   function Counters (Item : Session) return Statistics;
+
+   --  The session generation: incremented by every seek, stop, track change and repetition.
+   --  @param Item The session.
+   --  @return The generation.
+   function Generation (Item : Session) return Generation_Number;
+
+   --  The input's description (as Videolib.Readers.Inspect gave it at Open).
+   --  @param Item The session; open.
+   --  @return The description.
+   function Media (Item : Session) return Videolib.Metadata.Media_Info;
+
+   --  The video track being presented.
+   --  @param Item The session.
+   --  @return The track, or No_Track.
+   function Video_Track (Item : Session) return Track_Id;
+
+   --  Whether the input has audio that the session does not decode.
+   --  @param Item The session.
+   --  @return True when an audio track is present.
+   function Audio_Not_Decoded (Item : Session) return Boolean;
+
+   --  The memory charged by the session's reader and decoder: frames decoded ahead, indexes, packets, and
+   --  after Close only the frames the caller still holds.
+   --  @param Item The session.
+   --  @param Live Bytes charged now.
+   --  @param Peak The highest charge of the reader plus that of the decoder.
+   procedure Accounting (Item : Session; Live : out Byte_Count; Peak : out Byte_Count);
+
+   --  Whether a worker task runs.
+   --  @param Item The session.
+   --  @return True in asynchronous mode while open.
+   function Has_Worker (Item : Session) return Boolean;
+
+private
+
+   type Manual_Clock is limited new Clock with record
+      Value : Tick := 0 with Atomic;
+   end record;
+
+   --  What the producer put in the queue.
+   type Item_Kind is (Frame_Item, End_Item, Failure_Item);
+
+   --  One produced item: a frame (Restart when it begins a repetition), the end, or a failure.
+   type Queue_Item is record
+      Kind     : Item_Kind := Frame_Item;
+      Frame    : Videolib.Frames.Frame;
+      Status   : Status_Code := Ok;
+      Restart  : Boolean := False;
+      Gen      : Generation_Number := 0;
+      Index    : Natural_64 := 0;
+   end record;
+
+   --  The protected exchange between the caller and the worker, and the worker task (both in the body).
+   type Exchange;
+   type Exchange_Access is access Exchange;
+   type Worker;
+   type Worker_Access is access Worker;
+
+   type Event_Array is array (Positive range <>) of Event;
+
+   --  The producer: the reader, the decoder and the navigator, used by the caller (synchronous mode) or by
+   --  the worker (asynchronous mode), never both.
+   type Producer is record
+      Reader      : Videolib.Readers.Reader;
+      Decoder     : Videolib.Decoders.Decoder;
+      Navigator   : Videolib.Seeking.Navigator;
+      Track       : Track_Id := No_Track;
+      Loops_Done  : Natural := 0;
+      First_Time  : Videolib.Timestamps.Timestamp;
+      Last_Time   : Videolib.Timestamps.Timestamp;
+      Advanced    : Boolean := False;
+      Produced    : Natural_64 := 0;
+      Restart     : Boolean := False;
+   end record;
+
+   type Session is new Ada.Finalization.Limited_Controlled with record
+      Current_State : Playback_State := Closed;
+      Resume_To     : Playback_State := Paused;
+      Failed_With   : Status_Code := Ok;
+      Options       : Session_Options;
+      Bounds        : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Info          : Videolib.Metadata.Media_Info;
+      Make          : Producer;
+      Shared        : Exchange_Access := null;
+      Work          : Worker_Access := null;
+      Token         : Videolib.Limits.Cancellation_Token := Videolib.Limits.New_Token;
+      Own_Clock     : aliased System_Clock;
+      Time          : Clock_Access := null;
+      Next          : Queue_Item;
+      Has_Next      : Boolean := False;
+      After         : Queue_Item;
+      Has_After     : Boolean := False;
+      Next_Anchored : Boolean := False;
+      Stop_Final    : Boolean := False;
+      Shown_End     : Tick := 0;
+      Shown_End_Known : Boolean := False;
+      Shown_Layout  : Videolib.Frames.Frame_Info;
+      Have_Shown_Layout : Boolean := False;
+      Shown         : Videolib.Frames.Frame;
+      Shown_Time    : Videolib.Timestamps.Timestamp;
+      Fallback_Index : Natural_64 := 0;
+      Anchor_Clock  : Tick := 0;
+      Anchor_Media  : Tick := 0;
+      Anchored      : Boolean := False;
+      Paused_Media  : Tick := 0;
+      Last_Now      : Tick := 0;
+      Rate_N        : Positive := 1;
+      Rate_D        : Positive := 1;
+      Gen           : Generation_Number := 0;
+      Stats         : Statistics;
+      Events        : Event_Array (1 .. 264);
+      Event_First   : Positive := 1;
+      Event_Count   : Natural := 0;
+      Event_Limit   : Positive := 256;
+      Has_Audio     : Boolean := False;
+      Audio_Track   : Track_Id := No_Track;
+   end record;
+
+   --  Closes the session.
+   --  @param Item The session being finalized.
+   overriding procedure Finalize (Item : in out Session);
+
+end Videolib.Playback;

@@ -5,9 +5,6 @@ with Imagelib;
 with Videolib.Decoders;
 with Videolib.Diagnostics;
 with Videolib.Frames;
-with Videolib.Internal.Buffers;
-with Videolib.Internal.Codecs;
-with Videolib.Internal.Frame_Bridge;
 with Videolib.Limits;
 with Videolib.Metadata;
 with Videolib.Packets;
@@ -19,13 +16,13 @@ with Videolib.Sources;
 with Videolib.Thumbnails;
 with Videolib.Timestamps;
 with Videolib.Tracks;
+with Videolib.Testing.Fake_Codecs;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
 with Videolib_Fixtures.AVI;
 with Videolib_Fixtures.AVI_Set;
 with Videolib_Fixtures.GIF;
 with Videolib_Fixtures.GIF_Set;
-with Videolib_Fixtures.Matroska;
 with Videolib_Fixtures.Matroska_Set;
 
 package body Videolib.Testing.Test_Seeking is
@@ -308,124 +305,6 @@ package body Videolib.Testing.Test_Seeking is
 
    function GIF_File return Byte_Array is
      (Videolib_Fixtures.GIF.Encode (Videolib_Fixtures.GIF_Set.Keyframe_Animation));
-
-   ------------------------------------------------------------------------------------------------------------
-   --  A fake codec with one frame of output delay, for the delayed-frame case. Payload: 'P' and a value for
-   --  a visible 1x1 gray frame; 'U' and a value for a frame without a presentation time.
-
-   type Delay_Codec is new Videolib.Internal.Codecs.Codec_Decoder with record
-      Held : Frames.Frame;
-   end record;
-
-   overriding procedure Configure
-     (Codec  : in out Delay_Codec;
-      Track  : Videolib.Tracks.Track_Info;
-      Env    : in out Videolib.Internal.Codecs.Environment;
-      Status : out Status_Code);
-
-   overriding procedure Decode
-     (Codec  : in out Delay_Codec;
-      Item   : Videolib.Packets.Packet;
-      Env    : in out Videolib.Internal.Codecs.Environment;
-      Sink   : in out Videolib.Internal.Codecs.Frame_Sink'Class;
-      Status : out Status_Code);
-
-   overriding procedure Flush
-     (Codec  : in out Delay_Codec;
-      Env    : in out Videolib.Internal.Codecs.Environment;
-      Sink   : in out Videolib.Internal.Codecs.Frame_Sink'Class;
-      Status : out Status_Code);
-
-   overriding procedure Reset (Codec : in out Delay_Codec; Env : in out Videolib.Internal.Codecs.Environment);
-
-   overriding procedure Close (Codec : in out Delay_Codec);
-
-   overriding procedure Configure
-     (Codec  : in out Delay_Codec;
-      Track  : Videolib.Tracks.Track_Info;
-      Env    : in out Videolib.Internal.Codecs.Environment;
-      Status : out Status_Code) is
-   begin
-      Status := Ok;
-   end Configure;
-
-   overriding procedure Decode
-     (Codec  : in out Delay_Codec;
-      Item   : Videolib.Packets.Packet;
-      Env    : in out Videolib.Internal.Codecs.Environment;
-      Sink   : in out Videolib.Internal.Codecs.Frame_Sink'Class;
-      Status : out Status_Code)
-   is
-      use Videolib.Internal;
-      Data    : constant Byte_Array := Videolib.Packets.Payload (Item);
-      L       : Videolib.Pixel_Formats.Frame_Layout;
-      Storage : Buffers.Shared_Buffer;
-      Info    : Frames.Frame_Info;
-   begin
-      if Data'Length /= 2 or else Data (Data'First) not in Character'Pos ('P') | Character'Pos ('U') then
-         Status := Malformed;
-         return;
-      end if;
-      Videolib.Pixel_Formats.Compute_Layout (Videolib.Pixel_Formats.Gray_8, 1, 1, 8, 1, L, Status);
-      if Status /= Ok then
-         return;
-      end if;
-      Buffers.Allocate (Storage, Env.Account, L.Total_Bytes, Status);
-      if Status /= Ok then
-         return;
-      end if;
-      Storage.Data (Storage.Data'First) := Data (Data'Last);
-      Info.Layout := L;
-      Info.Visible_Width := 1;
-      Info.Visible_Height := 1;
-      Info.Time_Base := Videolib.Packets.Info (Item).Time_Base;
-      Info.PTS := (if Data (Data'First) = Character'Pos ('U') then TS.Unknown
-                   else Videolib.Packets.Info (Item).PTS);
-      if not Frames.Is_Null (Codec.Held) then
-         Sink.Emit (Codec.Held);
-      end if;
-      Codec.Held := Frame_Bridge.Make (Info, Storage);
-      Status := Ok;
-   end Decode;
-
-   overriding procedure Flush
-     (Codec  : in out Delay_Codec;
-      Env    : in out Videolib.Internal.Codecs.Environment;
-      Sink   : in out Videolib.Internal.Codecs.Frame_Sink'Class;
-      Status : out Status_Code) is
-   begin
-      if not Frames.Is_Null (Codec.Held) then
-         Sink.Emit (Codec.Held);
-         Frames.Release (Codec.Held);
-      end if;
-      Status := Ok;
-   end Flush;
-
-   overriding procedure Reset (Codec : in out Delay_Codec; Env : in out Videolib.Internal.Codecs.Environment) is
-   begin
-      Frames.Release (Codec.Held);
-   end Reset;
-
-   overriding procedure Close (Codec : in out Delay_Codec) is
-   begin
-      Frames.Release (Codec.Held);
-   end Close;
-
-   function New_Delay return Videolib.Internal.Codecs.Codec_Access is (new Delay_Codec);
-
-   --  A Matroska file of eight fake frames at 40 ms; key frames at 0 and 160 ms; no cues. Kind is the
-   --  payload kind of every frame.
-   function Delayed_File (Kind : Character := 'P') return Byte_Array is
-      use Videolib_Fixtures.Matroska;
-      use Videolib_Fixtures.Matroska_Set;
-      Blocks : Videolib_Fixtures.Builder := UInt (Timestamp_Id, 0);
-   begin
-      for K in 0 .. 7 loop
-         Blocks := Blocks & Simple (1, 40 * K, From (Byte_Array'[Character'Pos (Kind), Byte (K)]), Key => K mod 4 = 0);
-      end loop;
-      return Videolib_Fixtures.To_Array
-        (Wrap ("matroska", Basic_Info & Basic_Tracks (Codec => "V_FAKE_DELAY") & Element (Cluster_Id, Blocks)));
-   end Delayed_File;
 
    ------------------------------------------------------------------------------------------------------------
    --  A seekable adapter that counts the bytes it serves, fails or cancels a token at a chosen call.
@@ -717,7 +596,7 @@ package body Videolib.Testing.Test_Seeking is
 
    procedure Thumbnail_Unknown_Time (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
-      Data    : constant Byte_Array := Delayed_File ('U');
+      Data    : constant Byte_Array := Videolib.Testing.Fake_Codecs.Delayed_File ('U');
       R       : Readers.Reader;
       D       : Decoders.Decoder;
       N       : Seeking.Navigator;
@@ -725,7 +604,7 @@ package body Videolib.Testing.Test_Seeking is
       Report  : Videolib.Thumbnails.Thumbnail_Report;
       S       : Status_Code;
    begin
-      Videolib.Internal.Codecs.Test_Factory := New_Delay'Access;
+      Videolib.Testing.Fake_Codecs.Install;
       Open_Pair (R, D, Data, Id => 1);
       Videolib.Thumbnails.Extract (N, R, D, Videolib.Thumbnails.Default_Request, Image, Report, S);
       Check_Status (S, Ok, "a frame without a time still makes a thumbnail");
@@ -744,7 +623,7 @@ package body Videolib.Testing.Test_Seeking is
       end;
       Decoders.Close (D);
       Readers.Close (R);
-      Videolib.Internal.Codecs.Test_Factory := null;
+      Videolib.Testing.Fake_Codecs.Uninstall;
    end Thumbnail_Unknown_Time;
 
    ------------------------------------------------------------------------------------------------------------
@@ -1008,7 +887,7 @@ package body Videolib.Testing.Test_Seeking is
 
    procedure Delayed_Frames (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
-      Data   : constant Byte_Array := Delayed_File;
+      Data   : constant Byte_Array := Videolib.Testing.Fake_Codecs.Delayed_File;
       R      : Readers.Reader;
       D      : Decoders.Decoder;
       N      : Seeking.Navigator;
@@ -1022,7 +901,7 @@ package body Videolib.Testing.Test_Seeking is
                 and then Nanoseconds (F) = Tick (Value) * 40 * Ms, Label & ": frame" & Value'Image);
       end Expect;
    begin
-      Videolib.Internal.Codecs.Test_Factory := New_Delay'Access;
+      Videolib.Testing.Fake_Codecs.Install;
       --  The oracle and the generic checks apply to a delaying decoder too.
       Check_Targets (Data, [0, 100 * Ms, 160 * Ms, 200 * Ms, 279 * Ms, 280 * Ms, 281 * Ms, 900 * Ms], "delayed",
                      Id => 1);
@@ -1057,7 +936,7 @@ package body Videolib.Testing.Test_Seeking is
       Check_Status (S, Over_Limit, "backward step bounded");
       Decoders.Close (D);
       Readers.Close (R);
-      Videolib.Internal.Codecs.Test_Factory := null;
+      Videolib.Testing.Fake_Codecs.Uninstall;
    end Delayed_Frames;
 
    overriding procedure Register_Tests (T : in out Test) is

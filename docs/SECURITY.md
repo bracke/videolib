@@ -16,17 +16,17 @@ File content never raises a limit.
 | `Max_Frame_Pixels` | 33,177,600 | 1,048,576 | same |
 | `Max_Session_Memory` | 512 MiB | 64 MiB | the session account of every reader and decoder |
 | `Max_Packet_Bytes` | 32 MiB | 8 MiB | `Containers.Read_Payload`, `Packets.Create` |
-| `Max_Compressed_Queue_Bytes` | 32 MiB | 8 MiB | packet queues (M10) |
+| `Max_Compressed_Queue_Bytes` | 32 MiB | 8 MiB | reserved: playback (M10) queues decoded frames, not packets |
 | `Max_Output_Queue_Frames` | 4 | 4 | decoder output queue (`Need_Output`) |
 | `Max_Reference_Frames` | 16 | 16 | codecs with references (M11+) |
-| `Max_Packet_Queue` | 64 | 64 | packet queues (M10) |
+| `Max_Packet_Queue` | 64 | 64 | reserved: no packet queue exists yet |
 | `Max_Tracks` | 64 | 64 | demultiplexers |
 | `Max_Metadata_Bytes`, `Max_Metadata_Field` | 4 MiB, 64 KiB | same | `Containers.Clean_Text` and metadata parsers |
 | `Max_Parse_Depth` | 32 | 32 | nested containers (M4+) |
 | `Max_Index_Entries` | 1,000,000 | same | every index (Y4M frame index now) |
 | `Max_Probe_Read_Bytes` | 64 MiB | 16 MiB | added to the reader's work budget for opening |
 | `Max_Seek_Scan_Bytes`, `Max_Seek_Scan_Packets` | 128 MiB, 8192 | 16 MiB, 8192 | packet scans while seeking without an index (M4+); packets and bytes of frame pre-roll per `Videolib.Seeking` call, all backward-step attempts together (M9) |
-| `Max_Workers`, `Max_Events` | 2, 256 | same | playback (M10) |
+| `Max_Workers`, `Max_Events` | 2, 256 | same | playback (M10): one worker task per asynchronous session; queued events (at most 256; Progress and Frame_Dropped coalesced, essential events refuse commands with Need_Output) |
 | `Max_Work_Units` | 250 million | 1 million | every operation's work budget |
 
 ## Memory accounting
@@ -101,3 +101,17 @@ length; unsupported mandatory syntax is refused before any frame is marked decod
 Malformed and truncated cases of every format have named tests; `fuzz_video` mutates every fixture (bit
 flips, boundary bytes, truncation, insertion, deletion, duplication, size-field corruption) under
 `Fuzz_Limits` and fails on any exception or an input slower than 5 seconds; `check_all` runs it.
+
+## Playback tasks (M10)
+
+An asynchronous session creates exactly one worker task at Open and none in synchronous mode. The worker is
+the only user of the session's reader and decoder while it runs; the caller and the worker share one
+protected object (a bounded frame queue of `Ahead_Frames` ≤ 64 entries, one command slot, one reply slot).
+No caller code runs inside a protected action or on the worker. Every repositioning command starts a new
+generation in the same protected action that posts it, so a frame decoded for an older position is
+rejected and released, never shown. Queued frames are charged to the decoder's memory account
+(`Max_Session_Memory`). Close cancels the session token (checked at every packet of pre-roll), stops the
+queue, waits for the worker's exit and joins it; a caller-supplied source adapter that never returns is the
+one case Close cannot bound. An exception in the worker is a programming error: it is kept and raised again
+on the caller's next operation, never turned into a status.
+

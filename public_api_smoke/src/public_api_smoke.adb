@@ -12,6 +12,7 @@ with Videolib.Limits;
 with Videolib.Metadata;
 with Videolib.Packets;
 with Videolib.Pixel_Formats;
+with Videolib.Playback;
 with Videolib.Readers;
 with Videolib.Rendering;
 with Videolib.Seeking;
@@ -111,6 +112,18 @@ begin
       Videolib.Frames.Release (Frame);
       Videolib.Decoders.Close (Decoder);
       Videolib.Readers.Close (Reader);
+   end;
+
+   declare
+      Session : Videolib.Playback.Session;
+      Clock   : aliased Videolib.Playback.Manual_Clock;
+      Shown   : Videolib.Frames.Frame;
+   begin
+      Videolib.Playback.Open_Memory (Session, Data, Status, Time => Clock'Unchecked_Access);
+      Videolib.Playback.Play (Session, Status);
+      Videolib.Playback.Poll (Session, Shown, Status);
+      Expect (Status = Ok and then not Videolib.Frames.Is_Null (Shown), "playback");
+      Videolib.Playback.Close (Session);
    end;
 
    Videolib.Timestamps.Rescale (1, Videolib.Timestamps.Make (1001, 30000), Videolib.Timestamps.Nanoseconds, Ns,

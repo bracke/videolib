@@ -44,8 +44,8 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | frame_seeking | verified |
 | thumbnails | verified |
 | rgba_rendering | verified |
-| synchronous_playback | planned |
-| asynchronous_playback | planned |
+| synchronous_playback | verified |
+| asynchronous_playback | verified |
 | subtitle_cues | planned |
 | audio_packets | planned |
 | fragmented_mp4 | planned |
@@ -182,6 +182,16 @@ through `Videolib.Packets.Create`.
   an earlier generation; delayed frames are drained at the end of the stream.
 - Thumbnails of the first frame, a time or a fraction of the declared duration (YUV4MPEG2 declares none),
   rendered and scaled by `Videolib.Rendering`, with the actual frame time or an explicit unknown time.
+
+### Playback (M10)
+
+- `Videolib.Playback` plays every verified container and binding above (raw video, Motion JPEG, GIF; YUV4MPEG2,
+  AVI, GIF, Matroska/WebM): synchronous on the caller's thread or with one worker task, with identical frames.
+- Exact rational scheduling on an injectable monotonic clock, variable frame rates, gaps, rates from 1/4 to
+  4, pause, seek, paused steps in both directions, video track switching, explicit looping (also as a GIF
+  signals it), optional late display drop, discontinuity handling, bounded events.
+- Video only: audio tracks are reported (Audio_Not_Decoded), not decoded or played. Frames without
+  timestamps are scheduled only with a caller-given fallback rate.
 
 ## Detected but not supported
 

@@ -15,7 +15,7 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M7 ISO BMFF, MP4, QuickTime | blocked | **blocker:** ISO/IEC 14496-12/14/15 must be acquired and pinned in STANDARDS.md (the milestone entry requirement); the owner decides the purchase or the use of the ISO publicly available edition of 14496-12. M8 proceeded meanwhile (no dependency on M7). |
 | M8 Colour conversion and rendering | complete | M8-01..M8-04; `render_frame` example |
 | M9 Indexing, seeking, thumbnails | complete | M9-01..M9-04 over Y4M, AVI (MJPEG, raw), GIF and Matroska; MP4 joins when M7 is unblocked |
-| M10 Playback engine | planned | |
+| M10 Playback engine | complete | M10-01..M10-05; synchronous reference and one-worker asynchronous mode; `play_video` example |
 | M11 FFV1 v3 | planned | RFC 9043 available; conformance corpus to be identified (CONFORMANCE.md) |
 | M12 VP8 and IVF | planned | RFC 6386 available; test-vector terms to be reviewed |
 | M13 AVC restricted subset | planned | **blocker:** H.264.1 conformance access and distribution review |
