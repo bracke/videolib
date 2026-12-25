@@ -13,7 +13,8 @@ package Videolib_Checks is
    --  Whether a file name has an extension of foreign source or scripts (Python, shell, C, C++, ...).
    function Is_Foreign_Source (Name : String) return Boolean;
 
-   --  The files below Root (skipping build output and tool caches) that are foreign source or scripts.
+   --  The files below Root (skipping build output, tool caches and the fetched corpora under
+   --  tests/fixtures/external) that are foreign source or scripts.
    function Foreign_Sources (Root : String) return Findings;
 
    --  The acceptance IDs ("- M3-02:" lines of the plan) of the milestones Milestones (for example "M1 M2")

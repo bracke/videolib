@@ -43,6 +43,8 @@ package body Videolib_Checks is
 
    function Foreign_Sources (Root : String) return Findings is
       Result : Findings;
+      --  Fetched third-party corpora: ignored by git, never committed (docs/TESTING.md).
+      External : constant String := Ada.Directories.Full_Name (Root & "/tests/fixtures/external");
 
       procedure Walk (Dir : String) is
          use Ada.Directories;
@@ -58,6 +60,8 @@ package body Videolib_Checks is
                if Name in "." | ".." | ".git" | "obj" | "bin" | "lib" | "alire" | "config" | "artifacts"
                  | "generated"
                then
+                  null;
+               elsif Kind (Item) = Directory and then Full_Name (Item) = External then
                   null;
                elsif Kind (Item) = Directory then
                   Walk (Full_Name (Item));

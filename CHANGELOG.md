@@ -2,6 +2,18 @@
 
 ## 0.1.0-dev (unreleased)
 
+### VP8 and IVF (M12)
+
+- IVF demultiplexer (DKIF version 0, 64-bit timestamps in scale / rate units, lazy key-frame index for
+  seeking) and a VP8 decoder written from RFC 6386 (versions 0 to 3, every frame type and tool, hidden frames,
+  dimension changes, references with copies and sign bias), bound to IVF, WebM and Matroska.
+- `fetch_vectors` fetches the VP8 test vectors at a pinned commit and verifies every file; the conformance
+  test decodes all 61 to their frame digests. `Videolib_Fixtures.VP8` writes synthetic VP8 streams with
+  independently computed pictures; two VP8 fixtures join the catalogue and the fuzz run.
+- IVF detection accepts any version and a header length of at least 32, so the demultiplexer reports other
+  versions. Fixed: a non-finite EBML float raised a validity check instead of being ignored (found by the fuzz
+  run).
+
 ### Subtitles and audio packets (M16)
 
 - `Videolib.Subtitles`: bounded SRT and WebVTT parsing and Matroska/WebM `S_TEXT/UTF8` and `S_TEXT/WEBVTT`

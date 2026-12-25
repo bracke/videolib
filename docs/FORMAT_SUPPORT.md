@@ -12,7 +12,7 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | Container | Support |
 |---|---|
 | y4m | verified |
-| ivf | planned |
+| ivf | verified |
 | avi | verified |
 | gif | verified |
 | matroska | verified |
@@ -29,11 +29,14 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | Container | Codec | Profile |
 |---|---|---|
 | y4m | raw_video | 8-bit planar 4:2:0, 4:2:2, 4:4:4 and mono, progressive |
+| ivf | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | gif | gif_animation | GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3, composed to straight RGBA_32 with centisecond timing and repetition metadata |
 | matroska | raw_video | V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY |
 | matroska | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| matroska | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
+| webm | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 
 ### Features
 
@@ -147,8 +150,8 @@ through `Videolib.Packets.Create`.
 - Content encodings: header stripping of frames is applied; zlib, bzlib, lzo and other scopes are
   `Unsupported_Feature` (`Mkv_Content_Encoding_Unsupported`); encryption is `Protected_Content`
   (`Mkv_Encrypted`). Tracks so marked deliver no packets.
-- Codecs: `V_UNCOMPRESSED` (ColourSpace I420, IYUV, YV12, YUY2, Y800, GREY) and `V_MJPEG` decode. VP8, VP9,
-  AV1, FFV1, MPEG-1/2, AVC, HEVC, MPEG-4 Part 2, Theora and the audio and subtitle CodecIDs are mapped and
+- Codecs: `V_UNCOMPRESSED` (ColourSpace I420, IYUV, YV12, YUY2, Y800, GREY), `V_MJPEG` and `V_VP8` (M12)
+  decode. VP9, AV1, FFV1, MPEG-1/2, AVC, HEVC, MPEG-4 Part 2, Theora and the audio and subtitle CodecIDs are mapped and
   their packets delivered, without claiming decode; unknown CodecIDs are `Unsupported_Codec`
   (`Mkv_Unknown_Codec`).
 - WebM: only VP8, VP9, AV1, Vorbis, Opus and WebVTT tracks; another codec, content compression or
@@ -192,6 +195,32 @@ through `Videolib.Packets.Create`.
   signals it), optional late display drop, discontinuity handling, bounded events.
 - Video only by default: audio tracks are reported (Audio_Not_Decoded), not decoded or played. Frames
   without timestamps are scheduled only with a caller-given fallback rate.
+
+### IVF and VP8 (M12)
+
+- IVF: the 32-byte little-endian DKIF header (version 0; a header length of 32 or more, the rest skipped),
+  FourCC `VP80` (`VP90` is recognised and not decoded; another FourCC leaves the track `Unsupported_Codec`
+  with an `Ivf_Bad_Header` warning), size, rate, scale and frame count (0: unknown). The time base is scale /
+  rate seconds; each frame's 64-bit timestamp is its PTS and DTS and must be below 2^63 (`Malformed`). Other
+  versions are `Unsupported_Feature`; a cut header or frame is `Truncated`. Key frames are indexed lazily for
+  seeking (`Max_Seek_Scan_Bytes`, `Max_Seek_Scan_Packets`, `Max_Index_Entries`); forward-only sources are
+  read sequentially.
+- VP8 (RFC 6386) in IVF, WebM and Matroska: bitstream versions 0 to 3 (six-tap or bilinear interpolation,
+  full-pixel chroma for version 3, normal or simple loop filter), key and inter frames, every intra mode,
+  motion vectors with split partitions, last, golden and altref references with sign bias, refresh and copy,
+  hidden frames (decoded, not emitted), segmentation, loop filter deltas and sharpness, 1 to 8 token
+  partitions, coefficient probability updates with and without persistence, skipped macroblocks, and
+  dimension changes at key frames (warning `Codec_Dimension_Change`).
+- Output: `YUV420_8` cropped to the frame size, with the packet's time and key flag; BT.601 limited range
+  unless the container signals colour. The key frame's upscaling hints are not applied. Reserved colour
+  space 1 and versions 4 to 7 are `Unsupported_Profile`; an inter frame without a decoded key frame is
+  `Malformed` (`Codec_Missing_Reference`), and the decoder recovers at the next key frame after `Reset`.
+- Bounds: `Max_Side` and `Max_Frame_Pixels` per key frame, `Max_Reference_Frames` at least 3, the four
+  picture buffers and the mode grid charged to the session, work charged per macroblock row (so cancellation
+  is seen within a row).
+- Evidence: the 61 streams of the WebM project's vp80-00 to vp80-05 test vectors decode to their MD5 frame
+  digests (fetched at test time, docs/TESTING.md), and synthetic streams with independently computed pictures
+  cover references, hidden frames, versions, times and seeking in all three containers.
 
 ### Subtitles and audio packets (M16)
 

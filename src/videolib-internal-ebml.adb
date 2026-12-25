@@ -126,21 +126,23 @@ is
          when 0 =>
             null;
          when 4 =>
+            --  An all-ones exponent is an infinity or a NaN; it is refused before conversion, because an
+            --  invalid value fails the validity checks as soon as it is assigned.
             declare
-               F : constant Float := To_Float_32 (Unsigned_32 (Unsigned_Value (Payload)));
+               Bits : constant Unsigned_32 := Unsigned_32 (Unsigned_Value (Payload));
             begin
-               Valid := F'Valid;
+               Valid := (Shift_Right (Bits, 23) and 16#FF#) /= 16#FF#;
                if Valid then
-                  Value := Long_Float (F);
+                  Value := Long_Float (To_Float_32 (Bits));
                end if;
             end;
          when 8 =>
             declare
-               F : constant Long_Float := To_Float_64 (Unsigned_Value (Payload));
+               Bits : constant Unsigned_64 := Unsigned_Value (Payload);
             begin
-               Valid := F'Valid;
+               Valid := (Shift_Right (Bits, 52) and 16#7FF#) /= 16#7FF#;
                if Valid then
-                  Value := F;
+                  Value := To_Float_64 (Bits);
                end if;
             end;
          when others =>

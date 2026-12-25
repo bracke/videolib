@@ -257,6 +257,22 @@ package body Videolib.Testing.Test_Matroska is
       Base   : constant Builder := Basic_Info & Basic_Tracks;
       Nested : Builder := UInt (Pixel_Width_Id, 8);
    begin
+      --  Durations that are a NaN (8 bytes) or an infinity (4 bytes) are ignored with a warning (found by
+      --  fuzz_video: the value was refused only after an invalid assignment).
+      for Bits of Videolib_Fixtures.Matroska.Frame_Vectors."&"
+                    (From (Byte_Array'[16#7F#, 16#F8#, 0, 0, 0, 0, 0, 1]), From (Byte_Array'[16#FF#, 16#80#, 0, 0]))
+      loop
+         declare
+            R : Videolib.Readers.Reader;
+            S : Status_Code;
+         begin
+            Open (R, Bytes (Wrap ("matroska", Element (Info_Id, UInt (Scale_Id, Ms) & Element (Duration_Id, Bits))
+                                  & Basic_Tracks)), S);
+            Check_Status (S, Ok, "non-finite duration: open");
+            Check (not Videolib.Readers.Inspect (R).Duration.Known, "non-finite duration ignored");
+            Check (Has (Videolib.Readers.Diagnostics (R), Videolib.Diagnostics.Ebml_Bad_Size), "non-finite noted");
+         end;
+      end loop;
       Expect_Open (Bytes (Wrap ("matroska", From (Byte_Array'[0, 16#81#, 0]) & Base)), Malformed,
                    Videolib.Diagnostics.Ebml_Bad_Vint, "zero ID byte");
       Expect_Open (Bytes (Wrap ("matroska", Id_Bytes (Info_Id) & From (Byte_Array'[0, 0]) & Base)), Malformed,
@@ -749,7 +765,7 @@ package body Videolib.Testing.Test_Matroska is
       Check_Status (S, Ok, "WebM: open");
       Check (Videolib.Readers.Inspect (R).Container = WebM, "WebM container");
       Check (To_String (Videolib.Readers.Inspect (R).Brand) = "webm", "webm DocType");
-      Check (Track (R, 1).Codec = VP8 and then Track (R, 1).Support = Unsupported_Codec, "VP8 recognised, not claimed");
+      Check (Track (R, 1).Codec = VP8 and then Track (R, 1).Support = Ok, "VP8 delivered");
       Check (Track (R, 2).Codec = Opus and then Track (R, 2).Support = Ok, "Opus delivered");
       Check (Track (R, 2).Audio.Delay_Known and then Track (R, 2).Audio.Codec_Delay = 6_500_000, "CodecDelay");
       Check (Track (R, 2).Codec_Private.Length = 19 and then Track (R, 2).Audio.Sample_Rate = 48_000
@@ -853,7 +869,8 @@ package body Videolib.Testing.Test_Matroska is
       Check (Videolib.Capabilities.Container_Support (WebM) = Videolib.Capabilities.Verified, "WebM");
       Check (Videolib.Capabilities.Is_Supported (Matroska, Raw_Video), "raw video in Matroska");
       Check (Videolib.Capabilities.Is_Supported (Matroska, MJPEG), "MJPEG in Matroska");
-      Check (not Videolib.Capabilities.Is_Supported (WebM, VP8), "VP8 not yet claimed");
+      Check (Videolib.Capabilities.Is_Supported (WebM, VP8), "VP8 in WebM");
+      Check (Videolib.Capabilities.Is_Supported (Matroska, VP8), "VP8 in Matroska");
       Check (not Videolib.Capabilities.Is_Supported (Matroska, AVC), "AVC not yet claimed");
    end Capability_Truth;
 

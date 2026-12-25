@@ -1,4 +1,5 @@
 with Videolib_Fixtures.JPEG;
+with Videolib_Fixtures.VP8;
 
 package body Videolib_Fixtures.Matroska_Set is
 
@@ -306,9 +307,9 @@ package body Videolib_Fixtures.Matroska_Set is
       Opus_Head : constant Byte_Array :=
         [16#4F#, 16#70#, 16#75#, 16#73#, 16#48#, 16#65#, 16#61#, 16#64#, 1, 2, 16#38#, 1, 16#80#, 16#BB#, 0, 0,
          0, 0, 0];
-      Key_Frame : constant Builder := From (Byte_Array'[16#B0#, 16#02#, 0, 16#9D#, 16#01#, 16#2A#, 32, 0, 16, 0]);
-      Delta_1   : constant Builder := From (Byte_Array'[16#31#, 16#01#, 0, 7, 7]);
-      Delta_2   : constant Builder := From (Byte_Array'[16#51#, 16#01#, 0, 8]);
+      Key_Frame : constant Builder := From (VP8.Frame (VP8.Plain, 32, 16, 0));
+      Delta_1   : constant Builder := From (VP8.Frame (VP8.Plain, 32, 16, 1));
+      Delta_2   : constant Builder := From (VP8.Frame (VP8.Plain, 32, 16, 2));
       Tracks : constant Builder :=
         Element (Tracks_Id,
                  Element (Track_Entry_Id,

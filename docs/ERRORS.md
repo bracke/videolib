@@ -97,7 +97,7 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `gif_plain_text_not_rendered` | A plain text extension was not rendered (warning). |
 | `gif_zero_duration_loop` | Repetition is signalled but the animation has no duration (warning). |
 | `ebml_bad_vint` | An EBML variable-size integer is invalid. |
-| `ebml_bad_size` | An element size is invalid or exceeds its parent. |
+| `ebml_bad_size` | An element size is invalid or exceeds its parent; as a warning, a float element that is not finite (ignored). |
 | `ebml_unknown_size_not_allowed` | Unknown size on an element that must be sized. |
 | `ebml_bad_header` | The EBML header is invalid. |
 | `ebml_nesting` | Elements are nested illegally. |

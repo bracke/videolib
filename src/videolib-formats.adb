@@ -211,9 +211,8 @@ package body Videolib.Formats is
       if Matches then
          if Window'Length < 8 then
             Status := Need_Input;
-         elsif At_Offset (Window, 4) = 0 and then At_Offset (Window, 5) = 0
-           and then At_Offset (Window, 6) = 32 and then At_Offset (Window, 7) = 0
-         then
+         elsif At_Offset (Window, 6) + 256 * At_Offset (Window, 7) >= 32 then
+            --  Any version: the demultiplexer refuses versions other than 0 with a diagnostic.
             Kind := IVF;
             Status := Ok;
          else

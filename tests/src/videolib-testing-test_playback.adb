@@ -23,6 +23,7 @@ with Videolib_Fixtures.GIF;
 with Videolib_Fixtures.GIF_Set;
 with Videolib_Fixtures.Matroska;
 with Videolib_Fixtures.Matroska_Set;
+with Videolib_Fixtures.VP8;
 
 package body Videolib.Testing.Test_Playback is
 
@@ -1060,9 +1061,12 @@ package body Videolib.Testing.Test_Playback is
       declare
          S      : Session;
          Status : Status_Code;
+         --  An IVF file whose FourCC says VP9, which is not decoded.
+         Data   : Byte_Array := Videolib_Fixtures.VP8.IVF_File (Videolib_Fixtures.VP8.Plain, 32, 16);
       begin
-         Open_Memory (S, Videolib_Fixtures.To_Array (Videolib_Fixtures.Matroska_Set.WebM_VP8_Opus.File), Status);
-         Check_Status (Status, Unsupported_Codec, "VP8 is not decodable yet");
+         Data (Data'First + 10) := Character'Pos ('9');
+         Open_Memory (S, Data, Status);
+         Check_Status (Status, Unsupported_Codec, "VP9 is not decodable");
          Check (State (S) = Closed, "nothing open");
       end;
    end End_To_End;

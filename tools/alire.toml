@@ -2,7 +2,7 @@ name = "videolib_tools"
 description = "Development tools and quality gate for videolib"
 version = "0.1.0-dev"
 executables = ["check_all", "generate_fixtures", "check_fixtures", "check_support", "fuzz_video",
-               "benchmark_video", "check_coverage"]
+               "benchmark_video", "check_coverage", "fetch_vectors"]
 project-files = ["videolib_tools.gpr"]
 authors = ["Bent Bracke"]
 maintainers = ["Bent Bracke <bent@bracke.dk>"]

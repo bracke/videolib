@@ -11,12 +11,13 @@ package body Videolib.Capabilities is
 
    Bindings : constant array (Positive range <>) of Binding_Entry :=
      [(Y4M, Raw_Video, Verified), (AVI, Raw_Video, Verified), (AVI, MJPEG, Verified),
-      (GIF, GIF_Animation, Verified), (Matroska, Raw_Video, Verified), (Matroska, MJPEG, Verified)];
+      (GIF, GIF_Animation, Verified), (Matroska, Raw_Video, Verified), (Matroska, MJPEG, Verified),
+      (IVF, VP8, Verified), (WebM, VP8, Verified), (Matroska, VP8, Verified)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
-         when Y4M | AVI | GIF | Matroska | WebM => Verified,
-         when IVF | MP4 | QuickTime => Planned,
+         when Y4M | AVI | GIF | Matroska | WebM | IVF => Verified,
+         when MP4 | QuickTime => Planned,
          when Unknown_Container | Ogg | MPEG_TS | MPEG_PS | ASF => Unsupported);
 
    function Binding_Support (Kind : Container_Kind; Codec : Codec_Id) return Support_Level is
@@ -51,6 +52,10 @@ package body Videolib.Capabilities is
             when GIF_Animation =>
               "GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3,"
               & " composed to straight RGBA_32 with centisecond timing and repetition metadata",
+            when VP8 =>
+              "RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies,"
+              & " hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at"
+              & " key frames; YUV420_8 cropped to the frame size",
             when others => ""));
 
    function Level_Image (Level : Support_Level) return String is

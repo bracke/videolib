@@ -13,16 +13,16 @@ available here; an inaccessible normative document is recorded as a blocker in R
 | Matroska | RFC 9559: Segment structure (§5), block structure and lacing (§10), timestamps (§11), content encoding (§5.1.4.1.31) | October 2024 | Used (M6) |
 | WebM | WebM container guidelines, webmproject.org: allowed codecs and elements | as retrieved at M6 | Used (M6) |
 | AVI / OpenDML | Microsoft AVI RIFF file reference (avih, strh, strf, idx1 and AVIIF flags, chunk padding); OpenDML AVI File Format Extensions (AVIX, `indx` super index, `ix##` standard index with bit 31 non-key flag, `dmlh`, `vprp`) | AVI RIFF reference retrieved 2026-12; OpenDML 1.02 (1996) | Used (M4) |
-| ISO BMFF / MP4 | ISO/IEC 14496-12, 14496-14, 14496-15 | to be pinned at M7 (purchase required) | Pending (M7); access is a milestone entry requirement |
+| ISO BMFF / MP4 | ISO/IEC 14496-12 (no-charge edition, approved by the owner), 14496-14, 14496-15 | 14496-12: Ed. 8 (2026-04), to be pinned when obtained; 14496-14 and -15: purchase required | Pending (M7); access is a milestone entry requirement |
 | QuickTime | QuickTime File Format, Apple developer documentation | as retrieved at M7 | Pending (M7) |
 | JPEG / MJPEG | ITU-T T.81 (decoding by jpeglib; marker syntax B.1, Annex K.3 typical Huffman tables used for MJPEG pictures that omit DHT); MJPEG `AVI1` APP0 field polarity per the OpenDML MJPEG description | T.81 (09/92) | Used (M4) |
 | GIF | GIF89a specification (CompuServe, 31 July 1990): block syntax sections 17 to 27 for framing, section 23 for disposal and delay, appendix E for interlacing; GIF87a for the older header. Pixels decoded and composed by giflib. NETSCAPE2.0 application extension for the repetition count (de facto convention, not part of GIF89a) | GIF89a (1990) | Used (M5) |
 | FFV1 | RFC 9043 | August 2021 | Pending (M11) |
-| VP8 | RFC 6386 | November 2011 | Pending (M12) |
-| IVF | No normative standard; layout to be recorded at M12 (32-byte DKIF header, 12-byte frame headers, little-endian) | — | Detection only (signature, version 0, header size 32) |
+| VP8 | RFC 6386: bool decoder (§7), frame header (§9, §19), modes and probabilities (§11, §16, §17), tokens (§13), dequantisation and transforms (§14), loop filter (§15), inter prediction (§18); the section 20 reference source as the reading of the normative text | November 2011 | Used (M12); conformance vectors fetched at test time (docs/TESTING.md) |
+| IVF | No normative standard; the layout is recorded in SPECIFICATION.md (32-byte DKIF header, 12-byte frame headers, little-endian) | — | Used (M12); detection: `DKIF` and a header length of at least 32 |
 | VP9 | VP9 Bitstream & Decoding Process Specification v0.7 | to be pinned at M15 | Pending (M15) |
-| AVC | ITU-T H.264 | to be pinned at M13 | Pending (M13) |
-| MPEG-1/2 video | ISO/IEC 11172-2; ITU-T H.262 | to be pinned at M14 (11172-2 purchase required) | Pending (M14) |
+| AVC | ITU-T H.264 | — | Not used: M13 dropped (owner decision) |
+| MPEG-1/2 video | ISO/IEC 11172-2; ITU-T H.262 | — | Not used: M14 dropped (owner decision) |
 | WebVTT | W3C WebVTT: The Web Video Text Tracks Format (file structure, timestamps, cue settings as text, cue text tags and character references) | W3C Candidate Recommendation, 4 April 2019 | Used (M16) |
 | SRT | No normative standard; the SubRip convention (numbered blocks, `HH:MM:SS,mmm --> HH:MM:SS,mmm`, blank-line separated) as recorded in SPECIFICATION.md | — | Used (M16) |
 | Matroska subtitles | Matroska Media Container Codec Specifications, draft-ietf-cellar-codec-14 §5.2 (S_TEXT/UTF8) and §5.4 (S_TEXT/WEBVTT: CodecPrivate header, BlockAdditional settings and identifier); RFC 9559 BlockAdditions | draft 14, December 2024 | Used (M16) |
