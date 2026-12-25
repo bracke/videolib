@@ -1,0 +1,35 @@
+with "../videolib.gpr";
+with "aunit";
+with "imagelib";
+with "jpeglib";
+with "giflib";
+
+project Videolib_Tests is
+   Mode := external ("VIDEOLIB_BUILD_MODE", "validation");
+
+   for Languages use ("Ada");
+   for Source_Dirs use ("src", "src/shared");
+   for Main use ("videolib_tests.adb");
+   for Object_Dir use "obj/" & Mode;
+   case Mode is
+      when "coverage" => for Exec_Dir use "bin/coverage";
+      when others => for Exec_Dir use "bin";
+   end case;
+   for Create_Missing_Dirs use "True";
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-gnatyM120", "-gnata", "-gnato", "-gnatVa", "-gnatwa", "-gnatwM", "-gnatwe", "-g");
+   end Compiler;
+
+   package Linker is
+      case Mode is
+         when "coverage" => for Default_Switches ("Ada") use ("--coverage");
+         when others => null;
+      end case;
+   end Linker;
+
+   package Binder is
+      for Switches ("Ada") use ("-Wb", "-E");
+   end Binder;
+end Videolib_Tests;

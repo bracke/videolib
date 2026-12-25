@@ -1,0 +1,64 @@
+# Architecture
+
+## Layers
+
+```
+ Application ──► Videolib.Readers ──► container demultiplexers ──► Videolib.Packets
+                      │   (Videolib.Internal.Containers.*)              │
+                      ▼                                                 ▼
+               Videolib.Sources                         Videolib.Decoders ──► codec decoders
+            (file, memory, adapter)                      (state machine)      (Videolib.Internal.Codecs.*)
+                                                                │
+                                                                ▼
+                                                        Videolib.Frames (native planes)
+```
+
+- **Sources** (`Videolib.Sources`) turn files, memory and caller adapters into positioned, bounded reads
+  with a 64 KiB window, short-read assembly, forward-only look-back and re-entrancy refusal.
+- **Detection and readers** (`Videolib.Formats`, `Videolib.Readers`) detect the container from at most
+  `Formats.Detect_Window` bytes, open the matching demultiplexer from
+  `Videolib.Internal.Containers.Factory`, settle each track's support from `Videolib.Capabilities`, filter
+  packets to the selected tracks and convert seek targets between nanoseconds and track time bases.
+- **Demultiplexers** implement the abstract `Videolib.Internal.Containers.Demuxer`: `Open` (tracks and
+  metadata), `Next_Packet`, `Seek` and `Close`. They read through `Read_Payload`, which enforces
+  `Max_Packet_Bytes` and charges work, and sanitize text through `Clean_Text`.
+- **Decoders** (`Videolib.Decoders`) run the state machine of §5.5 (Unconfigured, Ready, Decoding,
+  Draining, Ended, Failed) over a codec from `Videolib.Internal.Codecs.Factory`; a bounded output queue
+  gives back-pressure (`Need_Output`) without consuming the refused packet.
+- **Frames and packets** are reference-counted handles over charged storage
+  (`Videolib.Internal.Buffers`). Copying a handle shares; the last release returns the charge. Frames stay
+  valid after their decoder, reader and source are closed.
+
+## Resources
+
+Every reader and decoder owns a session `Memory_Budget.Account` (a protected ledger shared by handles) and a
+`Work_Budget.Budget`. Storage is reserved before it is allocated and released on every path; a failed
+allocation rolls the reservation back. See SECURITY.md.
+
+## Privacy of construction
+
+Frames and packets are tagged private types. Internal units build and update them through the bridge
+packages `Videolib.Internal.Frame_Bridge` and `Packet_Bridge`, whose hooks the public bodies install at
+elaboration, so clients cannot fabricate a frame whose layout disagrees with its storage.
+
+## Package map
+
+| Package | Role |
+|---|---|
+| `Videolib` | bytes, ticks, ratios, `Status_Code`, track ids, container and codec enumerations |
+| `Videolib.Timestamps` | time bases, exact rescaling, timestamps |
+| `Videolib.Diagnostics` | stable codes, bounded lists |
+| `Videolib.Limits` | limit sets, cancellation tokens |
+| `Videolib.Sources` | sources and the adapter interface |
+| `Videolib.Formats` | detection and probing |
+| `Videolib.Capabilities` | the support table (single source of support truth) |
+| `Videolib.Tracks`, `Videolib.Metadata` | track and media descriptions |
+| `Videolib.Packets` | compressed packets |
+| `Videolib.Pixel_Formats`, `Videolib.Colour` | plane geometry, colour description and conversion |
+| `Videolib.Frames` | decoded frames |
+| `Videolib.Readers` | the demultiplexing facade |
+| `Videolib.Decoders` | the decoding facade |
+| `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs |
+
+Packages of later milestones (`Videolib.Rendering`, `Videolib.Seeking`, `Videolib.Thumbnails`,
+`Videolib.Playback`, `Videolib.Subtitles`) are listed with their milestones in ROADMAP.md.

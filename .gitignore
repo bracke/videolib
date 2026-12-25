@@ -1,0 +1,15 @@
+obj/
+lib/
+bin/
+alire/
+config/
+*.o
+*.ali
+*/obj/
+*/bin/
+*/lib/
+*/alire/
+*/config/
+docs/html/
+tests/artifacts/
+tests/fixtures/generated/

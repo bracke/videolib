@@ -1,0 +1,15 @@
+with Videolib.Internal.Containers.Y4M;
+
+package body Videolib.Internal.Containers.Factory is
+
+   function Create (Kind : Container_Kind) return Demuxer_Access is
+   begin
+      case Kind is
+         when Videolib.Y4M =>
+            return new Containers.Y4M.Y4M_Demuxer;
+         when others =>
+            return null;
+      end case;
+   end Create;
+
+end Videolib.Internal.Containers.Factory;

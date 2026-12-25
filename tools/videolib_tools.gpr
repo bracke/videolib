@@ -1,0 +1,21 @@
+with "../videolib.gpr";
+with "project_tools";
+
+project Videolib_Tools is
+   for Languages use ("Ada");
+   for Source_Dirs use ("src", "../tests/src/shared");
+   for Main use ("check_all.adb", "generate_fixtures.adb", "check_fixtures.adb", "check_support.adb",
+                 "fuzz_video.adb", "benchmark_video.adb", "check_coverage.adb");
+   for Object_Dir use "obj";
+   for Exec_Dir use "bin";
+   for Create_Missing_Dirs use "True";
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-gnatyM120", "-gnata", "-gnato", "-gnatVa", "-gnatwa", "-gnatwe", "-g");
+   end Compiler;
+
+   package Binder is
+      for Switches ("Ada") use ("-Wb", "-E");
+   end Binder;
+end Videolib_Tools;

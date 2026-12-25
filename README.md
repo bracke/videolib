@@ -1,0 +1,87 @@
+# videolib
+
+Native Ada 2022 library for reading, inspecting, demultiplexing and decoding video. It is the video
+counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
+and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
+
+**Status: 0.1.0-dev, foundation stage (milestones M0–M3 of
+[docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).** What is verified today is exactly what
+[docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list is checked against
+`Videolib.Capabilities` by the quality gate. At this stage that is YUV4MPEG2 with raw planar video. AVI,
+GIF, Matroska/WebM, MP4/MOV and the compressed codecs are planned milestones, not features.
+
+## What it does now
+
+- Detects Y4M, IVF, AVI, GIF, Matroska, WebM, MP4, QuickTime, Ogg, MPEG-TS/PS and ASF by signature, and
+  reports the ones it cannot read as recognised but unsupported.
+- Reads YUV4MPEG2 (8-bit progressive 4:2:0 in all three sitings, 4:2:2, 4:4:4, mono) as packets with exact
+  rational timestamps, from files, memory or caller-supplied adapters (seekable or forward-only), and
+  seeks by frame index.
+- Decodes raw video into reference-counted native frames for every pixel format of
+  `Videolib.Pixel_Formats` (planar and packed, 8- and 16-bit, bottom-up and padded rows).
+- Charges every allocation and every unit of work to a per-session budget; malformed, truncated and hostile
+  input ends in a status and a bounded diagnostic list, never an exception or unbounded work.
+
+## Using it
+
+```ada
+with Videolib;          use Videolib;
+with Videolib.Decoders;
+with Videolib.Frames;
+with Videolib.Limits;
+with Videolib.Metadata;
+with Videolib.Packets;
+with Videolib.Readers;
+
+procedure Show is
+   Reader  : Videolib.Readers.Reader;
+   Decoder : Videolib.Decoders.Decoder;
+   Packet  : Videolib.Packets.Packet;
+   Frame   : Videolib.Frames.Frame;
+   Status  : Status_Code;
+   Found   : Boolean;
+begin
+   Videolib.Readers.Open_File (Reader, "clip.y4m", Videolib.Readers.Default_Options,
+                               Videolib.Limits.Default_Limits, Status);
+   Videolib.Decoders.Configure
+     (Decoder, Videolib.Metadata.Find_Track (Videolib.Readers.Inspect (Reader),
+                                             Videolib.Readers.Selected_Video (Reader), Found),
+      Videolib.Readers.Container (Reader), Videolib.Limits.Default_Limits, Status);
+   loop
+      Videolib.Readers.Next_Packet (Reader, Packet, Status);
+      exit when Status /= Ok;
+      Videolib.Decoders.Submit (Decoder, Packet, Status);
+      while Status = Ok loop
+         Videolib.Decoders.Receive (Decoder, Frame, Status);
+         --  Use Videolib.Frames.Info (Frame) and Videolib.Frames.Read_Plane here.
+      end loop;
+   end loop;
+end Show;
+```
+
+[docs/QUICKSTART.md](docs/QUICKSTART.md) walks through the API; `examples/src/inspect_video.adb` is a
+complete headless program (`alr --chdir=examples build && examples/bin/inspect_video FILE`).
+
+## Building and checking
+
+```
+alr build                                   # the library (validation mode, static)
+alr --chdir=tests build && tests/bin/videolib_tests [NAME-FILTER ...]
+alr --chdir=tools build && tools/bin/check_all [--release]
+```
+
+`check_all` is the quality gate: builds, the suite, the public API smoke crate, the example, the tooling
+self-test, support truth, public documentation, the dependency review, the SPARK proof and fuzzing. Lanes of
+milestones not yet done are printed `PENDING`; `--release` fails on any of them.
+
+## Documentation
+
+[Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Format support](docs/FORMAT_SUPPORT.md) ·
+[Errors and diagnostics](docs/ERRORS.md) · [Security and limits](docs/SECURITY.md) ·
+[Standards](docs/STANDARDS.md) · [Dependencies](docs/DEPENDENCIES.md) · [Testing](docs/TESTING.md) ·
+[SPARK](docs/SPARK.md) · [Conformance](docs/CONFORMANCE.md) · [Benchmarks](docs/BENCHMARKS.md) ·
+[Roadmap](docs/ROADMAP.md) · [Release report](docs/RELEASE_REPORT.md)
+
+## Licence
+
+MIT; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).

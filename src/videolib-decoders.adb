@@ -1,0 +1,231 @@
+with Videolib.Pixel_Formats;
+with Videolib.Internal.Codecs.Factory;
+with Videolib.Internal.Frame_Bridge;
+with Videolib.Internal.Memory_Budget;
+with Videolib.Internal.Work_Budget;
+
+package body Videolib.Decoders is
+
+   use Videolib.Internal;
+   use type Videolib.Pixel_Formats.Frame_Layout;
+   use type Videolib.Internal.Codecs.Codec_Access;
+
+   --  Appends emitted frames to the decoder's queue, stamping generation and sequence.
+   type Queue_Sink (Owner : not null access Decoder) is limited new Codecs.Frame_Sink with null record;
+
+   overriding procedure Emit (Sink : in out Queue_Sink; Item : Videolib.Frames.Frame) is
+      Stamped : Videolib.Frames.Frame := Item;
+      Info    : Videolib.Frames.Frame_Info := Videolib.Frames.Info (Item);
+   begin
+      Info.Generation := Sink.Owner.Gen;
+      Info.Sequence := Sink.Owner.Sequence;
+      Info.Track := Sink.Owner.Config.Id;
+      Sink.Owner.Sequence := Sink.Owner.Sequence + 1;
+      Frame_Bridge.Update (Stamped, Info);
+      Sink.Owner.Queue.Append (Stamped);
+   end Emit;
+
+   procedure Fail (Item : in out Decoder; Status : Status_Code) is
+   begin
+      Item.Current := Failed;
+      Item.Failed_With := Status;
+   end Fail;
+
+   procedure Configure
+     (Item      : in out Decoder;
+      Track     : Videolib.Tracks.Track_Info;
+      Container : Container_Kind;
+      Bounds    : Videolib.Limits.Limit_Set;
+      Status    : out Status_Code;
+      Token     : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token)
+   is
+      use type Videolib.Tracks.Track_Kind;
+   begin
+      if Item.Current /= Unconfigured then
+         Status := Invalid_State;
+         return;
+      elsif not Videolib.Limits.Is_Valid (Bounds) then
+         Status := Invalid_Argument;
+         return;
+      elsif Track.Kind /= Videolib.Tracks.Video_Track then
+         Status := Unsupported_Codec;
+         return;
+      elsif Track.Encrypted then
+         Status := Protected_Content;
+         return;
+      end if;
+      Item.Codec := Codecs.Factory.Create (Track.Codec, Container);
+      if Item.Codec = null then
+         Status := Unsupported_Codec;
+         return;
+      end if;
+      Item.Env := (Account     => Memory_Budget.Create (Bounds.Max_Session_Memory),
+                   Bounds      => Bounds,
+                   Work        => Work_Budget.Start (Bounds.Max_Work_Units, Token),
+                   Diagnostics => Videolib.Diagnostics.Empty,
+                   Container   => Container);
+      Item.Config := Track;
+      begin
+         Item.Codec.Configure (Track, Item.Env, Status);
+      exception
+         when Storage_Error =>
+            Status := Out_Of_Memory;
+      end;
+      if Status /= Ok then
+         Codecs.Free (Item.Codec);
+         return;
+      end if;
+      Item.Queue.Clear;
+      Item.Sequence := 0;
+      Item.Failed_With := Ok;
+      Item.Have_Last := False;
+      Item.Current := Ready;
+   end Configure;
+
+   procedure Submit (Item : in out Decoder; Packet : Videolib.Packets.Packet; Status : out Status_Code) is
+      Sink : Queue_Sink (Item'Unchecked_Access);
+   begin
+      case Item.Current is
+         when Unconfigured | Draining | Ended | Failed =>
+            Status := Invalid_State;
+            return;
+         when Ready | Decoding =>
+            null;
+      end case;
+      if Videolib.Packets.Is_Null (Packet) or else Videolib.Packets.Info (Packet).Track /= Item.Config.Id then
+         Status := Invalid_Argument;
+         return;
+      elsif Natural (Item.Queue.Length) >= Item.Env.Bounds.Max_Output_Queue_Frames then
+         Status := Need_Output;
+         return;
+      end if;
+      Work_Budget.Restart (Item.Env.Work);
+      begin
+         Item.Codec.Decode (Packet, Item.Env, Sink, Status);
+      exception
+         when Storage_Error =>
+            Status := Out_Of_Memory;
+      end;
+      if Status = Ok then
+         Item.Current := Decoding;
+      else
+         Fail (Item, Status);
+      end if;
+   end Submit;
+
+   procedure Receive
+     (Item           : in out Decoder;
+      Frame          : out Videolib.Frames.Frame;
+      Status         : out Status_Code;
+      Format_Changed : out Boolean) is
+   begin
+      Frame := Videolib.Frames.Null_Frame;
+      Format_Changed := False;
+      if not Item.Queue.Is_Empty then
+         Frame := Item.Queue.First_Element;
+         Item.Queue.Delete_First;
+         declare
+            Info : constant Videolib.Frames.Frame_Info := Videolib.Frames.Info (Frame);
+         begin
+            Format_Changed := not Item.Have_Last or else Info.Layout /= Item.Last_Layout.Layout
+              or else Info.Visible_Width /= Item.Last_Layout.Visible_Width
+              or else Info.Visible_Height /= Item.Last_Layout.Visible_Height;
+            Item.Last_Layout := Info;
+            Item.Have_Last := True;
+         end;
+         Status := Ok;
+         return;
+      end if;
+      case Item.Current is
+         when Unconfigured =>
+            Status := Invalid_State;
+         when Ready | Decoding =>
+            Status := Need_Input;
+         when Draining | Ended =>
+            Item.Current := Ended;
+            Status := End_Of_Stream;
+         when Failed =>
+            Status := Item.Failed_With;
+      end case;
+   end Receive;
+
+   procedure Receive (Item : in out Decoder; Frame : out Videolib.Frames.Frame; Status : out Status_Code) is
+      Ignored : Boolean;
+   begin
+      Receive (Item, Frame, Status, Ignored);
+   end Receive;
+
+   procedure Drain (Item : in out Decoder; Status : out Status_Code) is
+      Sink : Queue_Sink (Item'Unchecked_Access);
+   begin
+      case Item.Current is
+         when Unconfigured | Failed =>
+            Status := Invalid_State;
+         when Draining | Ended =>
+            Status := Ok;
+         when Ready | Decoding =>
+            Work_Budget.Restart (Item.Env.Work);
+            begin
+               Item.Codec.Flush (Item.Env, Sink, Status);
+            exception
+               when Storage_Error =>
+                  Status := Out_Of_Memory;
+            end;
+            if Status = Ok then
+               Item.Current := Draining;
+            else
+               Fail (Item, Status);
+            end if;
+      end case;
+   end Drain;
+
+   procedure Reset (Item : in out Decoder; Status : out Status_Code) is
+   begin
+      if Item.Current = Unconfigured then
+         Status := Invalid_State;
+         return;
+      end if;
+      Item.Queue.Clear;
+      Item.Codec.Reset (Item.Env);
+      Item.Env.Diagnostics := Videolib.Diagnostics.Empty;
+      Item.Gen := Item.Gen + 1;
+      Item.Sequence := 0;
+      Item.Failed_With := Ok;
+      Item.Current := Ready;
+      Status := Ok;
+   end Reset;
+
+   procedure Close (Item : in out Decoder) is
+   begin
+      Item.Queue.Clear;
+      Codecs.Free (Item.Codec);
+      Item.Current := Unconfigured;
+      Item.Failed_With := Ok;
+      Item.Have_Last := False;
+   end Close;
+
+   function State (Item : Decoder) return Decoder_State is (Item.Current);
+
+   function Generation (Item : Decoder) return Generation_Number is (Item.Gen);
+
+   function Queued (Item : Decoder) return Natural is (Natural (Item.Queue.Length));
+
+   function Failure (Item : Decoder) return Status_Code is (Item.Failed_With);
+
+   function Diagnostics (Item : Decoder) return Videolib.Diagnostics.Diagnostic_List is (Item.Env.Diagnostics);
+
+   procedure Accounting (Item : Decoder; Live : out Byte_Count; Peak : out Byte_Count) is
+   begin
+      Live := Memory_Budget.Live (Item.Env.Account);
+      Peak := Memory_Budget.Peak (Item.Env.Account);
+   end Accounting;
+
+   function Track (Item : Decoder) return Track_Id is
+     (if Item.Current = Unconfigured then No_Track else Item.Config.Id);
+
+   overriding procedure Finalize (Item : in out Decoder) is
+   begin
+      Close (Item);
+   end Finalize;
+
+end Videolib.Decoders;

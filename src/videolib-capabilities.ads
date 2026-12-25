@@ -1,0 +1,66 @@
+package Videolib.Capabilities is
+
+   --  @summary
+   --  What this build of videolib supports, from its verified support matrix.
+   --  @description
+   --  Every answer comes from one table that docs/FORMAT_SUPPORT.md mirrors and the check_support tool
+   --  compares with the test evidence. Only Verified entries are advertised: Is_Supported is True only for
+   --  them. Recognising a container or codec is not supporting it; a parsed container is not necessarily a
+   --  playable video.
+
+   --  The state of one entry.
+   --  @enum Planned Scheduled in the roadmap; not implemented.
+   --  @enum Implemented_Unverified Code exists but its acceptance evidence is incomplete; not advertised.
+   --  @enum Verified Implemented, and its acceptance tests pass.
+   --  @enum Unsupported Out of scope (recognised at most).
+   type Support_Level is (Planned, Implemented_Unverified, Verified, Unsupported);
+
+   --  Library features.
+   --  @enum Packet_Reading Opening, inspecting and reading packets.
+   --  @enum Packet_Seeking Seeking to random-access points.
+   --  @enum Frame_Seeking Exact frame-accurate seeking with pre-roll.
+   --  @enum Thumbnails Thumbnails at a time.
+   --  @enum RGBA_Rendering Rendering frames to straight RGBA.
+   --  @enum Synchronous_Playback The Poll/Tick playback engine.
+   --  @enum Asynchronous_Playback Playback with worker tasks.
+   --  @enum Subtitle_Cues Plain-text subtitle cues.
+   --  @enum Audio_Packets Timed audio packet delivery and the external clock interface.
+   --  @enum Fragmented_MP4 Local fragmented MP4.
+   type Feature is
+     (Packet_Reading, Packet_Seeking, Frame_Seeking, Thumbnails, RGBA_Rendering, Synchronous_Playback,
+      Asynchronous_Playback, Subtitle_Cues, Audio_Packets, Fragmented_MP4);
+
+   --  The support of a container's demultiplexer.
+   --  @param Kind The container.
+   --  @return Its level.
+   function Container_Support (Kind : Container_Kind) return Support_Level;
+
+   --  The support of decoding a video codec carried in a container (the binding).
+   --  @param Kind The container.
+   --  @param Codec The codec.
+   --  @return Its level.
+   function Binding_Support (Kind : Container_Kind; Codec : Codec_Id) return Support_Level;
+
+   --  The support of a feature.
+   --  @param Item The feature.
+   --  @return Its level.
+   function Feature_Support (Item : Feature) return Support_Level;
+
+   --  Whether a video codec in a container is advertised as decodable.
+   --  @param Kind The container.
+   --  @param Codec The codec.
+   --  @return True only for Verified bindings.
+   function Is_Supported (Kind : Container_Kind; Codec : Codec_Id) return Boolean is
+     (Binding_Support (Kind, Codec) = Verified);
+
+   --  The restricted profile a codec is verified for, as documented in docs/FORMAT_SUPPORT.md.
+   --  @param Codec The codec.
+   --  @return A short description, or "" when the codec is not verified.
+   function Verified_Profile (Codec : Codec_Id) return String;
+
+   --  A stable development string, such as "verified".
+   --  @param Level The level.
+   --  @return Its lower-case name.
+   function Level_Image (Level : Support_Level) return String;
+
+end Videolib.Capabilities;

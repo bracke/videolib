@@ -1,0 +1,41 @@
+with "imagelib";
+with "jpeglib";
+with "giflib";
+
+--  The videolib runtime library. Checks, assertions and overflow checks stay on in every mode
+--  (plan section 1.1); the release mode only raises the optimisation level.
+library project Videolib is
+   for Languages use ("Ada");
+   for Source_Dirs use ("src");
+
+   type Library_Kind_Type is ("static", "static-pic", "relocatable");
+   Library_Kind : Library_Kind_Type := external ("VIDEOLIB_LIBRARY_KIND", "static");
+
+   type Build_Mode_Type is ("validation", "release", "coverage");
+   Build_Mode : Build_Mode_Type := external ("VIDEOLIB_BUILD_MODE", "validation");
+
+   for Object_Dir use "obj/" & Build_Mode & "/" & Library_Kind;
+   for Library_Dir use "lib/" & Build_Mode & "/" & Library_Kind;
+   for Library_Name use "videolib";
+   for Library_Kind use Library_Kind;
+   for Create_Missing_Dirs use "True";
+
+   Common_Switches :=
+     ("-gnat2022", "-gnatyM120", "-gnata", "-gnato", "-gnatVa", "-gnatwa", "-gnatwe",
+      "-gnaty3abcefhiklnprtx");
+
+   package Compiler is
+      case Build_Mode is
+         when "validation" =>
+            for Default_Switches ("Ada") use Common_Switches & ("-g", "-O1");
+         when "release" =>
+            for Default_Switches ("Ada") use Common_Switches & ("-g", "-O2");
+         when "coverage" =>
+            for Default_Switches ("Ada") use Common_Switches & ("-g", "-O0", "-fprofile-arcs", "-ftest-coverage");
+      end case;
+   end Compiler;
+
+   package Prove is
+      for Proof_Switches ("Ada") use ("--level=0", "--prover=z3,cvc5", "--timeout=30");
+   end Prove;
+end Videolib;

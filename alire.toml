@@ -1,0 +1,55 @@
+name = "videolib"
+description = "Native Ada read-only video demuxing, decoding and playback"
+version = "0.1.0-dev"
+
+authors = ["Bent Bracke"]
+maintainers = ["Bent Bracke <bent@bracke.dk>"]
+maintainers-logins = ["bracke"]
+licenses = "MIT"
+website = ""
+long-description = "videolib is a native Ada 2022 library for reading video: it detects and inspects local media containers, demultiplexes typed packets, decodes the verified codec subsets to native frames, renders them to straight RGBA compatible with imagelib, seeks, makes thumbnails and runs bounded deterministic playback. It is read-only, executes no scripts, makes no network requests and binds no foreign codec."
+tags = ["video", "codec", "container", "playback", "decoder"]
+
+[[depends-on]]
+gnat_native = "=15.2.1"
+
+[[depends-on]]
+imagelib = "*"
+
+[[depends-on]]
+jpeglib = "*"
+
+[[depends-on]]
+giflib = "*"
+
+# Local sibling development pins (docs/DEPENDENCIES.md); a release manifest replaces them with published versions.
+[[pins]]
+imagelib = { path = "../imagelib" }
+
+[[pins]]
+jpeglib = { path = "../jpeglib" }
+
+[[pins]]
+giflib = { path = "../giflib" }
+
+[[pins]]
+zlib = { path = "../zlib" }
+
+[[pins]]
+textrender = { path = "../textrender" }
+
+[gpr-externals]
+VIDEOLIB_LIBRARY_KIND = ["static", "static-pic", "relocatable"]
+VIDEOLIB_BUILD_MODE = ["validation", "release", "coverage"]
+
+[build-profiles]
+"*" = "development"
+
+# alr test builds the AUnit suite and runs it; a failing test makes the runner exit nonzero, which alr propagates.
+[[actions]]
+type = "test"
+command = ["alr", "--chdir=tests", "build"]
+
+[[actions]]
+type = "test"
+command = ["tests/bin/videolib_tests"]

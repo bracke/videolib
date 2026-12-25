@@ -1,0 +1,36 @@
+name = "public_api_smoke"
+description = "Public API smoke test for videolib"
+version = "0.1.0-dev"
+executables = ["public_api_smoke"]
+project-files = ["public_api_smoke.gpr"]
+authors = ["Bent Bracke"]
+maintainers = ["Bent Bracke <bent@bracke.dk>"]
+maintainers-logins = ["bracke"]
+licenses = "MIT"
+
+[[depends-on]]
+gnat_native = "=15.2.1"
+
+[[depends-on]]
+videolib = "*"
+
+[[pins]]
+videolib = { path = ".." }
+
+[[pins]]
+imagelib = { path = "../../imagelib" }
+
+[[pins]]
+jpeglib = { path = "../../jpeglib" }
+
+[[pins]]
+giflib = { path = "../../giflib" }
+
+[[pins]]
+zlib = { path = "../../zlib" }
+
+[[pins]]
+textrender = { path = "../../textrender" }
+
+[build-profiles]
+"*" = "development"

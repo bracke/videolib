@@ -1,0 +1,43 @@
+name = "videolib_tools"
+description = "Development tools and quality gate for videolib"
+version = "0.1.0-dev"
+executables = ["check_all", "generate_fixtures", "check_fixtures", "check_support", "fuzz_video",
+               "benchmark_video", "check_coverage"]
+project-files = ["videolib_tools.gpr"]
+authors = ["Bent Bracke"]
+maintainers = ["Bent Bracke <bent@bracke.dk>"]
+maintainers-logins = ["bracke"]
+licenses = "MIT"
+
+[[depends-on]]
+gnat_native = "=15.2.1"
+
+[[depends-on]]
+videolib = "*"
+
+[[depends-on]]
+project_tools = "*"
+
+[[pins]]
+videolib = { path = ".." }
+
+[[pins]]
+imagelib = { path = "../../imagelib" }
+
+[[pins]]
+jpeglib = { path = "../../jpeglib" }
+
+[[pins]]
+giflib = { path = "../../giflib" }
+
+[[pins]]
+zlib = { path = "../../zlib" }
+
+[[pins]]
+textrender = { path = "../../textrender" }
+
+[[pins]]
+project_tools = { path = "../../project_tools" }
+
+[build-profiles]
+"*" = "development"

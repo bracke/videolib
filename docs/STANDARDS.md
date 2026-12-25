@@ -1,0 +1,26 @@
+# Standards register
+
+Specifications used for each implemented format, with the exact edition and the clauses the code follows.
+Documents are referenced, not copied or redistributed. A milestone may start only when its documents are
+available here; an inaccessible normative document is recorded as a blocker in ROADMAP.md.
+
+| Area | Document | Edition used | Status |
+|---|---|---|---|
+| YUV4MPEG2 | No normative standard exists. The subset implemented is defined in FORMAT_SUPPORT.md and SPECIFICATION.md: header line `YUV4MPEG2` followed by space-separated parameters W, H, F (rate n:d), A (sample aspect n:d), I (p, t, b, m, ?), C (chroma), X (extensions), terminated by LF; each frame is a `FRAME` line (optional parameters, LF) followed by Y, Cb, Cr planes in that order, 8 bits per sample, chroma sizes rounded up. | Documented convention as implemented in M3 | Used (M3) |
+| Raw planar and packed layouts | Pixel layouts of `Videolib.Pixel_Formats` (planar YCbCr orders I420 and YV12, packed YUY2 = Y0 U Y1 V, RGB/BGR byte orders, 16-bit little-endian storage); for AVI DIBs, the BITMAPINFOHEADER rules of the AVI RIFF reference (bottom-up rows, 4-byte alignment) | Microsoft AVI RIFF file reference, retrieved 2026-12 | Used for raw decode (M3); AVI pending (M4) |
+| Colorimetry code points | ITU-T H.273 (code points for matrix, primaries, transfer); ITU-R BT.601-7, BT.709-6, BT.2020-2 for Kr/Kb | H.273 (V2, 2021); BT.601-7; BT.709-6; BT.2020-2 | Used by `Videolib.Colour` (conversion verification with M8) |
+| EBML | RFC 8794 | March 2020 | Variable-size integers used for detection (§4); Matroska pending (M6) |
+| Matroska | RFC 9559 | October 2024 | Pending (M6) |
+| WebM | WebM container guidelines, webmproject.org | as retrieved at M6 | Pending (M6) |
+| AVI / OpenDML | AVI RIFF reference; OpenDML AVI File Format Extensions 1.02 | OpenDML to be acquired at M4 | Pending (M4) |
+| ISO BMFF / MP4 | ISO/IEC 14496-12, 14496-14, 14496-15 | to be pinned at M7 (purchase required) | Pending (M7); access is a milestone entry requirement |
+| QuickTime | QuickTime File Format, Apple developer documentation | as retrieved at M7 | Pending (M7) |
+| JPEG | ITU-T T.81 (via jpeglib) | 1992 | Pending (M4) |
+| GIF | GIF89a specification (via giflib) | 1990 | Pending (M5) |
+| FFV1 | RFC 9043 | August 2021 | Pending (M11) |
+| VP8 | RFC 6386 | November 2011 | Pending (M12) |
+| IVF | No normative standard; layout to be recorded at M12 (32-byte DKIF header, 12-byte frame headers, little-endian) | — | Detection only (signature, version 0, header size 32) |
+| VP9 | VP9 Bitstream & Decoding Process Specification v0.7 | to be pinned at M15 | Pending (M15) |
+| AVC | ITU-T H.264 | to be pinned at M13 | Pending (M13) |
+| MPEG-1/2 video | ISO/IEC 11172-2; ITU-T H.262 | to be pinned at M14 (11172-2 purchase required) | Pending (M14) |
+| WebVTT | W3C WebVTT | to be pinned at M16 | Pending (M16) |
