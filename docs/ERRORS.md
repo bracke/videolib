@@ -93,6 +93,9 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `jpeg_geometry_changed` | An MJPEG frame differs in size from the track. |
 | `gif_decode_failed` | giflib reported a decoding failure. |
 | `gif_zero_delay` | A frame delay of zero (reported, not altered). |
+| `gif_bad_block` | A GIF block is invalid or exceeds the stream. |
+| `gif_plain_text_not_rendered` | A plain text extension was not rendered (warning). |
+| `gif_zero_duration_loop` | Repetition is signalled but the animation has no duration (warning). |
 | `ebml_bad_vint` | An EBML variable-size integer is invalid. |
 | `ebml_bad_size` | An element size is invalid or exceeds its parent. |
 | `ebml_unknown_size_not_allowed` | Unknown size on an element that must be sized. |

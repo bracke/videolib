@@ -37,6 +37,17 @@ bytes each. A failed reservation is `Over_Limit`; a failed allocation (`Storage_
 by tests) rolls the reservation back and is `Out_Of_Memory`. `Accounting` of readers and decoders returns
 live and peak charge.
 
+Upstream decoders allocate their own working storage, which videolib bounds and charges in advance:
+
+- jpeglib (MJPEG): before each picture `8 x pixels x components + 1 MiB`, capped by what the account has left,
+  is reserved and passed as jpeglib's allocation, coefficient and output limit; released after the picture.
+- giflib (GIF): while the decoder exists, `13 x canvas pixels + 1 MiB` is reserved (giflib's RGBA canvas and
+  restore snapshot, its indexed frame buffer, LZW tables and the output canvas), and giflib's
+  `Max_Allocation_Bytes`, canvas, snapshot and output limits are set within it. A logical screen beyond
+  `Max_Side` or `Max_Frame_Pixels` is refused before anything is allocated.
+- Indexes are charged per entry: AVI 48 bytes, GIF 48 bytes, Y4M 8 bytes. GIF comments kept as tags are
+  charged their length plus 64 bytes against `Max_Metadata_Bytes`.
+
 ## Work units
 
 A work budget is charged before work is done and is never charged zero for a step that makes progress:
@@ -46,6 +57,10 @@ A work budget is charged before work is done and is never charged zero for a ste
 | Reading from a source through a demultiplexer | bytes read + 1 per read call |
 | Raw decode | stored frame bytes |
 | Index construction (Y4M) | the bytes of each `FRAME` line read |
+| AVI chunk walk and index | 1 per chunk header and index entry, plus bytes read |
+| MJPEG picture | packet bytes + pixels |
+| GIF block walk | 1 + size per data sub-block (extension floods are charged per block) |
+| GIF frame | packet bytes + canvas pixels, + 1 per giflib event |
 
 A reader's budget, `Max_Probe_Read_Bytes + Max_Work_Units`, covers opening and is restarted for each
 `Next_Packet` and each `Seek`; a decoder's, `Max_Work_Units`, is restarted for each `Submit` and `Drain`. So
@@ -58,6 +73,11 @@ filter operations) to this table before they are implemented.
 `Cancellation_Token` is a shared atomic flag; budgets check it on every charge, so cancellation is seen at
 the next read or decode step. An optional monotonic deadline (`Work_Budget.Start`) is checked at most every
 4096 charges. A caller adapter that never returns cannot be interrupted: adapters must cooperate.
+
+Inside upstream decoders: jpeglib calls back through its `Continue` hook, which checks the token and the
+deadline, so a picture is interrupted mid-decode. giflib has no callback: videolib checks between giflib calls
+(each extension block, each image), so one image's decode is bounded by the packet size and giflib's limits but
+is not interrupted (§5.5 "bounded but not immediately cancellable").
 
 ## Validation rules
 

@@ -30,6 +30,12 @@ default the first supported video track (audio and subtitles only when `Reader_O
 failure after which the reader is `Failed`. `Seek` takes nanoseconds and lands on a sync point
 (`Previous_Sync`/`Next_Sync`).
 
+Readers never repeat an animation: after the last frame they return `End_Of_Stream`. The repetition a GIF
+signals is reported in `Media_Info.Repetition` (kind and stored count, unchanged); `Repetition.Progresses` is
+False when the animation's total duration is zero, and a caller that repeats must not loop it. Zero frame
+durations (GIF delays of 0) are delivered as zero; how long to show such a frame is the caller's policy, and the
+library applies none.
+
 ## Decoding
 
 `Videolib.Decoders.Configure` takes a `Track_Info` (from `Readers.Inspect`) and the container kind.

@@ -1,3 +1,4 @@
+with Videolib.Internal.Codecs.GIF;
 with Videolib.Internal.Codecs.MJPEG;
 with Videolib.Internal.Codecs.Raw;
 
@@ -11,6 +12,8 @@ package body Videolib.Internal.Codecs.Factory is
             return new Raw.Raw_Decoder;
          when Videolib.MJPEG =>
             return new MJPEG.MJPEG_Decoder;
+         when GIF_Animation =>
+            return new GIF.GIF_Decoder;
          when Other_Video =>
             return (if Test_Factory /= null then Test_Factory.all else null);
          when others =>
@@ -19,6 +22,6 @@ package body Videolib.Internal.Codecs.Factory is
    end Create;
 
    function Has_Implementation (Codec : Codec_Id) return Boolean is
-     (Codec in Raw_Video | Videolib.MJPEG);
+     (Codec in Raw_Video | Videolib.MJPEG | GIF_Animation);
 
 end Videolib.Internal.Codecs.Factory;

@@ -14,7 +14,7 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | y4m | verified |
 | ivf | planned |
 | avi | verified |
-| gif | planned |
+| gif | verified |
 | matroska | planned |
 | webm | planned |
 | mp4 | planned |
@@ -31,6 +31,7 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | y4m | raw_video | 8-bit planar 4:2:0, 4:2:2, 4:4:4 and mono, progressive |
 | avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| gif | gif_animation | GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3, composed to straight RGBA_32 with centisecond timing and repetition metadata |
 
 ### Features
 
@@ -101,6 +102,24 @@ through `Videolib.Packets.Create`.
 - Field pairs (AVI1 polarity 1 or 2, or two pictures in a packet), DNL-defined heights, a size other than the
   track's and a format change mid-stream are `Unsupported_Feature`; CMYK/YCCK and precisions over 12 bits are
   refused. A truncated picture is `Truncated`.
+
+### GIF (M5)
+
+- GIF87a and GIF89a: global and local colour tables, interlaced images, transparency, disposal 0 to 3, partial
+  and overlapping images. giflib composes every frame to the whole logical screen as straight `RGBA_32`, after
+  the image is drawn and before its disposal. The canvas starts (and disposal 2 restores) to the background
+  colour when the global table holds the background index, otherwise transparent black.
+- One video track in centiseconds; a frame's duration is its delay. Zero delays are kept and reported
+  (`Gif_Zero_Delay`). Repetition (NETSCAPE2.0, ANIMEXTS1.0) is reported in `Media_Info.Repetition`; readers
+  never repeat. Comments become `comment` tags within `Max_Metadata_Bytes`.
+- Sync points are the first frame and full, opaque frames without disposal 3; seeking needs a seekable source
+  and lands on one. Forward-only sources are read sequentially.
+- Bounds: the logical screen within `Max_Side` and `Max_Frame_Pixels`, frames within `Max_Packet_Bytes`, the
+  frame index within `Max_Index_Entries`, giflib's storage reserved from the session. Truncated streams give
+  the complete frames, then `Truncated`.
+- Not supported: plain text extensions are not rendered (`Gif_Plain_Text_Not_Rendered`); application
+  extensions other than the repetition count are skipped, never interpreted; violations giflib's strict mode
+  reports (reserved disposal values, images outside the screen) are `Malformed`.
 
 ## Detected but not supported
 

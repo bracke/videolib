@@ -10,12 +10,13 @@ package body Videolib.Capabilities is
    end record;
 
    Bindings : constant array (Positive range <>) of Binding_Entry :=
-     [(Y4M, Raw_Video, Verified), (AVI, Raw_Video, Verified), (AVI, MJPEG, Verified)];
+     [(Y4M, Raw_Video, Verified), (AVI, Raw_Video, Verified), (AVI, MJPEG, Verified),
+      (GIF, GIF_Animation, Verified)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
-         when Y4M | AVI => Verified,
-         when IVF | GIF | Matroska | WebM | MP4 | QuickTime => Planned,
+         when Y4M | AVI | GIF => Verified,
+         when IVF | Matroska | WebM | MP4 | QuickTime => Planned,
          when Unknown_Container | Ogg | MPEG_TS | MPEG_PS | ASF => Unsupported);
 
    function Binding_Support (Kind : Container_Kind; Codec : Codec_Id) return Support_Level is
@@ -45,6 +46,9 @@ package body Videolib.Capabilities is
             when MJPEG =>
               "baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native"
               & " (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only)",
+            when GIF_Animation =>
+              "GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3,"
+              & " composed to straight RGBA_32 with centisecond timing and repetition metadata",
             when others => ""));
 
    function Level_Image (Level : Support_Level) return String is

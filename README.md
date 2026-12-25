@@ -4,11 +4,11 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev, foundation stage (milestones M0–M3 of
-[docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).** What is verified today is exactly what
-[docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list is checked against
-`Videolib.Capabilities` by the quality gate. At this stage that is YUV4MPEG2 with raw planar video. AVI,
-GIF, Matroska/WebM, MP4/MOV and the compressed codecs are planned milestones, not features.
+**Status: 0.1.0-dev (milestones M0–M5 of [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
+What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
+is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video, AVI with raw video
+and Motion JPEG, and GIF animations. Matroska/WebM, MP4/MOV, RGBA rendering, playback and the other
+compressed codecs are planned milestones, not features.
 
 ## What it does now
 
@@ -17,10 +17,17 @@ GIF, Matroska/WebM, MP4/MOV and the compressed codecs are planned milestones, no
 - Reads YUV4MPEG2 (8-bit progressive 4:2:0 in all three sitings, 4:2:2, 4:4:4, mono) as packets with exact
   rational timestamps, from files, memory or caller-supplied adapters (seekable or forward-only), and
   seeks by frame index.
+- Reads AVI and OpenDML files (idx1, super and standard indexes, a bounded scan when they are missing or
+  damaged, files beyond 4 GiB), with raw DIB, YUY2, I420, YV12 and Y800 video, Motion JPEG through
+  [jpeglib](https://github.com/bracke/jpeglib), and audio packets.
+- Reads GIF87a/GIF89a animations as composed RGBA frames through [giflib](https://github.com/bracke/giflib):
+  palettes, interlace, transparency, disposal 0–3, centisecond timing, repetition metadata and seeking to
+  sync points.
 - Decodes raw video into reference-counted native frames for every pixel format of
   `Videolib.Pixel_Formats` (planar and packed, 8- and 16-bit, bottom-up and padded rows).
-- Charges every allocation and every unit of work to a per-session budget; malformed, truncated and hostile
-  input ends in a status and a bounded diagnostic list, never an exception or unbounded work.
+- Charges every allocation and every unit of work to a per-session budget, including the working storage of
+  jpeglib and giflib; malformed, truncated and hostile input ends in a status and a bounded diagnostic list,
+  never an exception or unbounded work.
 
 ## Using it
 

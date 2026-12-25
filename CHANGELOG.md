@@ -2,6 +2,17 @@
 
 ## 0.1.0-dev (unreleased)
 
+### GIF animation (M5)
+
+- GIF87a/GIF89a demultiplexer framing one packet per image, with a frame index, sync points, repetition
+  (`Media_Info.Repetition`) and comment metadata; giflib-composed RGBA frames with centisecond timing,
+  reset to a fresh canvas, and giflib storage reserved from the session.
+
+### AVI and Motion JPEG (M4)
+
+- RIFF AVI and OpenDML demultiplexer (idx1, super/standard indexes, bounded scan fallback, files beyond
+  4 GiB); raw DIB, YUY2, I420, YV12, Y800 and MJPEG through jpeglib; audio packets.
+
 ### Foundation (M0–M3)
 
 - Repository, Alire crates (library, tests, tools, public API smoke, examples), build modes and library

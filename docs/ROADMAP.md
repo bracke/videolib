@@ -10,7 +10,7 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M2 Bitstream, frame and packet foundations | complete | M2-01..M2-04 |
 | M3 YUV4MPEG2 and raw video | complete | M3-01..M3-04 |
 | M4 AVI and MJPEG | complete | M4-01..M4-04 |
-| M5 GIF animation | planned | giflib integration |
+| M5 GIF animation | complete | M5-01..M5-04 |
 | M6 EBML, Matroska, WebM | planned | RFC 8794 and RFC 9559 available |
 | M7 ISO BMFF, MP4, QuickTime | planned | **blocker:** ISO/IEC 14496-12/14/15 must be acquired |
 | M8 Colour conversion and rendering | planned | `Videolib.Colour` exists; its acceptance tests (M8-01..04) and `Videolib.Rendering` are outstanding |

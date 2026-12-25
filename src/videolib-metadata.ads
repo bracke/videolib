@@ -52,6 +52,25 @@ package Videolib.Metadata is
    --  A list of attachment descriptions in file order.
    package Attachment_Vectors is new Ada.Containers.Vectors (Positive, Attachment);
 
+   --  Repetition signalled by the container (the GIF NETSCAPE2.0 or ANIMEXTS1.0 application extension).
+   --  @enum No_Repetition_Signal Nothing is signalled; the animation is shown once.
+   --  @enum Finite_Repetition A count is signalled.
+   --  @enum Infinite_Repetition The animation repeats without end (a stored count of 0).
+   type Repetition_Kind is (No_Repetition_Signal, Finite_Repetition, Infinite_Repetition);
+
+   --  How often an animation asks to be repeated. Readers never repeat: they deliver every frame once and then
+   --  End_Of_Stream. Whether and how to repeat is the caller's (or the playback engine's) explicit choice.
+   --  @field Kind What is signalled.
+   --  @field Count The stored count for Finite_Repetition (1 to 65535), as written in the file; GIF leaves open
+   --  whether it counts repetitions after the first showing or showings, so it is reported unchanged.
+   --  @field Progresses False when repetition is signalled but the animation's total duration is zero, so
+   --  repeating it would never advance time; a caller that repeats must not loop such an animation.
+   type Repetition_Info is record
+      Kind       : Repetition_Kind := No_Repetition_Signal;
+      Count      : Natural := 0;
+      Progresses : Boolean := True;
+   end record;
+
    --  A media file's description.
    --  @field Container The container format.
    --  @field Brand The container's sub-type: an MP4 major brand, the EBML DocType, an AVI form type.
@@ -65,6 +84,7 @@ package Videolib.Metadata is
    --  @field Tags The tags.
    --  @field Chapters The chapters.
    --  @field Attachments The attachments, described only.
+   --  @field Repetition The repetition the container signals (GIF); No_Repetition_Signal otherwise.
    --  @field Diagnostics What was noticed while inspecting.
    type Media_Info is record
       Container   : Container_Kind := Unknown_Container;
@@ -78,6 +98,7 @@ package Videolib.Metadata is
       Tags        : Tag_Vectors.Vector;
       Chapters    : Chapter_Vectors.Vector;
       Attachments : Attachment_Vectors.Vector;
+      Repetition  : Repetition_Info;
       Diagnostics : Videolib.Diagnostics.Diagnostic_List;
    end record;
 

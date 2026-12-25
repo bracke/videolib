@@ -16,7 +16,7 @@ available here; an inaccessible normative document is recorded as a blocker in R
 | ISO BMFF / MP4 | ISO/IEC 14496-12, 14496-14, 14496-15 | to be pinned at M7 (purchase required) | Pending (M7); access is a milestone entry requirement |
 | QuickTime | QuickTime File Format, Apple developer documentation | as retrieved at M7 | Pending (M7) |
 | JPEG / MJPEG | ITU-T T.81 (decoding by jpeglib; marker syntax B.1, Annex K.3 typical Huffman tables used for MJPEG pictures that omit DHT); MJPEG `AVI1` APP0 field polarity per the OpenDML MJPEG description | T.81 (09/92) | Used (M4) |
-| GIF | GIF89a specification (via giflib) | 1990 | Pending (M5) |
+| GIF | GIF89a specification (CompuServe, 31 July 1990): block syntax sections 17 to 27 for framing, section 23 for disposal and delay, appendix E for interlacing; GIF87a for the older header. Pixels decoded and composed by giflib. NETSCAPE2.0 application extension for the repetition count (de facto convention, not part of GIF89a) | GIF89a (1990) | Used (M5) |
 | FFV1 | RFC 9043 | August 2021 | Pending (M11) |
 | VP8 | RFC 6386 | November 2011 | Pending (M12) |
 | IVF | No normative standard; layout to be recorded at M12 (32-byte DKIF header, 12-byte frame headers, little-endian) | — | Detection only (signature, version 0, header size 32) |

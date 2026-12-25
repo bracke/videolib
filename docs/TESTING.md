@@ -19,6 +19,7 @@ ID of a completed milestone is named by a routine or a lane.
 | `Videolib.Testing.Test_Core` (M2) | M2-01 bit order, Exp-Golomb, VLC and boundaries; M2-02 plane geometry, odd sizes, maxima and aliasing; M2-02 read-only plane views and checked copies; M2-03 frames outlive their decoder, exhaustion is bounded; M2-04 decoder state machine with a delaying fake codec |
 | `Videolib.Testing.Test_Y4M` (M3) | M3-01 every chroma mode, rate and odd size decodes exactly; M3-01 header metadata, interlace and high depth explicit; M3-01 forward-only partial reads; M3-02 exact samples for every raw format, stride and padding; M3-02 chroma order and odd-width rules; M3-03 counts, EOF and truncation without fabrication; M3-03 every catalogue fixture yields its frame count; M3-03 Y4M frame-index seeking; M3-04 probe bounds and capability truth |
 | `Videolib.Testing.Test_AVI` (M4) | M4-01 raw DIB bottom-up/top-down, YUY2, I420, YV12 pixels and times; M4-01 MJPEG with audio: tracks, dropped frame, times, pixels; M4-01 odd RIFF padding, INFO metadata and duration; M4-02 idx1 relative/absolute and OpenDML offsets; M4-02 malformed and cyclic indexes fall back to a verified scan; M4-02 lazy scan index, index and work limits; M4-02 seeking on the index; M4-03 baseline, progressive, gray, 12-bit and 4:1:1 MJPEG; M4-03 omitted Huffman tables: Annex K or explicit refusal; M4-03 truncated pictures and unsupported fields are explicit; M4-03 capability table claims the verified AVI bindings; M4-04 logical AVI beyond 4 GiB through a sparse adapter |
+| `Videolib.Testing.Test_GIF` (M5) | M5-01 global and local palettes, interlace, transparency and disposal 0 to 3, pixel exact; M5-02 zero and nonzero delays, repetition metadata and no-progress protection; M5-02 no stale canvas after reset; M5-03 truncated LZW, oversized canvas, extension flood, cancellation, bounded giflib memory; M5-04 seeking replays composed frames; final frame and end of stream; M5-04 capability table claims the verified GIF binding |
 
 M1-04's proof part is the `check_all` lane "M1-04 SPARK proof" (docs/SPARK.md); M0 acceptance is evidenced by
 the `check_all` lanes named M0-01 to M0-04.
@@ -33,6 +34,10 @@ MJPEG pictures are encoded by jpeglib's encoder (standard Annex K tables except 
 frames are compared sample for sample with jpeglib's own decode of the same picture, and a picture whose DHT
 segments were removed must decode to exactly the original picture's samples. The M4-04 file is sparse: a
 `Sparse_Adapter` serves a logical file of more than 5 GiB from a few kilobytes of stored segments.
+
+GIF animations are written by `Videolib_Fixtures.GIF` from first principles (literal-code LZW, so no string
+table is needed); their expected frames come from an independent compositor in the same package that applies
+GIF89a section 23, never from giflib.
 
 ## Fuzzing
 

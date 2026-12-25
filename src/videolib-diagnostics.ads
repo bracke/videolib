@@ -71,6 +71,9 @@ is
    --  @enum Jpeg_Geometry_Changed An MJPEG frame differs in size from the track.
    --  @enum Gif_Decode_Failed giflib reported a decoding failure.
    --  @enum Gif_Zero_Delay A frame delay of zero (reported, not altered).
+   --  @enum Gif_Bad_Block A GIF block is invalid or exceeds the stream.
+   --  @enum Gif_Plain_Text_Not_Rendered A plain text extension was not rendered (warning).
+   --  @enum Gif_Zero_Duration_Loop Repetition is signalled but the animation has no duration (warning).
    --  @enum Ebml_Bad_Vint An EBML variable-size integer is invalid.
    --  @enum Ebml_Bad_Size An element size is invalid or exceeds its parent.
    --  @enum Ebml_Unknown_Size_Not_Allowed Unknown size on an element that must be sized.
@@ -146,7 +149,7 @@ is
       --  JPEG.
       Jpeg_Decode_Failed, Jpeg_Missing_Huffman_Tables, Jpeg_Unsupported_Variant, Jpeg_Geometry_Changed,
       --  GIF.
-      Gif_Decode_Failed, Gif_Zero_Delay,
+      Gif_Decode_Failed, Gif_Zero_Delay, Gif_Bad_Block, Gif_Plain_Text_Not_Rendered, Gif_Zero_Duration_Loop,
       --  EBML / Matroska.
       Ebml_Bad_Vint, Ebml_Bad_Size, Ebml_Unknown_Size_Not_Allowed, Ebml_Bad_Header, Ebml_Nesting,
       Ebml_Unsupported_Version, Mkv_Bad_Block, Mkv_Bad_Lacing, Mkv_Missing_Tracks, Mkv_Bad_Track,
