@@ -48,6 +48,11 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
 - Indexes are charged per entry: AVI 48 bytes, GIF 48 bytes, Matroska cues and key blocks 48 bytes, Y4M 8
   bytes. Matroska tags, chapters and attachment descriptions are charged their text plus 64 bytes against
   `Max_Metadata_Bytes`.
+- Rendering charges a memory account of `Max_Session_Memory` for the converted picture (4 bytes a pixel), the
+  oriented copy, and for scaling the source and output pictures again (imagelib's premultiplied copy and its
+  result), before each is made; every picture is within `Max_Side` and `Max_Frame_Pixels`. The one
+  `Imagelib.Scale` call is charged in advance and is not interruptible; conversion and orientation check
+  cancellation every row.
 - GIF comments kept as tags are charged their length plus 64 bytes against `Max_Metadata_Bytes`.
 
 ## Work units
@@ -63,6 +68,7 @@ A work budget is charged before work is done and is never charged zero for a ste
 | MJPEG picture | packet bytes + pixels |
 | GIF block walk | 1 + size per data sub-block (extension floods are charged per block) |
 | GIF frame | packet bytes + canvas pixels, + 1 per giflib event |
+| Rendering | visible pixels for conversion, again for orientation, source + output pixels for scaling |
 | EBML element walk | 1 per element header, plus bytes read; CRC-32 verification charges the bytes covered |
 
 A reader's budget, `Max_Probe_Read_Bytes + Max_Work_Units`, covers opening and is restarted for each

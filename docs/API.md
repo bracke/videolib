@@ -49,4 +49,18 @@ starts a new generation; a fatal error leaves the decoder `Failed` until `Reset`
 `Videolib.Frames.Info` gives the layout (`Videolib.Pixel_Formats.Frame_Layout`: format, depth, planes with
 width, height, row bytes, stride and offset), visible size, sample aspect, colour description, timestamps,
 generation and sequence. `Read_Plane` passes a read-only view of one plane; `Copy_Plane` copies into caller
-storage with a caller stride; `Sample` reads one sample (16-bit formats little-endian).
+storage with a caller stride; `Sample` reads one sample (16-bit formats little-endian). `Interlaced` says
+the picture holds two interleaved fields, as signalled; videolib never deinterlaces.
+
+## Rendering
+
+`Videolib.Rendering.Render` turns a frame into an `Imagelib.Image` (R, G, B, A bytes, straight alpha,
+top-left row-major, no row padding); `Render_To` writes the same rows into caller storage at a caller
+stride, after checking the storage before doing any work; `Output_Size` predicts the size. The steps are
+fixed: visible rectangle, colour conversion (frame metadata, overridden by `Render_Options.Colour`, then the
+documented fallback), chroma interpolation at the signalled siting (`Linear_Chroma`) or replication
+(`Nearest_Chroma`), display orientation (`Orient`), sample aspect on the width (`Correct_Aspect`), then the
+output size of `Mode` (`Display_Size`, `Fit_Within` a box, enlarging only with `Upscale`, or `Exact_Size`)
+made by `Imagelib.Scale`. The report gives the size, the colour description used and the diagnostics. HDR
+transfers and interlaced pictures are refused unless `Allow_HDR` or `Interleaved_Fields` asks otherwise;
+primaries are reported, never converted.

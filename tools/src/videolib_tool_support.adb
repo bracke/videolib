@@ -4,7 +4,9 @@ with Videolib.Decoders;
 with Videolib.Frames;
 with Videolib.Metadata;
 with Videolib.Packets;
+with Imagelib;
 with Videolib.Readers;
+with Videolib.Rendering;
 with Videolib.Tracks;
 with Videolib_Fixtures.Catalogue;
 
@@ -65,10 +67,11 @@ package body Videolib_Tool_Support is
    end Manifest_Row;
 
    procedure Decode_All
-     (Data   : Videolib_Fixtures.Byte_Array;
-      Bounds : Videolib.Limits.Limit_Set;
-      Frames : out Natural;
-      Status : out Videolib.Status_Code)
+     (Data     : Videolib_Fixtures.Byte_Array;
+      Bounds   : Videolib.Limits.Limit_Set;
+      Frames   : out Natural;
+      Status   : out Videolib.Status_Code;
+      Exercise : Boolean := False)
    is
       use type Videolib.Status_Code;
       use type Videolib.Track_Id;
@@ -87,6 +90,20 @@ package body Videolib_Tool_Support is
             Videolib.Decoders.Receive (D, F, Received);
             exit when Received /= Videolib.Ok;
             Frames := Frames + 1;
+            if Exercise then
+               declare
+                  Image  : Imagelib.Image;
+                  Report : Videolib.Rendering.Render_Report;
+                  Shown  : Videolib.Status_Code;
+                  Options : Videolib.Rendering.Render_Options := Videolib.Rendering.Default_Options;
+               begin
+                  Options.Mode := Videolib.Rendering.Fit_Within;
+                  Options.Width := 64;
+                  Options.Height := 48;
+                  Options.Interlace := Videolib.Rendering.Interleaved_Fields;
+                  Videolib.Rendering.Render (F, Image, Report, Shown, Options, Bounds);
+               end;
+            end if;
             Videolib.Frames.Release (F);
          end loop;
       end Collect;
@@ -134,6 +151,17 @@ package body Videolib_Tool_Support is
          if S not in Videolib.Ok | Videolib.End_Of_Stream then
             Status := S;
          end if;
+      end if;
+      if Exercise then
+         declare
+            Result : Videolib.Readers.Seek_Result;
+            Moved  : Videolib.Status_Code;
+         begin
+            Videolib.Readers.Seek (R, Video, 0, Videolib.Readers.Previous_Sync, Result, Moved);
+            if Moved = Videolib.Ok then
+               Videolib.Readers.Next_Packet (R, P, Moved);
+            end if;
+         end;
       end if;
    end Decode_All;
 

@@ -2,6 +2,7 @@ with AUnit.Test_Cases;
 with Videolib.Testing.Test_AVI;
 with Videolib.Testing.Test_GIF;
 with Videolib.Testing.Test_Matroska;
+with Videolib.Testing.Test_Rendering;
 with Videolib.Testing.Test_Core;
 with Videolib.Testing.Test_Foundation;
 with Videolib.Testing.Test_Y4M;
@@ -22,6 +23,7 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_AVI.Test);
       Add (Result, new Videolib.Testing.Test_GIF.Test);
       Add (Result, new Videolib.Testing.Test_Matroska.Test);
+      Add (Result, new Videolib.Testing.Test_Rendering.Test);
       return Result;
    end All_Tests;
 

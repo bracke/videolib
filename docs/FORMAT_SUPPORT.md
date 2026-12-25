@@ -43,7 +43,7 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | packet_seeking | verified |
 | frame_seeking | planned |
 | thumbnails | planned |
-| rgba_rendering | planned |
+| rgba_rendering | verified |
 | synchronous_playback | planned |
 | asynchronous_playback | planned |
 | subtitle_cues | planned |
@@ -153,6 +153,24 @@ through `Videolib.Packets.Create`.
   (`Mkv_Unknown_Codec`).
 - WebM: only VP8, VP9, AV1, Vorbis, Opus and WebVTT tracks; another codec, content compression or
   Attachments are a violation (`Mkv_Webm_Violation`): the track is refused, attachments are ignored.
+
+### RGBA rendering (M8)
+
+- Every native format renders to straight RGBA (`Imagelib.Image`): gray, planar YCbCr 4:2:0, 4:2:2 and 4:4:4
+  at 8 to 16 bits, planar GBR, packed RGB/BGR with or without padding or alpha, and YUYV.
+- YCbCr to RGB with BT.601 (and BT.470BG), BT.709, BT.2020 non-constant luminance, FCC and SMPTE 240M
+  coefficients, YCgCo and identity, in limited or full range; coefficients rounded once to 16 fractional bits,
+  results rounded half up and clamped. Unsignalled range and matrix fall back to limited range and BT.601
+  (576 lines or fewer) or BT.709, reported as assumed; an explicit unconverted matrix (BT.2020 constant
+  luminance, reserved codes) is `Unsupported_Feature`.
+- Chroma is interpolated linearly at the signalled H.273 chroma location (type 0 when unsignalled), or
+  replicated on request; odd sizes are exact.
+- Crop to the visible rectangle, the eight orthogonal orientations, sample aspect correction, fitting into a
+  box without enlargement unless asked, and exact sizes (scaling by `Imagelib.Scale`). Caller buffers with any
+  sufficient stride.
+- Not converted: transfer characteristics and primaries (no tone mapping, no gamut mapping; PQ and HLG are
+  refused unless the caller accepts code values as they are); interlaced pictures are refused unless the
+  caller accepts interleaved fields.
 
 ## Detected but not supported
 

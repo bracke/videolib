@@ -144,6 +144,10 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `colour_unsupported` | A matrix, transfer or primaries value outside the supported conversions. |
 | `colour_conflict` | Container and codec colour metadata disagree. |
 | `render_unsupported_orientation` | A transformation other than the supported orientations. |
+| `render_interlaced` | An interlaced picture was refused, or rendered as interleaved fields on request. |
+| `render_hdr` | An HDR transfer was refused, or rendered without tone mapping on request. |
+| `render_primaries_kept` | Primaries other than BT.709 were kept: no gamut conversion was applied. |
+| `render_bad_request` | Render options, a frame layout or a target buffer are invalid. |
 | `playback_audio_not_decoded` | Audio is present but not decoded (video-only playback). |
 | `playback_clock_fallback` | Timing was unavailable; the caller rate is used. |
 | `playback_frame_dropped` | A late frame was dropped by the opt-in policy. |

@@ -135,6 +135,7 @@ package body Videolib.Internal.Codecs.Raw is
          Info.Aspect_Known := V.Aspect_Known;
          Info.Sample_Aspect := V.Sample_Aspect;
          Info.Display := V.Display;
+         Info.Interlaced := Videolib.Tracks."=" (V.Scan, Videolib.Tracks.Interlaced);
          Info.Colour := V.Colour;
          Info.PTS := (if P_Info.PTS.Known then P_Info.PTS else P_Info.DTS);
          Info.Duration := P_Info.Duration;

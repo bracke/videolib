@@ -122,6 +122,10 @@ is
    --  @enum Colour_Unsupported A matrix, transfer or primaries value outside the supported conversions.
    --  @enum Colour_Conflict Container and codec colour metadata disagree.
    --  @enum Render_Unsupported_Orientation A transformation other than the supported orientations.
+   --  @enum Render_Interlaced An interlaced picture was refused, or rendered as interleaved fields on request.
+   --  @enum Render_HDR An HDR transfer was refused, or rendered without tone mapping on request.
+   --  @enum Render_Primaries_Kept Primaries other than BT.709 were kept: no gamut conversion was applied.
+   --  @enum Render_Bad_Request Render options, a frame layout or a target buffer are invalid.
    --  @enum Playback_Audio_Not_Decoded Audio is present but not decoded (video-only playback).
    --  @enum Playback_Clock_Fallback Timing was unavailable; the caller rate is used.
    --  @enum Playback_Frame_Dropped A late frame was dropped by the opt-in policy.
@@ -170,6 +174,7 @@ is
       Time_Overflow, Time_Conflict, Seek_No_Sync_Point, Seek_Index_Built, Seek_Position_Unknown,
       --  Colour and rendering.
       Colour_Assumed, Colour_Unsupported, Colour_Conflict, Render_Unsupported_Orientation,
+      Render_Interlaced, Render_HDR, Render_Primaries_Kept, Render_Bad_Request,
       --  Playback.
       Playback_Audio_Not_Decoded, Playback_Clock_Fallback, Playback_Frame_Dropped,
       --  Subtitles.

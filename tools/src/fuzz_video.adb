@@ -149,7 +149,8 @@ begin
             begin
                Runs := Runs + 1;
                begin
-                  Videolib_Tool_Support.Decode_All (Input, Videolib.Limits.Fuzz_Limits, Frames, Status);
+                  Videolib_Tool_Support.Decode_All
+                    (Input, Videolib.Limits.Fuzz_Limits, Frames, Status, Exercise => True);
                   if Ada.Real_Time.Clock - Start > Bound then
                      Ada.Text_IO.Put_Line ("SLOW " & Name);
                      Save (Name, Input);

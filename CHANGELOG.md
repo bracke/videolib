@@ -2,6 +2,12 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Frame conversion and rendering (M8)
+
+- `Videolib.Rendering`: frames to straight RGBA `Imagelib.Image` or caller buffers, with exact integer
+  YCbCr conversion, H.273 chroma siting, crop, orientation, sample aspect, fit and scale, HDR and interlace
+  refusal, bounded memory and work, cancellation; `Frame_Info.Interlaced`; the `render_frame` example.
+
 ### EBML, Matroska and WebM (M6)
 
 - EBML reader with checked VINTs, parent bounds, unknown-size Segment and Clusters, depth bound and CRC-32

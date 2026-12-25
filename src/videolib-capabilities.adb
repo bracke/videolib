@@ -31,7 +31,7 @@ package body Videolib.Capabilities is
 
    function Feature_Support (Item : Feature) return Support_Level is
      (case Item is
-         when Packet_Reading | Packet_Seeking => Verified,
+         when Packet_Reading | Packet_Seeking | RGBA_Rendering => Verified,
          when others => Planned);
 
    function Verified_Profile (Kind : Container_Kind; Codec : Codec_Id) return String is

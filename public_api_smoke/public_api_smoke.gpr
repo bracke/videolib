@@ -1,4 +1,5 @@
 with "../videolib.gpr";
+with "imagelib";
 
 project Public_Api_Smoke is
    for Languages use ("Ada");

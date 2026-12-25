@@ -1,5 +1,6 @@
 with Ada.Command_Line;
 with Ada.Text_IO;
+with Imagelib;
 with Videolib;
 with Videolib.Capabilities;
 with Videolib.Colour;
@@ -12,6 +13,7 @@ with Videolib.Metadata;
 with Videolib.Packets;
 with Videolib.Pixel_Formats;
 with Videolib.Readers;
+with Videolib.Rendering;
 with Videolib.Sources;
 with Videolib.Timestamps;
 with Videolib.Tracks;
@@ -70,6 +72,14 @@ begin
    Expect (Status = Ok and then Videolib.Frames.Info (Frame).Layout.Format = Videolib.Pixel_Formats.YUV444_8,
            "decode a frame");
    Expect (Videolib.Frames.Sample (Frame, 2, 1, 1) = Header'Length + 8, "sample of plane 2");
+   declare
+      Image  : Imagelib.Image;
+      Report : Videolib.Rendering.Render_Report;
+   begin
+      Videolib.Rendering.Render (Frame, Image, Report, Status);
+      Expect (Status = Ok and then Image.Width = Report.Width
+              and then Natural (Image.Pixels.Length) = 4 * Image.Width * Image.Height, "render to RGBA");
+   end;
    Videolib.Frames.Release (Frame);
    Videolib.Decoders.Close (Decoder);
    Videolib.Readers.Close (Reader);

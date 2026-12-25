@@ -12,8 +12,8 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M4 AVI and MJPEG | complete | M4-01..M4-04 |
 | M5 GIF animation | complete | M5-01..M5-04 |
 | M6 EBML, Matroska, WebM | complete | M6-01..M6-04 |
-| M7 ISO BMFF, MP4, QuickTime | planned | **blocker:** ISO/IEC 14496-12/14/15 must be acquired |
-| M8 Colour conversion and rendering | planned | `Videolib.Colour` exists; its acceptance tests (M8-01..04) and `Videolib.Rendering` are outstanding |
+| M7 ISO BMFF, MP4, QuickTime | blocked | **blocker:** ISO/IEC 14496-12/14/15 must be acquired and pinned in STANDARDS.md (the milestone entry requirement); the owner decides the purchase or the use of the ISO publicly available edition of 14496-12. M8 proceeded meanwhile (no dependency on M7). |
+| M8 Colour conversion and rendering | complete | M8-01..M8-04; `render_frame` example |
 | M9 Indexing, seeking, thumbnails | planned | packet-level Y4M seeking already verified (M3) |
 | M10 Playback engine | planned | |
 | M11 FFV1 v3 | planned | RFC 9043 available; conformance corpus to be identified (CONFORMANCE.md) |

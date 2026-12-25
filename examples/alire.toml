@@ -1,7 +1,7 @@
 name = "videolib_examples"
 description = "Headless examples for videolib"
 version = "0.1.0-dev"
-executables = ["inspect_video"]
+executables = ["inspect_video", "render_frame"]
 project-files = ["videolib_examples.gpr"]
 authors = ["Bent Bracke"]
 maintainers = ["Bent Bracke <bent@bracke.dk>"]
