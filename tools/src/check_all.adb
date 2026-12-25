@@ -30,13 +30,12 @@ procedure Check_All is
    Pending  : Natural := 0;
 
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
-   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M15 M16";
+   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M15 M16 M17";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks; M13 and M14 are dropped by
    --  the owner, see docs/ROADMAP.md).
    Open_Milestones : constant array (Positive range <>) of Unbounded_String :=
-     [A ("M17 fragmented MP4"),
-      A ("M18 performance"), A ("M19 release qualification")];
+     [A ("M18 performance"), A ("M19 release qualification")];
 
    procedure Report (Lane : String; Passed : Boolean) is
    begin
@@ -158,6 +157,8 @@ procedure Check_All is
       --  The committed offline-oracle files are verified only: FFmpeg is never run here.
       Report ("M11-01 FFV1 oracle files match their pinned SHA-256",
               Run ("FFV1 oracle", Root, Tool ("make_ffv1_oracle"), [A ("--check")]));
+      Report ("M17-04 interoperability samples match their pinned SHA-256",
+              Run ("interoperability samples", Root, Tool ("make_interop_samples"), [A ("--check")]));
    end Check_Tooling;
 
    --  M0-03: GNATdoc generates the public documentation with no warning in a public specification.

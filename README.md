@@ -4,14 +4,14 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M10, M12, M15 and M16 of
+**Status: 0.1.0-dev (milestones M0–M12 and M15–M17 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video, AVI with raw video
 and Motion JPEG, GIF animations, Matroska/WebM with raw video, Motion JPEG, VP8 and VP9, Matroska with FFV1, IVF
 with VP8 and VP9, MP4
 with Motion JPEG, VP8 and VP9, QuickTime with raw RGB and Motion JPEG, RGBA rendering, frame-exact seeking and
-stepping, thumbnails, headless playback and subtitles. Fragmented MP4 is a planned milestone, not a feature; AVC
+stepping, thumbnails, headless playback, subtitles and fragmented MP4. AVC
 and MPEG-1/2 video will not be decoded.
 
 ## What it does now
@@ -31,7 +31,9 @@ and MPEG-1/2 video will not be decoded.
   with a verified scan fallback, tags, chapters, attachment descriptions, header stripping, WebM
   restrictions), decoding raw video, Motion JPEG, VP8 and VP9 and delivering the packets of the other mapped
   codecs.
-- Reads MP4 and QuickTime files (not fragmented): lazy sample tables of any size, movie box first or last,
+- Reads MP4 and QuickTime files, fragmented MP4 included (every `trex`/`tfhd`/`trun` default and base offset
+  rule, forward-only fragment by fragment, seeking by a bounded fragment scan with `sidx` verified):
+  lazy sample tables of any size, movie box first or last,
   signed composition offsets, simple edit lists, orientation, aspect and colour, and the packets of every
   track, decoding Motion JPEG, VP8 and VP9 in MP4 and raw RGB and Motion JPEG in QuickTime; other codecs (AVC,
   HEVC, AAC, ...) are delivered as packets with their configuration, never decoded.

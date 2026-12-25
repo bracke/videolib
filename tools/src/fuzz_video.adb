@@ -9,16 +9,21 @@ with Ada.Text_IO;
 with Interfaces;
 with Videolib;
 with Videolib.Limits;
+with Videolib.Packets;
 with Videolib.Readers;
+with Videolib.Sources;
 with Videolib.Subtitles;
 with Videolib.Tracks;
 with Videolib_Fixtures.Catalogue;
 with Videolib_Fixtures.External;
 with Videolib_Fixtures.FFV1;
+with Videolib_Fixtures.Interop;
+with Videolib_Fixtures.MP4.Fragments;
 with Videolib_Tool_Support;
 
---  Deterministic mutation fuzzing of every catalogue fixture and every committed FFV1 oracle file
---  (tests/fixtures/ffv1/) through the reader and decoder under
+--  Deterministic mutation fuzzing of every catalogue fixture, every committed FFV1 oracle file
+--  (tests/fixtures/ffv1/), every interoperability sample (tests/fixtures/interop/) and a fragmented MP4 file
+--  (Videolib_Fixtures.MP4.Fragments.Example) through the reader and decoder under
 --  Videolib.Limits.Fuzz_Limits. A run fails when any input raises an exception or takes longer than the
 --  per-input time bound; the failing input is written to tests/fixtures/generated/ for reproduction.
 --
@@ -30,7 +35,8 @@ with Videolib_Tool_Support;
 --  Mutations: bit flips, byte overwrites with boundary values, truncation, insertion, deletion, chunk
 --  duplication and size-field corruption (32-bit words set to 0, 1, 2**31 and 2**32 - 1). Every input is also
 --  parsed as SRT and WebVTT and its text subtitle tracks are loaded as cues; two text seeds (an SRT and a
---  WebVTT file with markup, overlaps and every block kind) are mutated the same way.
+--  WebVTT file with markup, overlaps and every block kind) are mutated the same way. Every input is also read
+--  packet by packet from a forward-only source (movie fragments and forward-only container paths).
 procedure Fuzz_Video is
    use Interfaces;
    use type Ada.Streams.Stream_Element_Offset;
@@ -198,6 +204,65 @@ procedure Fuzz_Video is
 
    VP9_Directory : Ada.Strings.Unbounded.Unbounded_String;
 
+   --  A forward-only adapter over an input, delivering at most 509 bytes a call.
+   type Forward_Adapter (Length : Ada.Streams.Stream_Element_Offset) is limited
+     new Videolib.Sources.Source_Adapter with record
+      Data : Byte_Array (1 .. Length);
+   end record;
+
+   overriding procedure Read
+     (Adapter : in out Forward_Adapter;
+      Offset  : Videolib.Byte_Count;
+      Buffer  : out Videolib.Byte_Array;
+      Last    : out Videolib.Byte_Offset;
+      Status  : out Videolib.Status_Code)
+   is
+      First : constant Ada.Streams.Stream_Element_Offset := Ada.Streams.Stream_Element_Offset (Offset) + 1;
+   begin
+      Status := Videolib.Ok;
+      Last := Buffer'First - 1;
+      if First > Adapter.Length then
+         return;
+      end if;
+      declare
+         Count : constant Ada.Streams.Stream_Element_Offset :=
+           Ada.Streams.Stream_Element_Offset'Min
+             (Ada.Streams.Stream_Element_Offset'Min (Buffer'Length, 509), Adapter.Length - First + 1);
+      begin
+         Buffer (Buffer'First .. Buffer'First + Count - 1) := Adapter.Data (First .. First + Count - 1);
+         Last := Buffer'First + Count - 1;
+      end;
+   end Read;
+
+   --  Read every packet of every track from a forward-only source.
+   procedure Exercise_Forward (Input : Byte_Array) is
+      use type Videolib.Status_Code;
+      Adapter : aliased Forward_Adapter (Input'Length);
+      Src     : aliased Videolib.Sources.Source;
+      Reader  : Videolib.Readers.Reader;
+      Tracks  : Videolib.Tracks.Track_Id_Vectors.Vector;
+      Packet  : Videolib.Packets.Packet;
+      Status  : Videolib.Status_Code;
+   begin
+      Adapter.Data := Input;
+      Videolib.Sources.Open_Adapter (Src, Adapter'Access, (others => <>), Videolib.Limits.Fuzz_Limits, Status);
+      if Status /= Videolib.Ok then
+         return;
+      end if;
+      Videolib.Readers.Open (Reader, Src, Videolib.Readers.Default_Options, Videolib.Limits.Fuzz_Limits, Status);
+      if Status = Videolib.Ok then
+         for T of Videolib.Readers.Inspect (Reader).Tracks loop
+            Tracks.Append (T.Id);
+         end loop;
+         Videolib.Readers.Select_Tracks (Reader, Tracks, Status);
+         while Status = Videolib.Ok loop
+            Videolib.Readers.Next_Packet (Reader, Packet, Status);
+         end loop;
+      end if;
+      Videolib.Readers.Close (Reader);
+      Videolib.Sources.Close (Src, Status);
+   end Exercise_Forward;
+
    --  Mutate one seed Iterations times; every input must end without an exception within the time bound.
    procedure Fuzz_Seed (Label : String; Original : Byte_Array) is
    begin
@@ -214,6 +279,7 @@ procedure Fuzz_Video is
             begin
                Videolib_Tool_Support.Decode_All (Input, Videolib.Limits.Fuzz_Limits, Frames, Status, Exercise => True);
                Exercise_Subtitles (Input);
+               Exercise_Forward (Input);
                if Ada.Real_Time.Clock - Start > Bound then
                   Ada.Text_IO.Put_Line ("SLOW " & Name);
                   Save (Name, Input);
@@ -283,6 +349,22 @@ begin
    end if;
    for Fixture in 1 .. Videolib_Fixtures.Catalogue.Count loop
       Fuzz_Seed (Videolib_Fixtures.Catalogue.Name (Fixture), Videolib_Fixtures.Catalogue.Build (Fixture));
+   end loop;
+   --  Movie fragments: trex, tfhd, tfdt and trun fields, base offsets and the segment index.
+   Fuzz_Seed ("fragmented_mp4", Videolib_Fixtures.MP4.Fragments.Example.File.To_Array);
+   --  The FFmpeg-written interoperability samples.
+   for Item of Videolib_Fixtures.Interop.Cases loop
+      declare
+         Path : constant String :=
+           Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.Interop.Directory & "/" & Item.Name.all;
+      begin
+         if Ada.Directories.Exists (Path) then
+            Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));
+         else
+            Ada.Text_IO.Put_Line ("MISSING " & Path);
+            Failures := Failures + 1;
+         end if;
+      end;
    end loop;
    --  The FFV1 slices, symbols, contexts and configuration records of the offline oracle's files.
    for Item of Videolib_Fixtures.FFV1.Cases loop

@@ -1,0 +1,337 @@
+with Ada.Directories;
+with Ada.Streams;
+with Ada.Numerics.Elementary_Functions;
+with Ada.Streams.Stream_IO;
+with Ada.Unchecked_Deallocation;
+with GNAT.MD5;
+with GNAT.SHA256;
+with Videolib.Capabilities;
+with Videolib.Decoders;
+with Videolib.Frames;
+with Videolib.Limits;
+with Videolib.Metadata;
+with Videolib.Packets;
+with Videolib.Pixel_Formats;
+with Videolib.Readers;
+with Videolib.Tracks;
+with Videolib.Testing.Support;
+with Videolib_Fixtures.External;
+with Videolib_Fixtures.FFV1;
+with Videolib_Fixtures.Interop;
+
+package body Videolib.Testing.Test_Interop is
+
+   use Videolib.Testing.Support;
+   use Videolib.Pixel_Formats;
+   use type Videolib.Capabilities.Support_Level;
+   use type Ada.Streams.Stream_Element_Offset;
+
+   package Readers renames Videolib.Readers;
+   package Decoders renames Videolib.Decoders;
+   package Frames renames Videolib.Frames;
+   package Caps renames Videolib.Capabilities;
+   package Interop renames Videolib_Fixtures.Interop;
+
+   use type Interop.Codec;
+   use type Interop.Oracle_Kind;
+
+   function Name (T : Test) return AUnit.Message_String is
+     (AUnit.Format ("M17 compatibility closure"));
+
+   Defaults : constant Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+
+   function Kind_Of (Box : Interop.Container) return Container_Kind is
+     (case Box is
+         when Interop.Y4M_File => Y4M,
+         when Interop.AVI_File => AVI,
+         when Interop.GIF_File => GIF,
+         when Interop.Matroska_File => Matroska,
+         when Interop.WebM_File => WebM,
+         when Interop.MP4_File => MP4,
+         when Interop.MOV_File => QuickTime);
+
+   function Codec_Of (Kind : Interop.Codec) return Codec_Id is
+     (case Kind is
+         when Interop.Raw => Raw_Video,
+         when Interop.MJPEG => MJPEG,
+         when Interop.GIF_Codec => GIF_Animation,
+         when Interop.VP8_Codec => VP8,
+         when Interop.VP9_Codec => VP9);
+
+   type Bytes_Access is access Byte_Array;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Byte_Array, Bytes_Access);
+
+   function Path (Item : Interop.Case_Info) return String is ("fixtures/interop/" & Item.Name.all);
+
+   function Load (File_Path : String) return Bytes_Access is
+      File : Ada.Streams.Stream_IO.File_Type;
+   begin
+      Ada.Streams.Stream_IO.Open (File, Ada.Streams.Stream_IO.In_File, File_Path);
+      declare
+         Result : constant Bytes_Access := new Byte_Array (1 .. Byte_Offset (Ada.Streams.Stream_IO.Size (File)));
+         Last   : Byte_Offset;
+      begin
+         Ada.Streams.Stream_IO.Read (File, Result.all, Last);
+         Ada.Streams.Stream_IO.Close (File);
+         pragma Assert (Last = Result'Last);
+         return Result;
+      end;
+   end Load;
+
+   --  MD5 of a decoded I420 picture: Y, then U, then V, rows without padding (FFmpeg's framemd5 of yuv420p).
+   function Frame_Digest (F : Frames.Frame) return String is
+      Context : GNAT.MD5.Context := GNAT.MD5.Initial_Context;
+
+      procedure Add_Plane (Data : Byte_Array; Layout : Plane_Layout) is
+      begin
+         for Row in 0 .. Layout.Height - 1 loop
+            declare
+               From : constant Byte_Offset := Data'First + Byte_Offset (Byte_Count (Row) * Layout.Stride);
+            begin
+               GNAT.MD5.Update (Context, Data (From .. From + Byte_Offset (Layout.Row_Bytes) - 1));
+            end;
+         end loop;
+      end Add_Plane;
+   begin
+      for P in Plane_Number range 1 .. 3 loop
+         Frames.Read_Plane (F, P, Add_Plane'Access);
+      end loop;
+      return GNAT.MD5.Digest (Context);
+   end Frame_Digest;
+
+   --  The decoded byte expected at (X, Y) of plane P for an exact case, in the decoder's output format.
+   function Expected
+     (Item : Interop.Case_Info; Format : Pixel_Format; P : Positive; X, Y, F : Natural) return Natural is
+   begin
+      case Format is
+         when RGBA_32 =>
+            --  GIF: the gray palette composed to straight RGBA.
+            return (if X mod 4 = 3 then 255 else Interop.Source_Byte (Interop.Gray, 1, X / 4, Y, F));
+         when RGB_24 | BGR_24 | RGBX_32 | BGRX_32 =>
+            declare
+               Size  : constant Positive := (if Format in RGB_24 | BGR_24 then 3 else 4);
+               Byte  : constant Natural := X mod Size;
+               Pixel : constant Natural := X / Size;
+            begin
+               if Byte = 3 then
+                  return 0;
+               elsif Format in RGB_24 | RGBX_32 then
+                  return Interop.RGB (1 + Byte, Pixel, Y, F);
+               else
+                  return Interop.RGB (3 - Byte, Pixel, Y, F);
+               end if;
+            end;
+         when others =>
+            return Interop.Source_Byte (Item.Source, P, X, Y, F);
+      end case;
+   end Expected;
+
+   function Expected_Format (Item : Interop.Case_Info; Got : Pixel_Format) return Boolean is
+     (case Item.Source is
+         when Interop.YUV420P | Interop.YUVJ420P => Got = YUV420_8,
+         when Interop.Gray => (if Item.Kind = Interop.GIF_Codec then Got = RGBA_32 else Got = Gray_8),
+         when Interop.BGR24 | Interop.RGB24 => Got in RGB_24 | BGR_24 | RGBX_32 | BGRX_32,
+         when Interop.YUYV422 => Got = YUYV_422);
+
+   --  Whether frame F of Item matches its oracle; the first difference is reported.
+   function Matches (Frame : Frames.Frame; Item : Interop.Case_Info; F : Natural) return Boolean is
+      Info  : constant Frames.Frame_Info := Frames.Info (Frame);
+      Label : constant String := Item.Name.all & " frame" & F'Image;
+   begin
+      if Info.Visible_Width /= Interop.Width or else Info.Visible_Height /= Interop.Height
+        or else not Expected_Format (Item, Info.Layout.Format)
+      then
+         Check (False, Label & ": format or size " & Info.Layout.Format'Image);
+         return False;
+      end if;
+      case Item.Oracle is
+         when Interop.Decoder_Digests =>
+            if Frame_Digest (Frame) /= Item.Frame_Digests (F + 1).all then
+               Check (False, Label & ": differs from FFmpeg's decoded frame");
+               return False;
+            end if;
+         when Interop.Exact | Interop.Lossy =>
+            for P in 1 .. Plane_Count (Info.Layout.Format) loop
+               declare
+                  Plane  : constant Positive := Positive (P);
+                  Layout : constant Plane_Layout := Info.Layout.Planes (P);
+                  Error  : Long_Float := 0.0;
+                  Count  : Natural := 0;
+               begin
+                  for Y in 0 .. Layout.Height - 1 loop
+                     for X in 0 .. Natural (Layout.Row_Bytes) - 1 loop
+                        declare
+                           Got  : constant Natural := Frames.Sample (Frame, P, X, Y);
+                           Want : constant Natural := Expected (Item, Info.Layout.Format, Plane, X, Y, F);
+                        begin
+                           if Item.Oracle = Interop.Exact and then Got /= Want then
+                              Check (False, Label & ": plane" & Plane'Image & " byte (" & X'Image & "," & Y'Image
+                                     & ") is" & Got'Image & ", source" & Want'Image);
+                              return False;
+                           end if;
+                           Error := Error + Long_Float (Got - Want) ** 2;
+                           Count := Count + 1;
+                        end;
+                     end loop;
+                  end loop;
+                  if Item.Oracle = Interop.Lossy and then Error > 0.0 then
+                     declare
+                        PSNR : constant Float :=
+                          10.0 * Ada.Numerics.Elementary_Functions.Log
+                            (Float (255.0 * 255.0 * Long_Float (Count) / Error), 10.0);
+                     begin
+                        if PSNR < Interop.Min_PSNR then
+                           Check (False, Label & ": plane" & Plane'Image & " PSNR" & PSNR'Image & " dB");
+                           return False;
+                        end if;
+                     end;
+                  end if;
+               end;
+            end loop;
+      end case;
+      return True;
+   end Matches;
+
+   ------------------------------------------------------------------------------------------------------------
+   --  M17-04
+
+   procedure Samples_Decode (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      for Item of Interop.Cases loop
+         declare
+            Data : Bytes_Access;
+         begin
+            if not Ada.Directories.Exists (Path (Item)) then
+               Check (False, Item.Name.all & " missing");
+            else
+               Data := Load (Path (Item));
+               if GNAT.SHA256.Digest (Data.all) /= Item.Digest.all then
+                  Check (False, Item.Name.all & " differs from its pinned SHA-256");
+               else
+                  declare
+                     R      : Readers.Reader;
+                     D      : Decoders.Decoder;
+                     P      : Videolib.Packets.Packet;
+                     F      : Frames.Frame;
+                     S      : Status_Code;
+                     Index  : Natural := 0;
+                     Good   : Natural := 0;
+                     Found  : Boolean;
+                     Track  : Videolib.Tracks.Track_Info;
+
+                     procedure Take is
+                        Got : Status_Code;
+                     begin
+                        loop
+                           Decoders.Receive (D, F, Got);
+                           exit when Got /= Ok;
+                           if Matches (F, Item, Index) then
+                              Good := Good + 1;
+                           end if;
+                           Index := Index + 1;
+                        end loop;
+                     end Take;
+                  begin
+                     Readers.Open_Memory (R, Data.all, Readers.Default_Options, Defaults, S);
+                     Check_Status (S, Ok, Item.Name.all & ": open");
+                     if S = Ok then
+                        Check (Readers.Container (R) = Kind_Of (Item.Box), Item.Name.all & ": container");
+                        Track := Videolib.Metadata.Find_Track (Readers.Inspect (R), Readers.Selected_Video (R), Found);
+                        Check (Found and then Track.Codec = Codec_Of (Item.Kind) and then Track.Support = Ok,
+                               Item.Name.all & ": a supported " & Codec_Of (Item.Kind)'Image & " track");
+                        Check (Caps.Binding_Support (Kind_Of (Item.Box), Codec_Of (Item.Kind)) = Caps.Verified,
+                               Item.Name.all & ": the binding is verified");
+                        if Found then
+                           Decoders.Configure (D, Track, Readers.Container (R), Defaults, S);
+                           Check_Status (S, Ok, Item.Name.all & ": configure");
+                           while S = Ok loop
+                              Readers.Next_Packet (R, P, S);
+                              exit when S /= Ok;
+                              Decoders.Submit (D, P, S);
+                              exit when S /= Ok;
+                              Take;
+                           end loop;
+                           Check_Status (S, End_Of_Stream, Item.Name.all & ": read every packet");
+                           Decoders.Drain (D, S);
+                           Take;
+                           Decoders.Close (D);
+                        end if;
+                        Check (Index = Interop.Frames and then Good = Interop.Frames,
+                               Item.Name.all & ":" & Good'Image & " of" & Index'Image & " frames match the oracle");
+                     end if;
+                     Readers.Close (R);
+                  end;
+               end if;
+               Free (Data);
+            end if;
+         end;
+      end loop;
+   end Samples_Decode;
+
+   --  The required bindings of IMPLEMENTATION_PLAN.md §3.2 that remain after the owner dropped AVC (M13) and
+   --  MPEG-1/2 video (M14) decoding.
+   type Binding is record
+      Kind  : Container_Kind;
+      Codec : Codec_Id;
+   end record;
+
+   Required : constant array (Positive range <>) of Binding :=
+     [(Y4M, Raw_Video), (IVF, VP8), (IVF, VP9), (AVI, Raw_Video), (AVI, MJPEG), (GIF, GIF_Animation),
+      (Matroska, VP8), (Matroska, VP9), (Matroska, FFV1), (Matroska, MJPEG), (WebM, VP8), (WebM, VP9),
+      (MP4, MJPEG), (QuickTime, MJPEG)];
+
+   --  Verified beyond the required matrix with only this project's generated fixtures: FFmpeg cannot put VP8
+   --  in MP4, and no independent VP8-in-MP4 sample with clear terms is known (docs/FORMAT_SUPPORT.md).
+   Generated_Only : constant array (Positive range <>) of Binding := [1 => (MP4, VP8)];
+
+   --  Whether an independent sample of a binding exists: an interop sample, the FFV1 oracle, or the libvpx
+   --  test vectors (IVF, fetched at test time by the VP8 and VP9 suites).
+   function Independent (B : Binding) return Boolean is
+     ((for some Item of Interop.Cases => Kind_Of (Item.Box) = B.Kind and then Codec_Of (Item.Kind) = B.Codec)
+      or else (B = (Matroska, FFV1) and then Videolib_Fixtures.FFV1.Cases'Length > 0)
+      or else (B = (IVF, VP8) and then Videolib_Fixtures.External.VP8_Files'Length > 0)
+      or else (B = (IVF, VP9) and then Videolib_Fixtures.External.VP9_Files'Length > 0));
+
+   procedure Matrix_Reconciled (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      for B of Required loop
+         Check (Caps.Binding_Support (B.Kind, B.Codec) = Caps.Verified,
+                "required binding " & B.Kind'Image & "/" & B.Codec'Image & " verified");
+         Check (Independent (B), "required binding " & B.Kind'Image & "/" & B.Codec'Image & " has a sample");
+      end loop;
+      for Kind in Container_Kind loop
+         for Codec in Codec_Id loop
+            if Caps.Binding_Support (Kind, Codec) = Caps.Verified then
+               declare
+                  B : constant Binding := (Kind, Codec);
+               begin
+                  Check (Caps.Verified_Profile (Kind, Codec) /= "",
+                         Kind'Image & "/" & Codec'Image & ": a verified profile");
+                  Check (Independent (B) or else (for some G of Generated_Only => G = B),
+                         Kind'Image & "/" & Codec'Image & ": verified without an independent sample");
+                  Check (not (Independent (B) and then (for some G of Generated_Only => G = B)),
+                         Kind'Image & "/" & Codec'Image & ": listed as generated only but has a sample");
+               end;
+            end if;
+            --  The dropped decoders are never claimed.
+            Check (Codec not in AVC | MPEG1_Video | MPEG2_Video
+                   or else Caps.Binding_Support (Kind, Codec) /= Caps.Verified,
+                   Kind'Image & "/" & Codec'Image & ": a dropped decoder is not claimed");
+         end loop;
+      end loop;
+      Check (Caps.Feature_Support (Caps.Fragmented_MP4) = Caps.Verified, "fragmented MP4 verified");
+   end Matrix_Reconciled;
+
+   overriding procedure Register_Tests (T : in out Test) is
+      use AUnit.Test_Cases.Registration;
+   begin
+      Register_Routine (T, Samples_Decode'Access,
+                        "M17-04 independent samples of each required binding decode by their oracles");
+      Register_Routine (T, Matrix_Reconciled'Access,
+                        "M17-04 required bindings, capability table and independent samples reconciled");
+   end Register_Tests;
+
+end Videolib.Testing.Test_Interop;

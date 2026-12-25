@@ -10,9 +10,12 @@ with Videolib.Timestamps;
 --  hdlr, minf, dinf/dref, stbl with stsd, stts, ctts (versions 0 and 1), stss, stsc, stsz or stz2 and stco or
 --  co64. The sample tables are never expanded: each track reads its tables through small windows, and a
 --  cursor walks them one sample at a time or jumps to a sample by runs. Samples are delivered in file order
---  across tracks, every one checked to lie inside a media data box. Fragmented files, external data
---  references, protected sample entries and edit lists other than leading empty edits followed by one
---  unit-rate media edit are reported, never approximated.
+--  across tracks, every one checked to lie inside a media data box. Movie fragments (mvex/trex, then moof with
+--  mfhd, traf, tfhd, tfdt and trun) follow the sample tables: a seekable source parses every moof at open into
+--  per-fragment summaries and loads one fragment per track while reading or seeking; a forward-only source
+--  loads them in order. Segment indexes (sidx) are verified, never relied on. External data references,
+--  protected sample entries and edit lists other than leading empty edits followed by one unit-rate media edit
+--  are reported, never approximated.
 package Videolib.Internal.Containers.MP4 is
 
    --  Bytes of one table window.
@@ -81,6 +84,38 @@ package Videolib.Internal.Containers.MP4 is
       Sync_Entry  : Natural_64 := 0;
    end record;
 
+   --  The defaults of a track's TrackExtendsBox (trex).
+   --  @field Present Whether the movie extends box has a trex for the track.
+   --  @field Description The default sample description index.
+   --  @field Duration The default sample duration.
+   --  @field Size The default sample size.
+   --  @field Flags The default sample flags.
+   type Track_Defaults is record
+      Present     : Boolean := False;
+      Description : Natural_64 := 1;
+      Duration    : Natural_64 := 0;
+      Size        : Natural_64 := 0;
+      Flags       : Natural_64 := 0;
+   end record;
+
+   --  One sample of a movie fragment.
+   --  @field Offset The file offset of its data.
+   --  @field Size Its size in bytes.
+   --  @field Decode Its decode time in media time, without the edit shift.
+   --  @field Duration Its duration.
+   --  @field CTS Its composition offset (signed).
+   --  @field Sync Whether it is a sync sample.
+   type Fragment_Sample is record
+      Offset   : Byte_Count := 0;
+      Size     : Natural_64 := 0;
+      Decode   : Tick := 0;
+      Duration : Natural_64 := 0;
+      CTS      : Tick := 0;
+      Sync     : Boolean := False;
+   end record;
+
+   package Fragment_Sample_Lists is new Ada.Containers.Vectors (Positive, Fragment_Sample);
+
    --  One track and its tables.
    --  @field Id The library track id.
    --  @field Active Whether the track delivers packets.
@@ -100,6 +135,20 @@ package Videolib.Internal.Containers.MP4 is
    --  @field Usable Whether the track's tables were accepted at open, so that seeking may restart it.
    --  @field Last_Per The samples per chunk of the last sample-to-chunk entry (validation).
    --  @field Other_Description Whether a chunk uses a sample description other than the first.
+   --  @field Number The track number (tkhd track_ID), which track fragments name.
+   --  @field Descriptions The number of sample descriptions.
+   --  @field Defaults The trex defaults.
+   --  @field Moov_Decode The decode time after the sample-table samples.
+   --  @field Total The sample count including every fragment (seekable sources).
+   --  @field Frag The fragment whose samples are loaded (0: none yet).
+   --  @field Loaded The loaded fragment samples.
+   --  @field Loaded_Next The next loaded sample to deliver.
+   --  @field Loaded_Bytes The memory charged for Loaded.
+   --  @field Loaded_First The sample index of Loaded's first sample.
+   --  @field Decode_End The decode time after the last parsed fragment sample.
+   --  @field Index_End The sample index after the last parsed fragment sample.
+   --  @field Frag_Done Whether no fragment holds further samples of the track.
+   --  @field Issue A fragment feature that makes the track unsupported or protected, or Ok.
    type Track_State is record
       Id          : Track_Id := No_Track;
       Active      : Boolean := False;
@@ -119,6 +168,21 @@ package Videolib.Internal.Containers.MP4 is
       Shift       : Tick := 0;
       Framing     : Videolib.Packets.Payload_Framing := Videolib.Packets.Unframed;
       Next        : Cursor;
+      --  Movie fragments.
+      Number       : Natural_64 := 0;
+      Descriptions : Natural_64 := 0;
+      Defaults     : Track_Defaults;
+      Moov_Decode  : Tick := 0;
+      Total        : Natural_64 := 0;
+      Frag         : Natural := 0;
+      Loaded       : Fragment_Sample_Lists.Vector;
+      Loaded_Next  : Positive := 1;
+      Loaded_Bytes : Byte_Count := 0;
+      Loaded_First : Natural_64 := 0;
+      Decode_End   : Tick := 0;
+      Index_End    : Natural_64 := 0;
+      Frag_Done    : Boolean := False;
+      Issue        : Status_Code := Ok;
    end record;
 
    type Track_Access is access Track_State;
@@ -135,12 +199,67 @@ package Videolib.Internal.Containers.MP4 is
 
    package Extent_Lists is new Ada.Containers.Vectors (Positive, Extent);
 
+   --  A top-level movie fragment box.
+   --  @field Start Its first byte.
+   --  @field Finish One past its last byte.
+   type Fragment is record
+      Start  : Byte_Count := 0;
+      Finish : Byte_Count := 0;
+   end record;
+
+   package Fragment_Lists is new Ada.Containers.Vectors (Positive, Fragment);
+
+   --  What a fragment holds of one track (seekable sources, built at open): its sample indexes, decode range,
+   --  earliest composition time (media time) and the earliest and latest sync sample presentation times with
+   --  their positions in the fragment.
+   --  @field Fragment The fragment (index into Fragments).
+   --  @field Track The track (position in Tracks).
+   --  @field First_Index The sample index of its first sample.
+   --  @field Count Its sample count.
+   --  @field First_Decode The decode time of its first sample.
+   --  @field Last_Decode The decode time of its last sample.
+   --  @field Earliest Its earliest composition time (media time, without the edit shift).
+   --  @field First_Sync Whether its first sample is a sync sample.
+   --  @field Has_Sync Whether it has a sync sample.
+   --  @field Min_Sync The earliest presentation time of a sync sample (with the edit shift).
+   --  @field Min_Sync_At That sample's position in the fragment.
+   --  @field Max_Sync The latest presentation time of a sync sample (with the edit shift).
+   --  @field Max_Sync_At That sample's position in the fragment.
+   type Summary is record
+      Fragment     : Positive := 1;
+      Track        : Positive := 1;
+      First_Index  : Natural_64 := 0;
+      Count        : Natural_64 := 0;
+      First_Decode : Tick := 0;
+      Last_Decode  : Tick := 0;
+      Earliest     : Tick := 0;
+      First_Sync   : Boolean := False;
+      Has_Sync     : Boolean := False;
+      Min_Sync     : Tick := 0;
+      Min_Sync_At  : Positive := 1;
+      Max_Sync     : Tick := 0;
+      Max_Sync_At  : Positive := 1;
+   end record;
+
+   package Summary_Lists is new Ada.Containers.Vectors (Positive, Summary);
+
    type MP4_Demuxer is new Demuxer with record
       Tracks     : Track_Lists.Vector;
       Media      : Extent_Lists.Vector;
       Quick_Time : Boolean := False;
       Account    : Videolib.Internal.Memory_Budget.Account;
       Charged    : Byte_Count := 0;
+      --  Movie fragments.
+      Fragmented    : Boolean := False;
+      Seekable      : Boolean := True;
+      File_End      : Byte_Count := 0;
+      Fragments     : Fragment_Lists.Vector;
+      Summaries     : Summary_Lists.Vector;
+      Scan_Position : Byte_Count := 0;
+      Scan_Done     : Boolean := False;
+      Index_Charged : Byte_Count := 0;
+      Bad_Fragment  : Natural := 0;
+      Bad_Status    : Status_Code := Ok;
    end record;
 
    overriding procedure Open

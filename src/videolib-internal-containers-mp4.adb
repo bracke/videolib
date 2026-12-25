@@ -886,6 +886,194 @@ package body Videolib.Internal.Containers.MP4 is
       end if;
    end Read_Body;
 
+   ---------------------------------------------------------------------------------------------------------
+   --  Movie fragments
+
+   --  Parse fragment K. Without Load, append its summaries (one per track) and advance every track's decode
+   --  time and sample index (the open-time scan of a seekable source). With Load, append the samples of track
+   --  Only (or of every usable track when Only is 0) to their Loaded lists.
+   procedure Parse_Fragment
+     (D      : in out MP4_Demuxer;
+      Env    : in out Environment;
+      K      : Positive;
+      Load   : Boolean;
+      Only   : Natural;
+      Status : out Status_Code) is separate;
+
+   --  Check the segment index box between First and Past against the fragment summaries, warning on any
+   --  disagreement.
+   procedure Verify_Index
+     (D      : in out MP4_Demuxer;
+      Env    : in out Environment;
+      First  : Byte_Count;
+      Past   : Byte_Count;
+      Status : out Status_Code) is separate;
+
+   --  Bytes charged per entry of the fragment and media lists.
+   List_Entry_Bytes : constant Byte_Count := 32;
+
+   --  Drop the loaded fragment samples of S.
+   procedure Unload (D : in out MP4_Demuxer; S : in out Track_State) is
+   begin
+      S.Loaded.Clear;
+      if S.Loaded_Bytes > 0 then
+         Memory_Budget.Release (D.Account, S.Loaded_Bytes);
+         S.Loaded_Bytes := 0;
+      end if;
+      S.Loaded_Next := 1;
+   end Unload;
+
+   --  Load the samples of track T in the fragment of summary M.
+   procedure Load_Summary (D : in out MP4_Demuxer; Env : in out Environment; T : Positive; M : Summary;
+                           Status : out Status_Code) is
+      S : Track_State renames D.Tracks (T).all;
+   begin
+      Unload (D, S);
+      S.Decode_End := M.First_Decode;
+      S.Index_End := M.First_Index;
+      Parse_Fragment (D, Env, M.Fragment, True, T, Status);
+      S.Frag := M.Fragment;
+      S.Frag_Done := False;
+      if Status /= Ok then
+         Unload (D, S);
+      end if;
+   end Load_Summary;
+
+   --  Seekable sources: load the next fragment after S.Frag that holds samples of track T.
+   procedure Advance_Track (D : in out MP4_Demuxer; Env : in out Environment; T : Positive;
+                            Status : out Status_Code) is
+      S : Track_State renames D.Tracks (T).all;
+   begin
+      Status := Ok;
+      for I in D.Summaries.First_Index .. D.Summaries.Last_Index loop
+         if D.Summaries (I).Track = T and then D.Summaries (I).Fragment > S.Frag then
+            Load_Summary (D, Env, T, D.Summaries (I), Status);
+            return;
+         end if;
+      end loop;
+      Unload (D, S);
+      S.Frag_Done := True;
+   end Advance_Track;
+
+   --  Record a top-level movie fragment or media data box.
+   procedure Note_Box (D : in out MP4_Demuxer; Env : in out Environment; Top : Box; Status : out Status_Code) is
+   begin
+      Status := Ok;
+      if Top.Kind /= "moof" and then Top.Kind /= "mdat" then
+         return;
+      elsif Natural_64 (D.Fragments.Length) + Natural_64 (D.Media.Length) >= Env.Bounds.Max_Index_Entries then
+         Add (Env.Diagnostics, Index_Limit, Detail => "movie fragments beyond Max_Index_Entries",
+              Offset => Long_Long_Integer (Top.Start));
+         Status := Over_Limit;
+         return;
+      end if;
+      Memory_Budget.Reserve (D.Account, List_Entry_Bytes, Status);
+      if Status /= Ok then
+         return;
+      end if;
+      D.Index_Charged := D.Index_Charged + List_Entry_Bytes;
+      if Top.Kind = "mdat" then
+         D.Media.Append (Extent'(First => Top.Data, Past => Top.Finish));
+      else
+         D.Fragments.Append (Fragment'(Start => Top.Start, Finish => Top.Finish));
+      end if;
+   end Note_Box;
+
+   --  Forward-only sources: read the next top-level box header.
+   procedure Scan_One (D : in out MP4_Demuxer; Env : in out Environment; Status : out Status_Code) is
+      Top : Box;
+   begin
+      if D.Scan_Done then
+         Status := Ok;
+         return;
+      end if;
+      Read_Header (Env, D.Scan_Position, D.File_End, Top, Status);
+      if Status = End_Of_Stream then
+         D.Scan_Done := True;
+         Status := Ok;
+         return;
+      elsif Status /= Ok then
+         return;
+      end if;
+      if Top.Kind = "moov" then
+         Add (Env.Diagnostics, Mp4_Bad_Box, Detail => "second movie box", Offset => Long_Long_Integer (Top.Start));
+         Status := Malformed;
+         return;
+      end if;
+      Note_Box (D, Env, Top, Status);
+      if Status = Ok then
+         Work_Budget.Charge (Env.Work, 1, Status);
+      end if;
+      if Status /= Ok then
+         return;
+      end if;
+      if Top.To_End or else (D.File_End /= Unbounded_End and then Top.Finish >= D.File_End) then
+         D.Scan_Done := True;
+      else
+         D.Scan_Position := Top.Finish;
+      end if;
+   end Scan_One;
+
+   --  Whether Size bytes at Offset lie inside a media data box known so far.
+   function Media_Holds (D : MP4_Demuxer; Offset : Byte_Count; Size : Natural_64) return Boolean is
+     (for some M of D.Media =>
+        Offset >= M.First and then Offset <= M.Past and then Size <= Natural_64 (M.Past - Offset));
+
+   --  Forward-only sources: a sample of fragment K must follow the fragment, since the bytes before it are gone;
+   --  read box headers until the media data holding it is known.
+   procedure Ensure_Media
+     (D : in out MP4_Demuxer; Env : in out Environment; K : Positive; Offset : Byte_Count; Size : Natural_64;
+      Track : Track_Id; Status : out Status_Code) is
+   begin
+      Status := Ok;
+      if Offset < D.Fragments (K).Finish then
+         Add (Env.Diagnostics, Mp4_Fragmented,
+              Detail => "fragment data before its movie fragment on a forward-only source",
+              Offset => Long_Long_Integer (Offset), Track => Track);
+         Status := Unsupported_Feature;
+         return;
+      end if;
+      while not Media_Holds (D, Offset, Size) loop
+         if D.Scan_Done or else D.Scan_Position > Offset then
+            Add (Env.Diagnostics, Mp4_Sample_Outside_Mdat, Detail => "fragment sample outside the media data",
+                 Offset => Long_Long_Integer (Offset), Track => Track);
+            Status := Malformed;
+            return;
+         end if;
+         Scan_One (D, Env, Status);
+         if Status /= Ok then
+            return;
+         end if;
+      end loop;
+   end Ensure_Media;
+
+   --  Forward-only sources: find and load the fragment after the last one loaded, for every track.
+   procedure Load_Forward (D : in out MP4_Demuxer; Env : in out Environment; Found : out Boolean;
+                           Status : out Status_Code) is
+      Next : Positive := 1;
+   begin
+      Found := False;
+      Status := Ok;
+      for T of D.Tracks loop
+         Next := Positive'Max (Next, T.Frag + 1);
+      end loop;
+      while Natural (D.Fragments.Length) < Next loop
+         if D.Scan_Done then
+            return;
+         end if;
+         Scan_One (D, Env, Status);
+         if Status /= Ok then
+            return;
+         end if;
+      end loop;
+      for T of D.Tracks loop
+         Unload (D, T.all);
+         T.Frag := Next;
+      end loop;
+      Parse_Fragment (D, Env, Next, True, 0, Status);
+      Found := Status = Ok;
+   end Load_Forward;
+
    --  The orthogonal transform of a matrix (a, b, c, d in 16.16; u, v, w in 2.30), or Valid False.
    type Signs is record
       A, B, C, D : Integer_64 := 0;
@@ -1429,8 +1617,20 @@ package body Videolib.Internal.Containers.MP4 is
    procedure Release_Tracks (D : in out MP4_Demuxer) is
    begin
       for T of D.Tracks loop
+         Unload (D, T.all);
          Free_State (T);
       end loop;
+      if D.Index_Charged > 0 then
+         Memory_Budget.Release (D.Account, D.Index_Charged);
+         D.Index_Charged := 0;
+      end if;
+      D.Fragments.Clear;
+      D.Summaries.Clear;
+      D.Fragmented := False;
+      D.Bad_Fragment := 0;
+      D.Bad_Status := Ok;
+      D.Scan_Done := False;
+      D.Scan_Position := 0;
       D.Tracks.Clear;
       if D.Charged > 0 then
          Memory_Budget.Release (D.Account, D.Charged);
@@ -1460,6 +1660,17 @@ package body Videolib.Internal.Containers.MP4 is
       Span_Known  : Boolean := False;
       Movie_Turn  : Signs := Identity;
       Have_Mvhd   : Boolean := False;
+
+      type Trex_Entry is record
+         Id    : Natural_64 := 0;
+         Value : Track_Defaults;
+      end record;
+
+      package Trex_Lists is new Ada.Containers.Vectors (Positive, Trex_Entry);
+
+      Trexes        : Trex_Lists.Vector;
+      Fragment_Span : Natural_64 := 0;
+      Indexes       : Extent_Lists.Vector;
 
       procedure Fail (Code : Diagnostic_Code; Detail : String; Result : Status_Code; At_Offset : Byte_Count := 0) is
       begin
@@ -1783,6 +1994,8 @@ package body Videolib.Internal.Containers.MP4 is
          end if;
 
          S.Samples := (if S.Sizes.Present then S.Sizes.Count else 0);
+         S.Number := P.Number;
+         S.Descriptions := P.Descriptions;
          Track.Count_Known := True;
          Track.Packet_Count := S.Samples;
 
@@ -1805,6 +2018,7 @@ package body Videolib.Internal.Containers.MP4 is
          end if;
          if Track.Support /= Malformed then
             Validate (Env, S.all, P.Descriptions, Duration_Value, Single_Delta, Result);
+            S.Moov_Decode := Tick (Duration_Value);
             if Result = Malformed then
                Result := Ok;
                Track.Support := Malformed;
@@ -1987,6 +2201,48 @@ package body Videolib.Internal.Containers.MP4 is
          Info.Tracks.Append (Track);
       end Parse_Trak;
 
+      procedure In_Mvex (B : Box; R : in out Status_Code) is
+      begin
+         if B.Kind = "trex" then
+            declare
+               Data : Byte_Array (0 .. 23);
+               E    : Trex_Entry;
+            begin
+               Read_Body (Env, B, 24, Data, R);
+               if R /= Ok then
+                  return;
+               end if;
+               E.Id := BE (Data, 4, 4);
+               E.Value := (Present => True, Description => BE (Data, 8, 4), Duration => BE (Data, 12, 4),
+                           Size => BE (Data, 16, 4), Flags => BE (Data, 20, 4));
+               if (for some T of Trexes => T.Id = E.Id) then
+                  Fail (Mp4_Bad_Fragment, "two trex boxes for one track", Malformed, B.Start);
+                  R := Malformed;
+                  return;
+               end if;
+               Trexes.Append (E);
+            end;
+         elsif B.Kind = "mehd" then
+            declare
+               Data : Byte_Array (0 .. 11) := [others => 0];
+            begin
+               Read_Body (Env, B, 8, Data (0 .. 7), R);
+               if R /= Ok then
+                  return;
+               end if;
+               if Data (0) = 1 then
+                  Read_Body (Env, B, 12, Data, R);
+                  if R /= Ok then
+                     return;
+                  end if;
+                  Fragment_Span := (if Data (4) < 16#80# then BE (Data, 4, 8) else 0);
+               else
+                  Fragment_Span := BE (Data, 4, 4);
+               end if;
+            end;
+         end if;
+      end In_Mvex;
+
       procedure In_Moov (B : Box; R : in out Status_Code) is
       begin
          if B.Kind = "mvhd" then
@@ -2034,13 +2290,103 @@ package body Videolib.Internal.Containers.MP4 is
             end if;
             Parse_Trak (B, R);
          elsif B.Kind = "mvex" then
-            Fail (Mp4_Fragmented, "movie fragments (mvex) are not supported", Unsupported_Feature, B.Start);
-            R := Unsupported_Feature;
+            D.Fragmented := True;
+            Children (Env, B, B.Data, 3, In_Mvex'Access, R);
          elsif B.Kind = "cmov" then
             Fail (Generic_Unsupported, "compressed movie header (cmov)", Unsupported_Feature, B.Start);
             R := Unsupported_Feature;
          end if;
       end In_Moov;
+      --  The fragments of a fragmented movie: defaults, the open-time scan of a seekable source, the segment
+      --  indexes and each track's counts.
+      procedure Open_Fragments (Result : out Status_Code) is
+      begin
+         Result := Ok;
+         D.Seekable := Seekable;
+         D.File_End := File_End;
+         for E of Trexes loop
+            for T of D.Tracks loop
+               if T.Number = E.Id then
+                  T.Defaults := E.Value;
+               end if;
+            end loop;
+         end loop;
+         for T of D.Tracks loop
+            T.Decode_End := T.Moov_Decode;
+            T.Index_End := T.Samples;
+         end loop;
+         if Seekable then
+            for K in D.Fragments.First_Index .. D.Fragments.Last_Index loop
+               Parse_Fragment (D, Env, K, False, 0, Result);
+               if Result in Malformed | Truncated | Unsupported_Feature then
+                  --  Delivery ends at the damaged or unsupported fragment with its status.
+                  D.Bad_Fragment := K;
+                  D.Bad_Status := Result;
+                  while not D.Summaries.Is_Empty and then D.Summaries.Last_Element.Fragment = K loop
+                     D.Summaries.Delete_Last;
+                  end loop;
+                  Result := Ok;
+                  exit;
+               elsif Result /= Ok then
+                  return;
+               end if;
+            end loop;
+            for I in Indexes.First_Index .. Indexes.Last_Index loop
+               Verify_Index (D, Env, Indexes (I).First, Indexes (I).Past, Result);
+               if Result /= Ok then
+                  return;
+               end if;
+            end loop;
+         end if;
+         for I in 1 .. Natural (D.Tracks.Length) loop
+            declare
+               S     : Track_State renames D.Tracks (I).all;
+               Track : Videolib.Tracks.Track_Info renames Info.Tracks (I);
+            begin
+               S.Total := S.Samples;
+               for M of D.Summaries loop
+                  if M.Track = I then
+                     S.Total := S.Total + M.Count;
+                  end if;
+               end loop;
+               if S.Issue /= Ok and then Track.Support in Ok | Unsupported_Codec then
+                  Track.Support := S.Issue;
+               end if;
+               if Seekable then
+                  Track.Packet_Count := S.Total;
+                  Track.Count_Known := D.Bad_Fragment = 0;
+                  if D.Bad_Fragment = 0 and then not Track.Duration.Known and then S.Total > S.Samples then
+                     Track.Duration := Videolib.Timestamps.At_Tick (S.Decode_End + S.Shift);
+                  end if;
+               else
+                  Track.Count_Known := False;
+               end if;
+               S.Usable := Track.Support in Ok | Unsupported_Codec and then Track.Kind /= Videolib.Tracks.Other_Track
+                 and then (if Seekable then S.Total > 0 else S.Samples > 0 or else S.Defaults.Present);
+               S.Active := S.Usable and then S.Next.Sample < S.Samples;
+               S.Frag := 0;
+               if Seekable and then S.Usable and then S.Samples = 0 then
+                  Advance_Track (D, Env, I, Result);
+                  if Result /= Ok then
+                     return;
+                  end if;
+               end if;
+            end;
+         end loop;
+         if not Info.Duration.Known and then Fragment_Span > 0 and then Fragment_Span <= Time_Limit then
+            declare
+               Value : Tick;
+               R     : Status_Code;
+            begin
+               Videolib.Timestamps.Rescale
+                 (Tick (Fragment_Span), Videolib.Timestamps.Make (1, Positive_64 (Movie_Scale)),
+                  Videolib.Timestamps.Nanoseconds, Value, R);
+               if R = Ok then
+                  Info.Duration := Videolib.Timestamps.At_Tick (Value);
+               end if;
+            end;
+         end if;
+      end Open_Fragments;
    begin
       Info := (others => <>);
       Release_Tracks (D);
@@ -2083,20 +2429,38 @@ package body Videolib.Internal.Containers.MP4 is
             if not Have_Moov then
                Media_First := True;
             end if;
-            D.Media.Append (Extent'(First => Top.Data, Past => Top.Finish));
+            Note_Box (D, Env, Top, Status);
+            if Status /= Ok then
+               return;
+            end if;
          elsif Top.Kind = "moof" then
-            Fail (Mp4_Fragmented, "movie fragments (moof) are not supported", Unsupported_Feature, Top.Start);
-            return;
+            if not Have_Moov then
+               Fail (Mp4_Bad_Fragment, "movie fragment before the movie box", Malformed, Top.Start);
+               return;
+            end if;
+            Note_Box (D, Env, Top, Status);
+            if Status /= Ok then
+               return;
+            end if;
+         elsif Top.Kind = "sidx" then
+            Indexes.Append (Extent'(First => Top.Start, Past => Top.Finish));
          end if;
          Work_Budget.Charge (Env.Work, 1, Status);
          if Status /= Ok then
             return;
          end if;
-         exit when Top.To_End;
-         --  A forward-only source stops at the first media data after the movie box.
-         exit when not Seekable and then Have_Moov and then not D.Media.Is_Empty;
+         if Top.To_End then
+            D.Scan_Done := True;
+            exit;
+         end if;
          Top_Position := Top.Finish;
+         D.Scan_Position := Top_Position;
+         --  A forward-only source stops at the first media data or movie fragment after the movie box.
+         exit when not Seekable and then Have_Moov and then (not D.Media.Is_Empty or else not D.Fragments.Is_Empty);
       end loop;
+      if Seekable then
+         D.Scan_Done := True;
+      end if;
 
       if not Have_Moov then
          Fail (Mp4_Missing_Moov, "no movie box", (if Size_Known then Malformed else Truncated));
@@ -2121,6 +2485,21 @@ package body Videolib.Internal.Containers.MP4 is
          Release_Tracks (D);
          Info.Tracks.Clear;
          return;
+      end if;
+      if not D.Fragments.Is_Empty and then not D.Fragmented then
+         Fail (Mp4_Bad_Fragment, "movie fragments without a movie extends box (mvex)", Malformed,
+               D.Fragments.First_Element.Start);
+         Release_Tracks (D);
+         Info.Tracks.Clear;
+         return;
+      end if;
+      if D.Fragmented then
+         Open_Fragments (Status);
+         if Status /= Ok then
+            Release_Tracks (D);
+            Info.Tracks.Clear;
+            return;
+         end if;
       end if;
       if Span_Known and then Movie_Span <= Time_Limit then
          declare
@@ -2151,28 +2530,116 @@ package body Videolib.Internal.Containers.MP4 is
       Item   : out Videolib.Packets.Packet;
       Status : out Status_Code)
    is
-      Chosen  : Natural := 0;
-      Size    : Natural_64;
-      Sync    : Boolean;
-      Storage : Buffers.Shared_Buffer;
-      Info    : Videolib.Packets.Packet_Info;
+      Chosen    : Natural := 0;
+      From_Moov : Boolean := False;
+      Best      : Byte_Count := 0;
+      Size      : Natural_64;
+      Sync      : Boolean;
+      Storage   : Buffers.Shared_Buffer;
+      Info      : Videolib.Packets.Packet_Info;
    begin
       Item := Videolib.Packets.Null_Packet;
-      for I in 1 .. Natural (D.Tracks.Length) loop
+      --  The sample with the lowest file offset among the tracks' next ones: from the sample tables, then from
+      --  each track's loaded fragment.
+      loop
+         for I in 1 .. Natural (D.Tracks.Length) loop
+            declare
+               S : Track_State renames D.Tracks (I).all;
+            begin
+               if S.Active and then S.Next.Sample < S.Samples then
+                  if Chosen = 0 or else S.Next.Offset < Best then
+                     Chosen := I;
+                     From_Moov := True;
+                     Best := S.Next.Offset;
+                  end if;
+               elsif S.Usable and then S.Frag > 0 and then S.Loaded_Next <= Natural (S.Loaded.Length) then
+                  if Chosen = 0 or else S.Loaded (S.Loaded_Next).Offset < Best then
+                     Chosen := I;
+                     From_Moov := False;
+                     Best := S.Loaded (S.Loaded_Next).Offset;
+                  end if;
+               end if;
+            end;
+         end loop;
+         exit when Chosen /= 0;
+         if D.Bad_Fragment > 0 then
+            Status := D.Bad_Status;
+            return;
+         elsif not D.Fragmented or else D.Seekable then
+            Status := End_Of_Stream;
+            return;
+         end if;
          declare
-            S : Track_State renames D.Tracks (I).all;
+            Found : Boolean;
          begin
-            if S.Active and then S.Next.Sample < S.Samples
-              and then (Chosen = 0 or else S.Next.Offset < D.Tracks (Chosen).Next.Offset)
-            then
-               Chosen := I;
+            Load_Forward (D, Env, Found, Status);
+            if Status /= Ok then
+               if Status in Malformed | Truncated | Unsupported_Feature then
+                  D.Bad_Fragment := Natural'Max (1, Natural (D.Fragments.Length));
+                  D.Bad_Status := Status;
+               end if;
+               return;
+            elsif not Found then
+               Status := End_Of_Stream;
+               return;
             end if;
          end;
       end loop;
-      if Chosen = 0 then
-         Status := End_Of_Stream;
+
+      if not From_Moov then
+         declare
+            S : Track_State renames D.Tracks (Chosen).all;
+            E : constant Fragment_Sample := S.Loaded (S.Loaded_Next);
+         begin
+            if not D.Seekable then
+               Ensure_Media (D, Env, S.Frag, E.Offset, E.Size, S.Id, Status);
+               if Status /= Ok then
+                  if Status = Malformed then
+                     D.Bad_Fragment := S.Frag;
+                     D.Bad_Status := Status;
+                  end if;
+                  return;
+               end if;
+            end if;
+            Read_Payload (Env, E.Offset, Byte_Count (E.Size), Storage, Status);
+            if Status = End_Of_Stream then
+               Status := Truncated;
+            end if;
+            if Status /= Ok then
+               if Status = Truncated then
+                  Add (Env.Diagnostics, Generic_Truncated, Detail => "sample data incomplete",
+                       Offset => Long_Long_Integer (E.Offset), Track => S.Id);
+               end if;
+               return;
+            end if;
+            Info.Track := S.Id;
+            Info.Time_Base := S.Base;
+            Info.PTS := Videolib.Timestamps.At_Tick (E.Decode + E.CTS + S.Shift);
+            Info.DTS := Videolib.Timestamps.At_Tick (E.Decode + S.Shift);
+            Info.Duration := Videolib.Timestamps.At_Tick (Tick (E.Duration));
+            Info.Keyframe := E.Sync;
+            Info.Random_Access := E.Sync;
+            Info.Framing := S.Framing;
+            Info.Offset_Known := True;
+            Info.Source_Offset := E.Offset;
+            Info.Index_Known := True;
+            Info.Sample_Index := S.Loaded_First + Natural_64 (S.Loaded_Next - 1);
+            S.Loaded_Next := S.Loaded_Next + 1;
+            if S.Loaded_Next > Natural (S.Loaded.Length) and then D.Seekable then
+               Advance_Track (D, Env, Chosen, Status);
+               if Status /= Ok then
+                  return;
+               end if;
+            end if;
+            Work_Budget.Charge (Env.Work, 1, Status);
+            if Status /= Ok then
+               return;
+            end if;
+            Item := Packet_Bridge.Make (Info, Storage, 1, Byte_Offset (E.Size));
+         end;
          return;
       end if;
+
       declare
          S : Track_State renames D.Tracks (Chosen).all;
          C : constant Cursor := S.Next;
@@ -2224,6 +2691,12 @@ package body Videolib.Internal.Containers.MP4 is
          if Status /= Ok then
             S.Active := False;
             return;
+         end if;
+         if D.Fragmented and then D.Seekable and then S.Next.Sample >= S.Samples and then S.Frag = 0 then
+            Advance_Track (D, Env, Chosen, Status);
+            if Status /= Ok then
+               return;
+            end if;
          end if;
          Work_Budget.Charge (Env.Work, 1, Status);
          if Status /= Ok then
@@ -2283,11 +2756,30 @@ package body Videolib.Internal.Containers.MP4 is
       Landed : out Videolib.Timestamps.Timestamp;
       Status : out Status_Code)
    is
-      Best      : Natural_64 := Natural_64'Last;
-      Best_Time : Tick := 0;
-      First     : Natural_64 := Natural_64'Last;
-      Scan      : Cursor;
-      Sample    : Natural_64;
+      --  The chosen sync sample: in the sample tables (sample number) or in a fragment (summary, position).
+      type Place is record
+         Known   : Boolean := False;
+         Time    : Tick := 0;
+         In_Moov : Boolean := True;
+         Sample  : Natural_64 := 0;
+         Summary : Positive := 1;
+         At_Pos  : Positive := 1;
+      end record;
+
+      Best, First : Place;
+      Scan        : Cursor;
+      Sample      : Natural_64;
+
+      procedure Offer (P : Place) is
+      begin
+         if Choice = At_Or_Before then
+            if P.Time <= Target and then (not Best.Known or else P.Time > Best.Time) then
+               Best := P;
+            end if;
+         elsif P.Time >= Target and then (not Best.Known or else P.Time < Best.Time) then
+            Best := P;
+         end if;
+      end Offer;
    begin
       Landed := Videolib.Timestamps.Unknown;
       if Track = No_Track or else Natural (Track) > Natural (D.Tracks.Length) then
@@ -2295,80 +2787,114 @@ package body Videolib.Internal.Containers.MP4 is
          return;
       end if;
       declare
-         S : Track_State renames D.Tracks (Positive (Track)).all;
+         T     : constant Positive := Positive (Track);
+         S     : Track_State renames D.Tracks (T).all;
          Count : constant Natural_64 := (if S.Stss.Present then S.Stss.Count else S.Samples);
       begin
          if not S.Usable then
             Status := Invalid_Argument;
             return;
-         elsif Count = 0 then
-            Add (Env.Diagnostics, Seek_No_Sync_Point, Warning, "track without sync samples");
-            Status := End_Of_Stream;
-            return;
          end if;
-         --  Every sync sample's presentation time, in decode order.
-         Start (Env, S, Scan, Status);
-         if Status /= Ok then
-            return;
-         end if;
-         for N in 1 .. Count loop
-            if S.Stss.Present then
-               Sync_Number (Env, S, N - 1, Sample, Status);
+         Status := Ok;
+         --  Every sync sample of the sample tables, in decode order.
+         if S.Samples > 0 and then Count > 0 then
+            Start (Env, S, Scan, Status);
+            if Status /= Ok then
+               return;
+            end if;
+            for N in 1 .. Count loop
+               if S.Stss.Present then
+                  Sync_Number (Env, S, N - 1, Sample, Status);
+                  if Status /= Ok then
+                     return;
+                  end if;
+                  Sample := Sample - 1;
+               else
+                  Sample := N - 1;
+               end if;
+               Advance_Time (Env, S, Scan, Sample, Status);
+               if Status = Ok then
+                  Work_Budget.Charge (Env.Work, 1, Status);
+               end if;
                if Status /= Ok then
                   return;
                end if;
-               Sample := Sample - 1;
-            else
-               Sample := N - 1;
-            end if;
-            Advance_Time (Env, S, Scan, Sample, Status);
-            if Status = Ok then
-               Work_Budget.Charge (Env.Work, 1, Status);
-            end if;
-            if Status /= Ok then
-               return;
-            end if;
+               declare
+                  P : constant Place := (Known => True, Time => Presentation (S, Scan), In_Moov => True,
+                                         Sample => Sample, others => <>);
+               begin
+                  if not First.Known then
+                     First := P;
+                  end if;
+                  Offer (P);
+               end;
+            end loop;
+         end if;
+         --  The fragments: their summaries decide, and only a fragment whose sync samples straddle the target
+         --  is parsed.
+         for I in D.Summaries.First_Index .. D.Summaries.Last_Index loop
             declare
-               Time : constant Tick := Presentation (S, Scan);
+               M : constant Summary := D.Summaries (I);
             begin
-               if First = Natural_64'Last then
-                  First := Sample;
-                  if Best = Natural_64'Last then
-                     Best_Time := Time;
+               if M.Track = T and then M.Has_Sync then
+                  if not First.Known then
+                     First := (Known => True, Time => M.Min_Sync, In_Moov => False, Summary => I,
+                               At_Pos => M.Min_Sync_At, others => <>);
                   end if;
-               end if;
-               if Choice = At_Or_Before then
-                  if Time <= Target and then (Best = Natural_64'Last or else Time > Best_Time) then
-                     Best := Sample;
-                     Best_Time := Time;
+                  if (Choice = At_Or_Before and then M.Max_Sync <= Target)
+                    or else (Choice = At_Or_After and then M.Min_Sync >= Target)
+                  then
+                     Offer ((Known => True, In_Moov => False, Summary => I,
+                             Time => (if Choice = At_Or_Before then M.Max_Sync else M.Min_Sync),
+                             At_Pos => (if Choice = At_Or_Before then M.Max_Sync_At else M.Min_Sync_At),
+                             others => <>));
+                  elsif M.Min_Sync <= Target and then M.Max_Sync >= Target then
+                     Load_Summary (D, Env, T, M, Status);
+                     if Status /= Ok then
+                        return;
+                     end if;
+                     for J in 1 .. Natural (S.Loaded.Length) loop
+                        if S.Loaded (J).Sync then
+                           Offer ((Known => True, In_Moov => False, Summary => I, At_Pos => J,
+                                   Time => S.Loaded (J).Decode + S.Loaded (J).CTS + S.Shift, others => <>));
+                        end if;
+                     end loop;
                   end if;
-               elsif Time >= Target and then (Best = Natural_64'Last or else Time < Best_Time) then
-                  Best := Sample;
-                  Best_Time := Time;
                end if;
             end;
          end loop;
-         if Best = Natural_64'Last and then Choice = At_Or_Before and then First /= Natural_64'Last then
+         if not Best.Known and then Choice = At_Or_Before and then First.Known then
             --  The target precedes every sync sample: start at the first one.
             Best := First;
-            Position (Env, S, Scan, Best, Status);
-            if Status /= Ok then
-               return;
-            end if;
-            Best_Time := Presentation (S, Scan);
          end if;
-         if Best = Natural_64'Last then
-            Add (Env.Diagnostics, Seek_No_Sync_Point, Warning, "no sync sample at or after the target");
+         if not Best.Known then
+            Add (Env.Diagnostics, Seek_No_Sync_Point, Warning,
+                 (if First.Known then "no sync sample at or after the target" else "track without sync samples"));
             Status := End_Of_Stream;
             return;
          end if;
-         Position (Env, S, Scan, Best, Status);
-         if Status /= Ok then
-            return;
+         if Best.In_Moov then
+            Position (Env, S, Scan, Best.Sample, Status);
+            if Status /= Ok then
+               return;
+            end if;
+            if Best = First then
+               Best.Time := Presentation (S, Scan);
+            end if;
+            S.Next := Scan;
+            S.Active := True;
+            Unload (D, S);
+            S.Frag := 0;
+            S.Frag_Done := False;
+         else
+            S.Next.Sample := S.Samples;
+            Load_Summary (D, Env, T, D.Summaries (Best.Summary), Status);
+            if Status /= Ok then
+               return;
+            end if;
+            S.Loaded_Next := Best.At_Pos;
          end if;
-         S.Next := Scan;
-         S.Active := True;
-         Landed := Videolib.Timestamps.At_Tick (Best_Time);
+         Landed := Videolib.Timestamps.At_Tick (Best.Time);
       end;
       --  The other tracks continue from the first sample decoded at or after the landing time.
       for I in 1 .. Natural (D.Tracks.Length) loop
@@ -2376,15 +2902,17 @@ package body Videolib.Internal.Containers.MP4 is
             declare
                O     : Track_State renames D.Tracks (I).all;
                Local : Tick;
-               Found : Natural_64;
+               Found : Natural_64 := O.Samples;
             begin
-               Videolib.Timestamps.Rescale (Best_Time, D.Tracks (Positive (Track)).Base, O.Base, Local, Status);
+               Videolib.Timestamps.Rescale (Best.Time, D.Tracks (Positive (Track)).Base, O.Base, Local, Status);
                if Status /= Ok then
                   Local := 0;
                end if;
-               First_At (Env, O, Local, Found, Status);
-               if Status /= Ok then
-                  return;
+               if O.Samples > 0 then
+                  First_At (Env, O, Local, Found, Status);
+                  if Status /= Ok then
+                     return;
+                  end if;
                end if;
                if Found < O.Samples then
                   declare
@@ -2397,8 +2925,31 @@ package body Videolib.Internal.Containers.MP4 is
                      return;
                   end if;
                   O.Active := True;
+                  Unload (D, O);
+                  O.Frag := 0;
+                  O.Frag_Done := False;
                else
                   O.Next.Sample := O.Samples;
+                  Unload (D, O);
+                  O.Frag_Done := True;
+                  for J in D.Summaries.First_Index .. D.Summaries.Last_Index loop
+                     if D.Summaries (J).Track = I and then D.Summaries (J).Last_Decode + O.Shift >= Local then
+                        Load_Summary (D, Env, I, D.Summaries (J), Status);
+                        if Status /= Ok then
+                           return;
+                        end if;
+                        for K in 1 .. Natural (O.Loaded.Length) loop
+                           if O.Loaded (K).Decode + O.Shift >= Local then
+                              O.Loaded_Next := K;
+                              exit;
+                           end if;
+                        end loop;
+                        exit;
+                     end if;
+                  end loop;
+                  if O.Frag_Done then
+                     O.Frag := Natural'Last;
+                  end if;
                end if;
             end;
          end if;

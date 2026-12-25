@@ -100,10 +100,11 @@ is
    --  @enum Mp4_External_Reference A data reference to another file (not followed).
    --  @enum Mp4_Protected An encrypted sample entry.
    --  @enum Mp4_Unsupported_Edit An edit list outside the supported subset.
-   --  @enum Mp4_Fragmented A fragmented file (before M17 support).
+   --  @enum Mp4_Fragmented A movie fragment feature outside the supported subset.
    --  @enum Mp4_Bad_Fragment A movie fragment is invalid.
    --  @enum Mp4_Unsupported_Sample_Entry A sample entry outside the supported subset.
    --  @enum Mp4_Bad_Matrix A transformation matrix other than the supported orientations.
+   --  @enum Mp4_Bad_Segment_Index A segment index (sidx) that disagrees with the movie fragments it indexes.
    --  @enum Ivf_Bad_Header The IVF file header is invalid.
    --  @enum Ivf_Bad_Frame An IVF frame header is invalid.
    --  @enum Codec_Bad_Configuration Codec configuration (private data, sequence header) is invalid.
@@ -164,7 +165,7 @@ is
       --  MP4 / QuickTime.
       Mp4_Bad_Box, Mp4_Box_Overflow, Mp4_Missing_Moov, Mp4_Bad_Sample_Table, Mp4_Sample_Outside_Mdat,
       Mp4_External_Reference, Mp4_Protected, Mp4_Unsupported_Edit, Mp4_Fragmented, Mp4_Bad_Fragment,
-      Mp4_Unsupported_Sample_Entry, Mp4_Bad_Matrix,
+      Mp4_Unsupported_Sample_Entry, Mp4_Bad_Matrix, Mp4_Bad_Segment_Index,
       --  IVF.
       Ivf_Bad_Header, Ivf_Bad_Frame,
       --  Codec bitstreams.

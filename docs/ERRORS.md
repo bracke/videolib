@@ -122,10 +122,11 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `mp4_external_reference` | A data reference to another file (not followed). |
 | `mp4_protected` | An encrypted sample entry. |
 | `mp4_unsupported_edit` | An edit list outside the supported subset. |
-| `mp4_fragmented` | A fragmented file (before M17 support). |
+| `mp4_fragmented` | A movie fragment feature outside the supported subset (undefined flags or versions, data before its moof on a forward-only source). |
 | `mp4_bad_fragment` | A movie fragment is invalid. |
 | `mp4_unsupported_sample_entry` | A sample entry outside the supported subset. |
 | `mp4_bad_matrix` | A transformation matrix other than the supported orientations. |
+| `mp4_bad_segment_index` | A segment index (sidx) disagrees with the fragments it indexes (warning; it is not used). |
 | `ivf_bad_header` | The IVF file header is invalid. |
 | `ivf_bad_frame` | An IVF frame header is invalid. |
 | `codec_bad_configuration` | Codec configuration (private data, sequence header) is invalid. |

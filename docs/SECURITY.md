@@ -116,7 +116,15 @@ length; unsupported mandatory syntax is refused before any frame is marked decod
 
 Malformed and truncated cases of every format have named tests; `fuzz_video` mutates every fixture (bit
 flips, boundary bytes, truncation, insertion, deletion, duplication, size-field corruption) under
-`Fuzz_Limits` and fails on any exception or an input slower than 5 seconds; `check_all` runs it.
+`Fuzz_Limits`, reads each input from memory and from a forward-only source, and fails on any exception or an
+input slower than 5 seconds; `check_all` runs it.
+
+Movie fragments (M17) are bounded like sample tables: every `moof` and `mdat` and every fragment sample counts
+against `Max_Index_Entries`, each sample costs one work unit when it is scanned or delivered, and the
+per-fragment summaries (128 bytes) and loaded samples (64 bytes each, one fragment per track at a time) are
+charged to the session memory budget. Sample counts are checked against their run box before any entry is
+read, offsets and times against the file size and the 2^61 tick range before any arithmetic, and every sample
+must lie inside a media data box.
 
 ## Playback tasks (M10)
 

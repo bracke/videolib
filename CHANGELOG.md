@@ -2,6 +2,28 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Fragmented MP4 and compatibility closure (M17)
+
+- Movie fragments: `mvex`/`trex`/`mehd`, then `moof`, `mfhd`, `traf`, `tfhd`, `tfdt` and `trun` (versions 0
+  and 1, every defined flag) with per-sample, `tfhd` and `trex` defaults, first-sample-flags, signed
+  composition offsets, explicit, movie-fragment and implicit base data offsets and continuing runs. Fragment
+  samples follow the sample tables in file order with exact times and positions and must lie in a media data
+  box. Seekable sources scan every fragment at open (bounded, counts known) and seek to any sync sample,
+  parsing only the fragments around the target; `sidx` is verified (`Mp4_Bad_Segment_Index`) and never relied
+  on. Forward-only sources deliver fragment by fragment.
+- Damaged fragments end delivery with `Malformed` (`Mp4_Bad_Fragment`); undefined flags are
+  `Unsupported_Feature` (`Mp4_Fragmented`), encrypted fragment samples `Protected_Content`, a second sample
+  description `Unsupported_Feature`. `Fragmented_MP4` is now verified.
+- The seven fragmented MPEG conformance files are compared with their reference dumps and `tfra` boxes.
+  Owner decision on M17-03: with AVC decoding dropped, AVC packets of fragmented files are checked in decode
+  order with their presentation times, not decoded.
+- M17-04: 16 interoperability samples written offline by FFmpeg from fixture frames (`make_interop_samples`,
+  committed with their digests, a `check_all` lane) give every remaining required binding an independent
+  sample, decoded exactly, within 38 dB PSNR (MJPEG) or to FFmpeg's VP8 decoder MD5; a test reconciles the
+  required matrix, `Videolib.Capabilities` and the samples.
+- `fuzz_video` also mutates the interoperability samples and a fragmented file, and reads every input from a
+  forward-only source.
+
 ### FFV1 version 3 (M11)
 
 - An FFV1 decoder written from RFC 9043: version 3 (micro_version 4 and later), 8-bit YCbCr 4:2:0, 4:2:2,

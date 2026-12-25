@@ -60,7 +60,7 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | asynchronous_playback | verified |
 | subtitle_cues | verified |
 | audio_packets | verified |
-| fragmented_mp4 | planned |
+| fragmented_mp4 | verified |
 
 <!-- support:end -->
 
@@ -196,12 +196,35 @@ through `Videolib.Packets.Create`.
   subtitle entries (packets delivered, not parsed into cues: `Unsupported_Codec`).
 - Decoded: MJPEG, VP8 and VP9 in MP4; raw RGB and MJPEG in QuickTime. Other codecs deliver packets without a
   decode claim.
-- Not supported: fragmented files (`mvex`, `moof`: `Unsupported_Feature`, `Mp4_Fragmented`, until M17),
-  compressed movie headers (`cmov`), data in other files (`Mp4_External_Reference`), more than one sample
-  description in use, protected entries (`encv`, `enca`, `sinf`: `Protected_Content`).
-- Evidence: hand-written files covering each table form, and the 39 published ISO BMFF files of the MPEG file
-  format conformance framework, whose delivered samples match the framework's reference box dumps (fetched at
-  test time, docs/TESTING.md).
+- Movie fragments (M17): `mvex` with `trex` and `mehd`, then `moof` with `mfhd`, `traf`, `tfhd`, `tfdt` and
+  `trun` (versions 0 and 1, every defined flag). Sample durations, sizes and flags come from the run, else the
+  `tfhd` defaults, else `trex`; `first-sample-flags` replace the first sample's; a sample is a sync sample when
+  `sample_is_non_sync_sample` is clear. The base data offset is the explicit one, else the `moof` with
+  `default-base-is-moof`, else the `moof` for the first track fragment and the end of the previous track
+  fragment's data for the others; a run without `data_offset` continues the previous one. Decode times start
+  at `tfdt`, else continue the track. Fragment samples follow a track's sample-table samples, in file order
+  across all tracks, with exact PTS (signed composition offsets of version 1 runs), DTS, duration, sync flag,
+  offset and sample index; every sample must lie inside a media data box of the file
+  (`Mp4_Sample_Outside_Mdat`). Seekable sources scan every `moof` at open (bounded by Max_Index_Entries and the
+  work budget), so packet counts are known and seeking reaches any sync sample, parsing only the fragments that
+  straddle the target. A `sidx` is checked against the fragments (`Mp4_Bad_Segment_Index` warning on any
+  disagreement) and never relied on; `mfra` and sample groups (`sgpd`, `sbgp`) change nothing. Forward-only
+  sources deliver fragment by fragment, counts unknown; fragment data before its `moof` is `Unsupported_Feature`
+  there. Refused: a `moof` before the movie box or without `mvex`, a track fragment without `trex` defaults, of
+  an unknown track, without one `tfhd`, with samples and `duration-is-empty`, a missing `mfhd`, a sample
+  description index beyond the descriptions, runs beyond their box, offsets and times out of range (all
+  `Malformed`, `Mp4_Bad_Fragment`; delivery ends at the damaged fragment); undefined `tfhd` or `trun` flags and
+  `trun` versions above 1 (`Unsupported_Feature`, `Mp4_Fragmented`); encrypted fragment samples (`senc`,
+  `saiz`, `saio`: the track becomes `Protected_Content`); a sample description other than the first
+  (`Unsupported_Feature`, `Mp4_Unsupported_Sample_Entry`).
+- Not supported: compressed movie headers (`cmov`), data in other files (`Mp4_External_Reference`), more than
+  one sample description in use, protected entries (`encv`, `enca`, `sinf`: `Protected_Content`), DASH and HLS
+  manifests.
+- Evidence: hand-written files covering each table form and each fragment rule (forward-only and seekable,
+  every base and default rule, the refusals above, seeks with a verified and a wrong `sidx`), and the 39
+  published ISO BMFF files of the MPEG file format conformance framework, whose delivered samples match the
+  framework's reference box dumps, the seven fragmented ones included with every `tfra` entry cross-checked
+  (fetched at test time, docs/TESTING.md).
 
 ### RGBA rendering (M8)
 
@@ -338,6 +361,21 @@ through `Videolib.Packets.Create`.
 - Audio packets of a selected track delivered by playback (Matroska, WebM, AVI) with exact times, the codec
   configuration, flush and timing generations, backpressure and a caller-driven audio clock with stall and
   fallback policies. No audio is decoded and no audio device is used.
+
+### Compatibility closure (M17)
+
+- Fragmented MP4: see the MP4 section above.
+- Every required binding of IMPLEMENTATION_PLAN.md §3.2 that remains after the owner dropped AVC and MPEG-1/2
+  decoding is verified and has an independent sample: the libvpx test vectors (IVF VP8 and VP9, fetched at
+  test time), the FFV1 offline oracle (Matroska FFV1) and 16 interoperability samples written offline by
+  FFmpeg 6.1.1 from this project's frames (tests/fixtures/interop/): raw video in YUV4MPEG2 (4:2:0, mono),
+  AVI (BGR 24-bit, YUY2), Matroska and QuickTime (RGB 24-bit); MJPEG in AVI, Matroska, MP4 (`mp4v` with the
+  JPEG object type) and QuickTime; GIF; VP8 in Matroska and WebM; lossless VP9 in Matroska, WebM and MP4.
+  Lossless samples decode exactly to their source, MJPEG within 38 dB PSNR per plane, VP8 exactly to FFmpeg's
+  own decoder.
+- Every verified binding of the table above has such a sample except VP8 in MP4, which FFmpeg cannot write and
+  for which no independent sample with clear terms is known: it stays verified by this project's generated
+  files and the M7-04 golden digests only.
 
 ## Detected but not supported
 

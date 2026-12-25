@@ -34,8 +34,7 @@ package body Videolib.Capabilities is
    function Feature_Support (Item : Feature) return Support_Level is
      (case Item is
          when Packet_Reading | Packet_Seeking | Frame_Seeking | Thumbnails | RGBA_Rendering | Synchronous_Playback
-            | Asynchronous_Playback | Subtitle_Cues | Audio_Packets => Verified,
-         when others => Planned);
+            | Asynchronous_Playback | Subtitle_Cues | Audio_Packets | Fragmented_MP4 => Verified);
 
    function Verified_Profile (Kind : Container_Kind; Codec : Codec_Id) return String is
      (if Binding_Support (Kind, Codec) /= Verified then ""

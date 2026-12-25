@@ -66,7 +66,8 @@ package body Videolib.Testing.Test_MP4 is
    package JS renames Videolib.Testing.JSON;
    subtype Builder is Videolib_Fixtures.Builder;
 
-   function Name (T : Test) return AUnit.Message_String is (AUnit.Format ("M7 ISO BMFF, MP4 and QuickTime"));
+   function Name (T : Test) return AUnit.Message_String is
+     (AUnit.Format ("M7 and M17 ISO BMFF, MP4, QuickTime and fragments"));
 
    Defaults : constant Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
 
@@ -553,9 +554,189 @@ package body Videolib.Testing.Test_MP4 is
       DTS    : Long_Long_Integer := 0;
       PTS    : Long_Long_Integer := 0;
       Key    : Boolean := True;
+      --  For a fragment sample: the movie fragment's file offset and the 1-based track fragment, run and
+      --  sample numbers, as a tfra entry names them.
+      Moof   : Long_Long_Integer := -1;
+      Traf   : Natural := 0;
+      Run    : Natural := 0;
+      Number : Natural := 0;
    end record;
 
    package Oracle_Vectors is new Ada.Containers.Vectors (Positive, Oracle_Sample);
+
+   package Offset_Vectors is new Ada.Containers.Vectors (Positive, Long_Long_Integer);
+
+   --  The file offsets of the top-level movie fragment boxes, read from the box headers of the file: the
+   --  dump groups boxes by type and does not keep their interleaving.
+   function Fragment_Offsets (Data : Byte_Array) return Offset_Vectors.Vector is
+      Result : Offset_Vectors.Vector;
+      At_B   : Long_Long_Integer := 0;
+      Last   : constant Long_Long_Integer := Long_Long_Integer (Data'Length);
+
+      function Byte (I : Long_Long_Integer) return Long_Long_Integer is
+        (Long_Long_Integer (Data (Data'First + Byte_Offset (I))));
+
+      function Word (I : Long_Long_Integer; N : Positive) return Long_Long_Integer is
+         V : Long_Long_Integer := 0;
+      begin
+         for K in 0 .. Long_Long_Integer (N) - 1 loop
+            V := V * 256 + Byte (I + K);
+         end loop;
+         return V;
+      end Word;
+   begin
+      while At_B + 8 <= Last loop
+         declare
+            Size : Long_Long_Integer := Word (At_B, 4);
+            Kind : constant String :=
+              [Character'Val (Byte (At_B + 4)), Character'Val (Byte (At_B + 5)), Character'Val (Byte (At_B + 6)),
+               Character'Val (Byte (At_B + 7))];
+         begin
+            if Size = 1 then
+               Size := Word (At_B + 8, 8);
+            elsif Size = 0 then
+               Size := Last - At_B;
+            end if;
+            if Kind = "moof" then
+               Result.Append (At_B);
+            end if;
+            exit when Size < 8;
+            At_B := At_B + Size;
+         end;
+      end loop;
+      return Result;
+   end Fragment_Offsets;
+
+   function Has_Member (Doc : JS.Document; V : JS.Value_Id; Name : String) return Boolean is
+      use type JS.Value_Id;
+   begin
+      return V /= JS.No_Value and then JS.Member (Doc, V, Name) /= JS.No_Value;
+   end Has_Member;
+
+   --  Whether a dumped sample-flags object marks a sync sample.
+   function Sync_Flag (Doc : JS.Document; Flags : JS.Value_Id) return Boolean is
+     (Number (Doc, Flags, "@SampleSync") = 1);
+
+   --  Append the samples of track Track_No in the movie fragments, as the dump lists them, to Samples.
+   --  Decode times continue from Decode_End where a track fragment has no tfdt.
+   procedure Expand_Fragments
+     (Doc        : JS.Document;
+      Track_No   : Long_Long_Integer;
+      Moofs      : Offset_Vectors.Vector;
+      Decode_End : Long_Long_Integer;
+      Samples    : in out Oracle_Vectors.Vector)
+   is
+      use type JS.Value_Id;
+      Root      : constant JS.Value_Id := JS.Root (Doc);
+      Trexes    : Id_Vectors.Vector;
+      Fragments : Id_Vectors.Vector;
+      Trex      : JS.Value_Id := JS.No_Value;
+      Next_Time : Long_Long_Integer := Decode_End;
+   begin
+      Boxes (Doc, Root, "trex", Trexes);
+      Boxes (Doc, Root, "moof", Fragments);
+      for X of Trexes loop
+         if Number (Doc, X, "@TrackID") = Track_No then
+            Trex := X;
+         end if;
+      end loop;
+      Check (Natural (Fragments.Length) = Natural (Moofs.Length), "dump and file agree on the movie fragments");
+      if Trex = JS.No_Value then
+         return;
+      end if;
+      for M in 1 .. Natural'Min (Natural (Fragments.Length), Natural (Moofs.Length)) loop
+         declare
+            Trafs   : constant Id_Vectors.Vector := Entries (Doc, Fragments (M), "TrackFragmentBox");
+            Prev    : Long_Long_Integer := Moofs (M);
+         begin
+            for Tn in 1 .. Natural (Trafs.Length) loop
+               declare
+                  Traf      : constant JS.Value_Id := Trafs (Tn);
+                  Tfhd      : constant JS.Value_Id := First_Box (Doc, Traf, "tfhd");
+                  Tfdt      : constant JS.Value_Id := First_Box (Doc, Traf, "tfdt");
+                  Flags     : constant Long_Long_Integer := Number (Doc, Tfhd, "@Flags");
+                  Mine      : constant Boolean := Number (Doc, Tfhd, "@TrackID") = Track_No;
+                  Owner     : JS.Value_Id := JS.No_Value;
+                  Runs      : Id_Vectors.Vector;
+                  Base      : Long_Long_Integer;
+                  Position  : Long_Long_Integer;
+                  Time      : Long_Long_Integer := Next_Time;
+                  Dur, Size : Long_Long_Integer;
+                  Sync      : Boolean;
+               begin
+                  for X of Trexes loop
+                     if Number (Doc, X, "@TrackID") = Number (Doc, Tfhd, "@TrackID") then
+                        Owner := X;
+                     end if;
+                  end loop;
+                  Check (Owner /= JS.No_Value, "every track fragment has its trex");
+                  exit when Owner = JS.No_Value;
+                  Dur := (if Flags / 8 mod 2 = 1 then Number (Doc, Tfhd, "@SampleDuration")
+                          else Number (Doc, Owner, "@SampleDuration"));
+                  Size := (if Flags / 16 mod 2 = 1 then Number (Doc, Tfhd, "@SampleSize")
+                           else Number (Doc, Owner, "@SampleSize"));
+                  Sync := (if Flags / 32 mod 2 = 1 and then Has_Member (Doc, Tfhd, "DefaultSampleFlags")
+                           then Sync_Flag (Doc, JS.Member (Doc, Tfhd, "DefaultSampleFlags"))
+                           else Sync_Flag (Doc, JS.Member (Doc, Owner, "DefaultSampleFlags")));
+                  if Flags mod 2 = 1 then
+                     Base := Number (Doc, Tfhd, "@BaseDataOffset");
+                  elsif Flags / 16#2_0000# mod 2 = 1 or else Tn = 1 then
+                     Base := Moofs (M);
+                  else
+                     Base := Prev;
+                  end if;
+                  if Mine and then Tfdt /= JS.No_Value then
+                     Time := Number (Doc, Tfdt, "@baseMediaDecodeTime");
+                  end if;
+                  Position := Base;
+                  Boxes (Doc, Traf, "trun", Runs);
+                  for R in 1 .. Natural (Runs.Length) loop
+                     declare
+                        Run       : constant JS.Value_Id := Runs (R);
+                        Run_Flags : constant Long_Long_Integer := Number (Doc, Run, "@Flags");
+                        Items     : constant Id_Vectors.Vector := Entries (Doc, Run, "TrackRunEntry");
+                        Count     : constant Long_Long_Integer := Number (Doc, Run, "@SampleCount");
+                     begin
+                        if Run_Flags mod 2 = 1 then
+                           Position := Base + Number (Doc, Run, "@DataOffset");
+                        end if;
+                        for I in 1 .. Count loop
+                           declare
+                              E       : constant JS.Value_Id :=
+                                (if Natural (I) <= Natural (Items.Length) then Items (Positive (I)) else JS.No_Value);
+                              S_Dur   : constant Long_Long_Integer :=
+                                (if Has_Member (Doc, E, "@Duration") then Number (Doc, E, "@Duration") else Dur);
+                              S_Size  : constant Long_Long_Integer :=
+                                (if Has_Member (Doc, E, "@Size") then Number (Doc, E, "@Size") else Size);
+                              S_CTS   : constant Long_Long_Integer :=
+                                (if Has_Member (Doc, E, "@CTSOffset") then Number (Doc, E, "@CTSOffset") else 0);
+                              S_Sync  : constant Boolean :=
+                                (if I = 1 and then Has_Member (Doc, Run, "FirstSampleFlags")
+                                 then Sync_Flag (Doc, JS.Member (Doc, Run, "FirstSampleFlags"))
+                                 elsif Has_Member (Doc, E, "@Sync") then Number (Doc, E, "@Sync") = 1
+                                 else Sync);
+                           begin
+                              if Mine then
+                                 Samples.Append
+                                   (Oracle_Sample'(Offset => Position, Size => S_Size, DTS => Time,
+                                                   PTS => Time + S_CTS, Key => S_Sync, Moof => Moofs (M), Traf => Tn,
+                                                   Run => R, Number => Natural (I)));
+                                 Time := Time + S_Dur;
+                              end if;
+                              Position := Position + S_Size;
+                           end;
+                        end loop;
+                     end;
+                  end loop;
+                  Prev := Position;
+                  if Mine then
+                     Next_Time := Time;
+                  end if;
+               end;
+            end loop;
+         end;
+      end loop;
+   end Expand_Fragments;
 
    --  Expand a track's tables as GPAC dumped them. Supported_Edits tells whether the edit list has the
    --  supported shape (leading empty edits, one unit-rate media edit); Shift is then its time shift.
@@ -563,6 +744,7 @@ package body Videolib.Testing.Test_MP4 is
      (Doc             : JS.Document;
       Trak            : JS.Value_Id;
       Movie_Scale     : Long_Long_Integer;
+      Moofs           : Offset_Vectors.Vector;
       Samples         : out Oracle_Vectors.Vector;
       Scale           : out Long_Long_Integer;
       Supported_Edits : out Boolean)
@@ -575,6 +757,8 @@ package body Videolib.Testing.Test_MP4 is
       Stss   : constant JS.Value_Id := First_Box (Doc, Trak, "stss");
       Count  : Long_Long_Integer := 0;
       Shift  : Long_Long_Integer := 0;
+      Decode_End : Long_Long_Integer := 0;
+      Moov_Count : Natural;
    begin
       Samples.Clear;
       Scale := Number (Doc, First_Box (Doc, Trak, "mdhd"), "@TimeScale");
@@ -595,18 +779,15 @@ package body Videolib.Testing.Test_MP4 is
             Samples.Append (Oracle_Sample'(Size => Number (Doc, E, "@Size"), others => <>));
          end loop;
       end if;
-      if Samples.Is_Empty then
-         return;
-      end if;
+      Moov_Count := Natural (Samples.Length);
       --  Decode times.
       declare
          N   : Positive := 1;
-         DTS : Long_Long_Integer := 0;
       begin
          for E of Entries (Doc, First_Box (Doc, Trak, "stts"), "TimeToSampleEntry") loop
             for K in 1 .. Number (Doc, E, "@SampleCount") loop
-               Samples (N).DTS := DTS;
-               DTS := DTS + Number (Doc, E, "@SampleDelta");
+               Samples (N).DTS := Decode_End;
+               Decode_End := Decode_End + Number (Doc, E, "@SampleDelta");
                N := N + 1;
             end loop;
          end loop;
@@ -642,7 +823,7 @@ package body Videolib.Testing.Test_MP4 is
          N      : Positive := 1;
          Run    : Positive := 1;
       begin
-         for C in 1 .. Natural (Chunks.Length) loop
+         for C in 1 .. (if Moov_Count = 0 then 0 else Natural (Chunks.Length)) loop
             while Run < Natural (Runs.Length)
               and then Number (Doc, Runs (Run + 1), "@FirstChunk") <= Long_Long_Integer (C)
             loop
@@ -660,6 +841,8 @@ package body Videolib.Testing.Test_MP4 is
             end;
          end loop;
       end;
+      Expand_Fragments (Doc, Number (Doc, First_Box (Doc, Trak, "tkhd"), "@TrackID"), Moofs, Decode_End, Samples);
+      pragma Assert (Natural (Samples.Length) >= Moov_Count);
       --  The edit list, by the decision recorded in docs/SPECIFICATION.md.
       declare
          Edits : constant Id_Vectors.Vector := Entries (Doc, First_Box (Doc, Trak, "elst"), "EditListEntry");
@@ -687,19 +870,84 @@ package body Videolib.Testing.Test_MP4 is
       end loop;
    end Expand;
 
+   --  The last diagnostic of Info, for failure messages.
+   function Last_Diagnostic (Info : Videolib.Metadata.Media_Info) return String is
+     (if Info.Diagnostics.Count = 0 then ""
+      else " (" & Info.Diagnostics.Items (Info.Diagnostics.Count).Code'Image & ": "
+        & Diag.Detail_Text (Info.Diagnostics.Items (Info.Diagnostics.Count)) & ")");
+
+   --  Counted by Conformance_Files: delivered tracks of fragmented files and tfra entries checked.
+   Fragmented_Tracks     : Natural := 0;
+   Random_Access_Entries : Natural := 0;
+
    function Is_Fragmented (Name : String) return Boolean is
      (Ada.Strings.Fixed.Index (External.MP4_Fragmented, " " & Name & " ") > 0);
 
    function Base_Name (File : String) return String is (File (File'First .. File'Last - 4));
 
-   procedure Conformance_Files (T : in out AUnit.Test_Cases.Test_Case'Class) is
-      pragma Unreferenced (T);
+   --  Every tfra entry of the track names a delivered sync sample with the entry's decode time: the sample its
+   --  movie fragment offset, track fragment, run and sample numbers designate in the dump.
+   procedure Check_Random_Access
+     (Doc     : JS.Document;
+      Track   : Videolib.Tracks.Track_Info;
+      Samples : Oracle_Vectors.Vector;
+      Mine    : Got_Vectors.Vector;
+      Label   : String)
+   is
+      Tables : Id_Vectors.Vector;
+      Shift  : constant Long_Long_Integer :=
+        (if Samples.Is_Empty then 0 else Long_Long_Integer (Mine.First_Element.Info.DTS.Value) - Samples (1).DTS);
+   begin
+      Boxes (Doc, JS.Root (Doc), "tfra", Tables);
+      for Table of Tables loop
+         declare
+            Track_No : constant Long_Long_Integer := Number (Doc, Table, "@TrackId");
+            Trak_No  : Long_Long_Integer := -1;
+            Traks    : Id_Vectors.Vector;
+         begin
+            Boxes (Doc, JS.Root (Doc), "trak", Traks);
+            if Natural (Track.Id) <= Natural (Traks.Length) then
+               Trak_No := Number (Doc, First_Box (Doc, Traks (Natural (Track.Id)), "tkhd"), "@TrackID");
+            end if;
+            if Track_No = Trak_No then
+               for E of Entries (Doc, Table, "RandomAccessEntry") loop
+                  declare
+                     Found : Natural := 0;
+                  begin
+                     for I in 1 .. Natural (Samples.Length) loop
+                        if Samples (I).Moof = Number (Doc, E, "@moof_offset")
+                          and then Long_Long_Integer (Samples (I).Traf) = Number (Doc, E, "@traf")
+                          and then Long_Long_Integer (Samples (I).Run) = Number (Doc, E, "@trun")
+                          and then Long_Long_Integer (Samples (I).Number) = Number (Doc, E, "@sample")
+                        then
+                           Found := I;
+                        end if;
+                     end loop;
+                     Check (Found in 1 .. Natural (Mine.Length), Label & ": tfra entry names a delivered sample");
+                     if Found in 1 .. Natural (Mine.Length) then
+                        Check (Mine (Found).Info.Keyframe, Label & ": tfra sample is a sync sample");
+                        Check_Equal (Long_Long_Integer (Mine (Found).Info.DTS.Value),
+                                     Number (Doc, E, "@time") + Shift, Label & ": tfra time");
+                     end if;
+                     Random_Access_Entries := Random_Access_Entries + 1;
+                  end;
+               end loop;
+            end if;
+         end;
+      end loop;
+   end Check_Random_Access;
+
+   --  Compare the corpus files that are (Fragmented) or are not movie-fragment files with their dumps.
+   procedure Compare_Corpus (Fragmented : Boolean) is
       Delivered_Files : Natural := 0;
    begin
+      Fragmented_Tracks := 0;
+      Random_Access_Entries := 0;
       if not Require_Corpus then
          return;
       end if;
       for F of External.MP4_Media_Files loop
+         if Is_Fragmented (Base_Name (F.Name.all)) = Fragmented then
          declare
             Name   : constant String := Base_Name (F.Name.all);
             Data   : Bytes_Access := Load (Corpus & "/" & F.Name.all);
@@ -709,18 +957,17 @@ package body Videolib.Testing.Test_MP4 is
             Info   : Videolib.Metadata.Media_Info;
             Opened, Final : Status_Code;
             Traks  : Id_Vectors.Vector;
+            Moofs  : constant Offset_Vectors.Vector := Fragment_Offsets (Data.all);
          begin
             Read_All (Data.all, Got, Info, Opened, Final);
             Free (Data);
-            if Is_Fragmented (Name) then
-               Check_Status (Opened, Unsupported_Feature, Name & ": fragmented file refused");
-               Check (Has (Info.Diagnostics, Diag.Mp4_Fragmented), Name & ": fragments noted");
-            else
+            Check (Is_Fragmented (Name) = not Moofs.Is_Empty, Name & ": fragmented as listed");
+            begin
                JS.Parse (Load_Text (Corpus & "/" & Name & "_gpac.json"), Doc, Valid);
                Check (Valid, Name & ": reference dump parses");
                Check_Status (Opened, Ok, Name & ": open");
                if Opened = Ok and then Valid then
-                  Check_Status (Final, End_Of_Stream, Name & ": read to the end");
+                  Check_Status (Final, End_Of_Stream, Name & ": read to the end" & Last_Diagnostic (Info));
                   Boxes (Doc, JS.Root (Doc), "trak", Traks);
                   Check_Equal (Long_Long_Integer (Info.Tracks.Length), Long_Long_Integer (Traks.Length),
                                Name & ": track count");
@@ -734,7 +981,7 @@ package body Videolib.Testing.Test_MP4 is
                         Label     : constant String := Name & " track" & K'Image;
                      begin
                         Expand (Doc, Traks (K), Number (Doc, First_Box (Doc, JS.Root (Doc), "mvhd"), "@TimeScale"),
-                                Samples, Scale, Supported);
+                                Moofs, Samples, Scale, Supported);
                         Check_Equal (Long_Long_Integer (Track.Packet_Count), Long_Long_Integer (Samples.Length),
                                      Label & ": sample count");
                         Check (Track.Time_Base = TS.Make (1, Positive_64 (Scale)), Label & ": time scale");
@@ -765,6 +1012,10 @@ package body Videolib.Testing.Test_MP4 is
                               end;
                            end loop;
                            Delivered_Files := Delivered_Files + 1;
+                           if not Moofs.Is_Empty then
+                              Fragmented_Tracks := Fragmented_Tracks + 1;
+                              Check_Random_Access (Doc, Track, Samples, Mine, Label);
+                           end if;
                         else
                            Check (Samples.Is_Empty or else Track.Support not in Ok | Unsupported_Codec
                                   or else Track.Kind = Videolib.Tracks.Other_Track,
@@ -773,14 +1024,44 @@ package body Videolib.Testing.Test_MP4 is
                      end;
                   end loop;
                end if;
-            end if;
+            end;
          end;
+         end if;
       end loop;
       --  Every track the reader delivers is compared: 27 in the pinned corpus. The others are hint, scene
       --  description and metadata tracks, protected tracks, external data, two sample descriptions or a refused
       --  edit list, each checked above to carry its reason.
-      Check (Delivered_Files = 27, "conformance tracks compared:" & Delivered_Files'Image);
+      --  The fragmented files deliver 7 tracks, whose 41 tfra entries are checked.
+      if Fragmented then
+         Check (Delivered_Files = 7 and then Fragmented_Tracks = 7,
+                "fragmented conformance tracks compared:" & Delivered_Files'Image);
+         Check (Random_Access_Entries = 41, "tfra entries checked:" & Random_Access_Entries'Image);
+      else
+         Check (Delivered_Files = 27, "conformance tracks compared:" & Delivered_Files'Image);
+      end if;
+   end Compare_Corpus;
+
+   procedure Conformance_Files (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Compare_Corpus (Fragmented => False);
    end Conformance_Files;
+
+   procedure Fragmented_Conformance_Files (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Compare_Corpus (Fragmented => True);
+   end Fragmented_Conformance_Files;
+
+   --  M17: synthetic fragmented files and the fragmented conformance files (in a subunit).
+   package Fragment_Tests is
+      procedure Inheritance (T : in out AUnit.Test_Cases.Test_Case'Class);
+      procedure Forward_And_Invalid (T : in out AUnit.Test_Cases.Test_Case'Class);
+      procedure Seeking (T : in out AUnit.Test_Cases.Test_Case'Class);
+      procedure Conformance_Seeks (T : in out AUnit.Test_Cases.Test_Case'Class);
+   end Fragment_Tests;
+
+   package body Fragment_Tests is separate;
 
    ------------------------------------------------------------------------------------------------------------
    --  M7-02
@@ -1066,17 +1347,10 @@ package body Videolib.Testing.Test_MP4 is
          Expect_Open (B.To_Array, Malformed, Diag.Mp4_Bad_Box, "second movie box");
       end;
       declare
-         Extra : Builder;
-      begin
-         Extra.Append (F4.Box ("mehd", Payload (1, 8)));
-         Expect_Open (Insert_Into (File, "moov", F4.Box ("mvex", Extra)).To_Array, Unsupported_Feature,
-                      Diag.Mp4_Fragmented, "movie extends box");
-      end;
-      declare
          B : Builder := File;
       begin
          B.Append (F4.Box ("moof", Payload (2, 16)));
-         Expect_Open (B.To_Array, Unsupported_Feature, Diag.Mp4_Fragmented, "movie fragment");
+         Expect_Open (B.To_Array, Malformed, Diag.Mp4_Bad_Fragment, "movie fragment without a movie extends box");
       end;
       Expect_Open (Insert_Into (File, "moov", F4.Box ("cmov", Payload (3, 12))).To_Array, Unsupported_Feature,
                    Diag.Generic_Unsupported, "compressed movie header");
@@ -1848,6 +2122,16 @@ package body Videolib.Testing.Test_MP4 is
                         "M7-04 avcC configuration, NAL length framing, avc1 and avc3, capability claims");
       Register_Routine (T, VP_In_MP4'Access,
                         "M7-04 VP8 and VP9 in MP4: golden digests, exact seeking and playback");
+      Register_Routine (T, Fragment_Tests.Inheritance'Access,
+                        "M17-01 fragment defaults from trex and tfhd, runs, two tracks, signed offsets, exact packets");
+      Register_Routine (T, Fragmented_Conformance_Files'Access,
+                        "M17-01 fragmented MPEG conformance files against their reference dumps and tfra boxes");
+      Register_Routine (T, Fragment_Tests.Forward_And_Invalid'Access,
+                        "M17-02 forward-only fragments, missing init and defaults, media data, overflow, protection");
+      Register_Routine (T, Fragment_Tests.Seeking'Access,
+                        "M17-03 seeking by the fragment scan with a verified sidx, AVC order across fragments");
+      Register_Routine (T, Fragment_Tests.Conformance_Seeks'Access,
+                        "M17-03 fragmented conformance files: AVC decode order and seeks to every sync sample");
    end Register_Tests;
 
 end Videolib.Testing.Test_MP4;

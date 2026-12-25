@@ -69,6 +69,40 @@ is lossless, the expected samples are the formula's, not FFmpeg's decoder output
 | ffv1_yuva420_refused_16x16.mkv | 1050 | 36bcbf9eb958942a5d491dac908530fff4862ac008a78102f29db526928fdffa | FFV1 version 3, yuva420p, range coder, 1 slice, 1 frames (refused) | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
 | ffv1_version1_refused_16x16.mkv | 830 | d5737eb541a05e994175ec89bf2c6d29c361bd69ae89e2cd86c630b2bc069f94 | FFV1 version 1, yuv420p, range coder, 1 slice, 1 frames (refused) | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
 
+## Interoperability samples (committed, tests/fixtures/interop/)
+
+M17-04 asks for an independent sample of every required container and codec binding. By the offline-oracle
+decision of 2026-12-25 (first taken for M11), `tools/bin/make_interop_samples` writes the frames of
+`Videolib_Fixtures.Interop.Raw_Frames` (closed-form formulas) as raw video and has FFmpeg 6.1.1 encode and
+multiplex them once (`-threads 1 -fflags +bitexact -flags:v +bitexact`; MJPEG `-q:v 2`; VP8 `libvpx -b:v 400k
+-deadline good -cpu-used 0 -auto-alt-ref 0 -lag-in-frames 0 -g 2`; VP9 `libvpx-vp9 -lossless 1 -deadline good
+-cpu-used 4 -auto-alt-ref 0 -lag-in-frames 0 -row-mt 0 -g 2`; the exact arguments of each file follow from its
+case in `tests/src/shared/videolib_fixtures-interop.adb`). The outputs are committed with their SHA-256;
+rerunning the tool reproduces them byte for byte. The oracle of a lossless case is the source; of MJPEG, a PSNR
+of at least 38 dB per plane against the source (JPEG decoders may differ within the standard's accuracy); of
+VP8, the per-frame MD5 of FFmpeg's own decoder, pinned in the case table (VP8 reconstruction is exact by
+RFC 6386). FFmpeg is never run by the tests; `check_all` runs only `make_interop_samples --check`. The frames
+are this project's (MIT); the files contain no FFmpeg code, only its writers' "Lavf" application strings.
+
+| Fixture | Bytes | SHA-256 | Content | Licence |
+|---|---|---|---|---|
+| y4m_yuv420p_32x24.y4m | 4688 | 1a891193a26fde27039dc47f249503322f64c286ed8f0588ab6e242677cb06e5 | raw video in YUV4MPEG2, yuv420p source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| y4m_gray_32x24.y4m | 3134 | b642482722ce3045cb5f7792ddc446510695e5f08355170fe22c708b6ce5e4df | raw video in YUV4MPEG2, gray source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avi_bgr24_32x24.avi | 14964 | 8504feb7cf1c21059a22aa1cceb19dbf8536831a8c0d0172db8f2b6204eca1e3 | raw video in AVI, bgr24 source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avi_yuyv422_32x24.avi | 11892 | 5cc50fbfe00d0d060a507e586ed7beb4630b02037735e8519b905fb49b0cb5a0 | raw video in AVI, yuyv422 source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avi_mjpeg_32x24.avi | 6852 | dc4732bbc0b72d644b4f6d5513d74d2f644606951e93d968a9c46f98540796ca | Motion JPEG in AVI, yuvj420p source, 32x24, 4 frames, oracle: PSNR | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| gif_gray_32x24.gif | 2709 | 99ffcd913e86a588fb9c6d034cc224141eff29595535b0167f94b945dbe5f354 | GIF animation in GIF, gray source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_yuv420p_32x24.mkv | 5195 | 5d387ff0cd929d287f22e183b1ab9a92c4c4c95b1bbf9bc91b98c42d6d1277f8 | raw video in Matroska, yuv420p source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_mjpeg_32x24.mkv | 1680 | ff194f02b3a42050d25d1586ab96dba645d8b37b4505719ebf7519234507d45b | Motion JPEG in Matroska, yuvj420p source, 32x24, 4 frames, oracle: PSNR | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_vp8_32x24.mkv | 892 | c2282bbeda283deab348e7a4f1d75bc0acdedf43492d137b5c527eff67155bb7 | VP8 in Matroska, yuv420p source, 32x24, 4 frames, oracle: FFmpeg decoder MD5 | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_vp9_lossless_32x24.mkv | 1289 | 87ff4bfa2578fd5468bbc711451c9879cdcde10cd93c5fecdd91423f4091b0f7 | VP9 lossless in Matroska, yuv420p source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| webm_vp8_32x24.webm | 839 | 28aac579820983a0cc3f53b77b1c2e5da211b80e4a335bd350d86e840425b321 | VP8 in WebM, yuv420p source, 32x24, 4 frames, oracle: FFmpeg decoder MD5 | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| webm_vp9_lossless_32x24.webm | 1236 | bd19130179f3b6e3be80948292fc6867ee7e4f318a3fc50583adb3953a723906 | VP9 lossless in WebM, yuv420p source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| mp4_mjpeg_32x24.mp4 | 1886 | 10f58d956491fffc7b5daeb2e3026cb91b8b6c6e3ee8f1238265ff77b2ed4f59 | Motion JPEG in MP4, yuvj420p source, 32x24, 4 frames, oracle: PSNR | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| mp4_vp9_lossless_32x24.mp4 | 1552 | 6191e08f3ce9fdeddaec1b4de513834d405d6285effe6414b2c53a155a524876 | VP9 lossless in MP4, yuv420p source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| mov_mjpeg_32x24.mov | 1797 | 489e9f1fa5829b498623b1c0f9dfdef569321122ddc28973d128a92936126d5b | Motion JPEG in QuickTime, yuvj420p source, 32x24, 4 frames, oracle: PSNR | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| mov_rgb24_32x24.mov | 9909 | 8e6f944ddecefa14fad8b8f3a4dbdd8a54ed0deafabb1f2395b460badda4904b | raw video in QuickTime, rgb24 source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+
 ## External conformance corpus (fetched at test time, never committed)
 
 `fetch_vectors` clones the WebM project's VP8 test vectors from
