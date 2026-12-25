@@ -1,3 +1,4 @@
+with Videolib.Internal.Containers.AVI;
 with Videolib.Internal.Containers.Y4M;
 
 package body Videolib.Internal.Containers.Factory is
@@ -7,6 +8,8 @@ package body Videolib.Internal.Containers.Factory is
       case Kind is
          when Videolib.Y4M =>
             return new Containers.Y4M.Y4M_Demuxer;
+         when Videolib.AVI =>
+            return new Containers.AVI.AVI_Demuxer;
          when others =>
             return null;
       end case;

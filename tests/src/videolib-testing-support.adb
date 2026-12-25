@@ -1,6 +1,7 @@
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
 with AUnit.Assertions;
+with Interfaces;
 
 package body Videolib.Testing.Support is
 
@@ -22,6 +23,21 @@ package body Videolib.Testing.Support is
       AUnit.Assertions.Assert
         (Got = Want, Message & ": got" & Long_Long_Integer'Image (Got) & ", want" & Long_Long_Integer'Image (Want));
    end Check_Equal;
+
+   overriding procedure Read
+     (Adapter : in out Sparse_Adapter;
+      Offset  : Byte_Count;
+      Buffer  : out Byte_Array;
+      Last    : out Byte_Offset;
+      Status  : out Status_Code) is
+   begin
+      Adapter.Calls := Adapter.Calls + 1;
+      Videolib_Fixtures.AVI.Read (Adapter.File.all, Interfaces.Unsigned_64 (Offset), Buffer, Last);
+      if Last >= Buffer'First then
+         Adapter.Served := Adapter.Served + Byte_Count (Last - Buffer'First + 1);
+      end if;
+      Status := Ok;
+   end Read;
 
    overriding procedure Read
      (Adapter : in out Chunked_Adapter;

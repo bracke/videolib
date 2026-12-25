@@ -22,4 +22,11 @@ widens a requirement.
 | Reader reuse | §5.3 | `Open` requires a closed reader (`Invalid_State` otherwise); `Close` is idempotent. A failed `Open` leaves the reader closed. |
 | Generation | §5.7, §5.9 | A reader's generation increases on `Open`, `Seek` and `Select_Tracks`; a decoder's on `Reset`. Frames carry the decoder generation. |
 | Forward-only sources | §5.2 | Adapters without seeking keep a 64 KiB look-back window; reads before the window are `Not_Seekable`, never fabricated. |
+| AVI index choice | §M4 task 2 | OpenDML indexes when every data stream has one, else `idx1` unless a RIFF `AVIX` follows, else a lazy scan. The idx1 offset base is the one under which the first data entry names its own chunk header (relative to `movi` first, then absolute). Entries are charged 48 bytes each and bounded by `Max_Index_Entries`. |
+| AVI dropped frames | AVI RIFF reference | A zero-length video chunk advances the stream tick and yields no packet. |
+| AVI PTS | §5.4 | PTS equals DTS only for intra-only codecs (raw, MJPEG) and audio; other video codecs carry DTS only, as AVI records no reordering. |
+| AVI audio | §5.8 | Audio tracks are inspectable and their packets are delivered when selected (`Support = Ok`); nothing is decoded. |
+| MJPEG output | §5.6 | Native planar output when the JPEG sampling maps onto a `Pixel_Format`; otherwise jpeglib converts to RGB_24. Format and size are fixed by the first picture and the track; a change is `Unsupported_Feature`. |
+| jpeglib memory | §5.6, §7 | Before each picture, `8 x pixels x components + 1 MiB` (capped by what the account has left) is reserved and given to jpeglib as its allocation, coefficient and output limit; released after the picture. |
+| jpeglib cancellation | §5.5 | jpeglib's `Continue` callback checks the calling task's work budget (token and deadline) through a task attribute. |
 | Support vocabulary | §12 | `Planned`, `Implemented_Unverified`, `Verified`, `Unsupported`; only `Verified` is advertised. |

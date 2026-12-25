@@ -137,7 +137,7 @@ package body Videolib_Checks is
       for K in Demuxed_Container loop
          for C in Codec_Id loop
             if Binding_Support (K, C) = Verified then
-               Append (T, "| " & Container_Image (K) & " | " & Codec_Image (C) & " | " & Verified_Profile (C)
+               Append (T, "| " & Container_Image (K) & " | " & Codec_Image (C) & " | " & Verified_Profile (K, C)
                        & " |" & LF);
             end if;
          end loop;

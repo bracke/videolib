@@ -13,7 +13,7 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 |---|---|
 | y4m | verified |
 | ivf | planned |
-| avi | planned |
+| avi | verified |
 | gif | planned |
 | matroska | planned |
 | webm | planned |
@@ -28,7 +28,9 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 
 | Container | Codec | Profile |
 |---|---|---|
-| y4m | raw_video | 8-bit Y4M planar 4:2:0, 4:2:2, 4:4:4 and mono, progressive |
+| y4m | raw_video | 8-bit planar 4:2:0, 4:2:2, 4:4:4 and mono, progressive |
+| avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
+| avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 
 ### Features
 
@@ -65,8 +67,40 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 Every `Videolib.Pixel_Formats.Pixel_Format`: gray 8/16-bit, planar YCbCr 4:2:0/4:2:2/4:4:4 8 and 16-bit
 storage (depth 9–16 declared by the track), planar GBR, packed RGB/BGR 24, RGBX/BGRX/RGBA/BGRA 32 and YUY2;
 source rows aligned to a power of two up to 64 bytes, top-down or bottom-up, YV12 plane order. Payloads of
-any other size are `Malformed`. Raw video reaches the decoder through containers (Y4M now; AVI DIB/YUY2 with
-M4) or directly through `Videolib.Packets.Create`.
+any other size are `Malformed`. Raw video reaches the decoder through containers (Y4M, AVI) or directly
+through `Videolib.Packets.Create`.
+
+### AVI (M4)
+
+- RIFF `AVI ` with `hdrl` (`avih`, one `strl` per stream with `strh`, `strf`, optional `strn`, `vprp`, `indx`),
+  `LIST odml`, `LIST INFO` (tags, `INAM` as title), `JUNK`, `LIST movi` with optional `rec` lists, and RIFF
+  `AVIX` extensions. Every chunk size is checked against its parent; odd sizes are followed by a pad byte.
+- Indexes, in order of preference: OpenDML super and standard indexes; `idx1` (offsets from the `movi`
+  identifier or absolute, whichever names the first chunk; refused when RIFF `AVIX` follows); a bounded lazy
+  scan of the movi lists. A defective index (entry outside the movi list, decreasing offsets, a standard index
+  reached twice, a field index, an unknown index type) is abandoned with a diagnostic for the scan. Each
+  packet's own chunk header must name its stream and size.
+- Streams: `vids` (raw DIB `BI_RGB` 24/32-bit bottom-up or top-down, `YUY2`, `I420`, `YV12`, `Y800`, `MJPG`;
+  other FourCCs are inspected and mapped to a codec name but not decoded), `auds` (WAVEFORMATEX and
+  WAVE_FORMAT_EXTENSIBLE; packets delivered on selection, not decoded), `txts` (inspected only).
+- Time: `dwScale / dwRate` seconds per tick from `dwStart`; a zero-length video chunk is a dropped frame that
+  advances time. Audio chunks of streams with `dwSampleSize > 0` last `size / dwSampleSize` ticks.
+  `vprp` gives the sample aspect ratio and field count.
+- Packets of more than `Max_Packet_Bytes`, index entries beyond `Max_Index_Entries` and scans beyond the work
+  limit are `Over_Limit`. Files beyond 4 GiB are read through 64-bit offsets without loading the file.
+- Not supported: palettised or 16-bit DIBs (`Unsupported_Feature`), palette-change chunks (ignored).
+
+### MJPEG (M4)
+
+- One JPEG picture per packet, decoded by jpeglib after a bounded marker walk. Baseline, extended and
+  progressive (and jpeglib's other processes) up to 12 bits.
+- Gray and YCbCr 4:4:4, 4:2:2 and 4:2:0 are delivered natively (8-bit, or 16-bit little-endian for 9 to 12
+  bits), marked full-range BT.601 with centred chroma (JFIF); other samplings are converted to RGB by jpeglib.
+- A sequential Huffman picture without DHT gets the T.81 Annex K.3 tables (the MJPEG convention); a
+  progressive or lossless picture without tables is `Unsupported_Feature` (`Jpeg_Missing_Huffman_Tables`).
+- Field pairs (AVI1 polarity 1 or 2, or two pictures in a packet), DNL-defined heights, a size other than the
+  track's and a format change mid-stream are `Unsupported_Feature`; CMYK/YCCK and precisions over 12 bits are
+  refused. A truncated picture is `Truncated`.
 
 ## Detected but not supported
 

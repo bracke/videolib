@@ -53,10 +53,11 @@ package Videolib.Capabilities is
    function Is_Supported (Kind : Container_Kind; Codec : Codec_Id) return Boolean is
      (Binding_Support (Kind, Codec) = Verified);
 
-   --  The restricted profile a codec is verified for, as documented in docs/FORMAT_SUPPORT.md.
+   --  The verified subset of a binding, for documentation.
+   --  @param Kind The container.
    --  @param Codec The codec.
-   --  @return A short description, or "" when the codec is not verified.
-   function Verified_Profile (Codec : Codec_Id) return String;
+   --  @return A short description, or "" when the binding is not verified.
+   function Verified_Profile (Kind : Container_Kind; Codec : Codec_Id) return String;
 
    --  A stable development string, such as "verified".
    --  @param Level The level.

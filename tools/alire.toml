@@ -18,6 +18,9 @@ videolib = "*"
 [[depends-on]]
 project_tools = "*"
 
+[[depends-on]]
+jpeglib = "*"
+
 [[pins]]
 videolib = { path = ".." }
 

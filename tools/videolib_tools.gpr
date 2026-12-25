@@ -1,5 +1,6 @@
 with "../videolib.gpr";
 with "project_tools";
+with "jpeglib";
 
 project Videolib_Tools is
    for Languages use ("Ada");
