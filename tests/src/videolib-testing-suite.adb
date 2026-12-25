@@ -1,5 +1,6 @@
 with AUnit.Test_Cases;
 with Videolib.Testing.Test_AVI;
+with Videolib.Testing.Test_FFV1;
 with Videolib.Testing.Test_GIF;
 with Videolib.Testing.Test_Matroska;
 with Videolib.Testing.Test_MP4;
@@ -34,6 +35,7 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_Seeking.Test);
       Add (Result, new Videolib.Testing.Test_Playback.Test);
       Add (Result, new Videolib.Testing.Test_Subtitles.Test);
+      Add (Result, new Videolib.Testing.Test_FFV1.Test);
       Add (Result, new Videolib.Testing.Test_VP8.Test);
       Add (Result, new Videolib.Testing.Test_VP9.Test);
       return Result;

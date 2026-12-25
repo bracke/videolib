@@ -59,6 +59,11 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
   before it is parsed; sample tables are never loaded whole, so a table of any length costs the same memory.
   Tracks beyond `Max_Tracks` are ignored with `Track_Limit`. Codec configurations are within
   `Max_Metadata_Field`.
+- FFV1: the configured decoder reserves 2 bytes per sample of its planes and 64 bytes per slice raster cell,
+  plus 32 bytes per context of coded initial states, within `Max_Side`, `Max_Frame_Pixels` and a configuration
+  record within `Max_Metadata_Field`; each key frame reserves per slice 32 bytes (range coder) or 16 bytes
+  (Golomb-Rice) per context of its two table sets, at most 32768 contexts each, released at the next key
+  frame or when the decoder is closed. Every output frame is charged its picture.
 - GIF comments kept as tags are charged their length plus 64 bytes against `Max_Metadata_Bytes`.
 
 ## Work units
@@ -80,6 +85,7 @@ A work budget is charged before work is done and is never charged zero for a ste
 | IVF frame walk | bytes read, as for every demultiplexer; the key-frame scan for seeking is bounded by `Max_Seek_Scan_Bytes` and `Max_Seek_Scan_Packets` |
 | VP8 frame | 384 per macroblock of each row decoded, 256 per macroblock of each row loop-filtered |
 | VP9 frame | 6144 per 64x64 superblock of each tile row decoded, 4096 per superblock of each row loop-filtered |
+| FFV1 | 32 per coded initial-state context of the configuration record; per frame, the line width plus 1 for every line of every plane of every slice |
 
 A reader's budget, `Max_Probe_Read_Bytes + Max_Work_Units`, covers opening and is restarted for each
 `Next_Packet` and each `Seek`; a decoder's, `Max_Work_Units`, is restarted for each `Submit` and `Drain`. So

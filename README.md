@@ -8,10 +8,11 @@ and diagnostics, and no foreign code at all — no C, no bindings, no platform d
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video, AVI with raw video
-and Motion JPEG, GIF animations, Matroska/WebM with raw video, Motion JPEG, VP8 and VP9, IVF with VP8 and VP9, MP4
+and Motion JPEG, GIF animations, Matroska/WebM with raw video, Motion JPEG, VP8 and VP9, Matroska with FFV1, IVF
+with VP8 and VP9, MP4
 with Motion JPEG, VP8 and VP9, QuickTime with raw RGB and Motion JPEG, RGBA rendering, frame-exact seeking and
-stepping, thumbnails, headless playback and subtitles. Fragmented MP4, FFV1 and the other compressed codecs are
-planned milestones, not features.
+stepping, thumbnails, headless playback and subtitles. Fragmented MP4 is a planned milestone, not a feature; AVC
+and MPEG-1/2 video will not be decoded.
 
 ## What it does now
 
@@ -40,6 +41,9 @@ planned milestones, not features.
 - Decodes VP9 profile 0 from IVF, WebM and Matroska: key, inter and intra-only frames, superframes, hidden
   and shown-again frames, compound and scaled references, every block and transform size, lossless,
   segmentation, loop filter, tiles and size changes, bit-exact on libvpx's 304 vp90-2 test vectors.
+- Decodes FFV1 version 3 (RFC 9043) from Matroska: 8-bit YCbCr 4:2:0, 4:2:2, 4:4:4, gray and RGB, Golomb-Rice
+  and range coding with default or custom state tables, coded initial states, slices with CRCs and dependent
+  frames, lossless and exact on an offline oracle's files.
 - Plays video (`Videolib.Playback`) on a monotonic or caller clock, synchronously or with one worker task:
   rates, pause, seek, steps, track switching, explicit looping and events (`examples/play_video`).
 - Parses SRT and WebVTT subtitles and Matroska/WebM text tracks into bounded cue tracks that playback follows

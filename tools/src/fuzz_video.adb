@@ -14,9 +14,11 @@ with Videolib.Subtitles;
 with Videolib.Tracks;
 with Videolib_Fixtures.Catalogue;
 with Videolib_Fixtures.External;
+with Videolib_Fixtures.FFV1;
 with Videolib_Tool_Support;
 
---  Deterministic mutation fuzzing of every catalogue fixture through the reader and decoder under
+--  Deterministic mutation fuzzing of every catalogue fixture and every committed FFV1 oracle file
+--  (tests/fixtures/ffv1/) through the reader and decoder under
 --  Videolib.Limits.Fuzz_Limits. A run fails when any input raises an exception or takes longer than the
 --  per-input time bound; the failing input is written to tests/fixtures/generated/ for reproduction.
 --
@@ -281,6 +283,20 @@ begin
    end if;
    for Fixture in 1 .. Videolib_Fixtures.Catalogue.Count loop
       Fuzz_Seed (Videolib_Fixtures.Catalogue.Name (Fixture), Videolib_Fixtures.Catalogue.Build (Fixture));
+   end loop;
+   --  The FFV1 slices, symbols, contexts and configuration records of the offline oracle's files.
+   for Item of Videolib_Fixtures.FFV1.Cases loop
+      declare
+         Path : constant String :=
+           Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.FFV1.Directory & "/" & Item.Name.all;
+      begin
+         if Ada.Directories.Exists (Path) then
+            Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));
+         else
+            Ada.Text_IO.Put_Line ("MISSING " & Path);
+            Failures := Failures + 1;
+         end if;
+      end;
    end loop;
    for Which in 1 .. 2 loop
       declare

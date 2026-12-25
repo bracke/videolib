@@ -36,6 +36,7 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | gif | gif_animation | GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3, composed to straight RGBA_32 with centisecond timing and repetition metadata |
 | matroska | raw_video | V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY |
 | matroska | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| matroska | ffv1 | RFC 9043 version 3 (micro_version 4 and later), 8-bit: YCbCr 4:2:0, 4:2:2, 4:4:4 and gray as YUV420_8, YUV422_8, YUV444_8 and Gray_8, RGB (JPEG 2000 RCT) as GBR_8; Golomb-Rice and both range coder transition tables, coded initial states, slices with or without CRCs, key and dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' |
 | matroska | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | matroska | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | webm | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
@@ -158,8 +159,9 @@ through `Videolib.Packets.Create`.
 - Content encodings: header stripping of frames is applied; zlib, bzlib, lzo and other scopes are
   `Unsupported_Feature` (`Mkv_Content_Encoding_Unsupported`); encryption is `Protected_Content`
   (`Mkv_Encrypted`). Tracks so marked deliver no packets.
-- Codecs: `V_UNCOMPRESSED` (ColourSpace I420, IYUV, YV12, YUY2, Y800, GREY), `V_MJPEG`, `V_VP8` (M12) and
-  `V_VP9` (M15) decode. AV1, FFV1, MPEG-1/2, AVC, HEVC, MPEG-4 Part 2, Theora and the audio and subtitle CodecIDs are mapped and
+- Codecs: `V_UNCOMPRESSED` (ColourSpace I420, IYUV, YV12, YUY2, Y800, GREY), `V_MJPEG`, `V_VP8` (M12), `V_VP9`
+  (M15) and FFV1 as `V_FFV1` or `V_MS/VFW/FOURCC` 'FFV1' (M11) decode. AV1, MPEG-1/2, AVC, HEVC, MPEG-4 Part 2,
+  Theora and the audio and subtitle CodecIDs are mapped and
   their packets delivered, without claiming decode; unknown CodecIDs are `Unsupported_Codec`
   (`Mkv_Unknown_Codec`).
 - WebM: only VP8, VP9, AV1, Vorbis, Opus and WebVTT tracks; another codec, content compression or
@@ -292,6 +294,36 @@ through `Videolib.Packets.Create`.
 - Evidence: the 304 vp90-2 streams of the libvpx test data decode to their MD5 frame digests, and its 20
   invalid streams end with a status (fetched at test time, docs/TESTING.md); playback and exact seeking in all
   three containers match the same digests.
+
+### FFV1 version 3 (M11)
+
+- FFV1 (RFC 9043) version 3 in Matroska, micro_version 4 and later, 8-bit samples: YCbCr 4:2:0, 4:2:2, 4:4:4
+  and gray (`colorspace_type` 0) and RGB through the JPEG 2000 RCT (`colorspace_type` 1); Golomb-Rice
+  (`coder_type` 0) and the range coder with the default (1) or a coded (2) state transition table; small and
+  large context models, any number of quantization table sets, coded initial states; the slice raster with
+  per-slice CRCs and `error_status` when `ec` is set; key frames and the dependent frames that continue their
+  context state. The configuration record comes from `V_FFV1` CodecPrivate or after the BITMAPINFOHEADER of
+  `V_MS/VFW/FOURCC` 'FFV1'.
+- Output: `YUV420_8`, `YUV422_8`, `YUV444_8`, `Gray_8` or `GBR_8`, exact (FFV1 is lossless); colour from the
+  container, which FFV1 does not signal. A slice starting between two chroma samples (an odd luma position in a
+  subsampled direction) codes the chroma column or row its neighbour codes too (docs/SPECIFICATION.md).
+- Refused, `Unsupported_Profile`: versions 0 to 2 and 4, micro_version below 4, sample depths other than 8,
+  transparency planes, subsampling other than 4:2:0, 4:2:2 and 4:4:4, `colorspace_type` above 1. `Malformed`
+  (`Codec_Bad_Configuration`): `coder_type` above 2, RGB with chroma subsampling, no or more than eight table
+  sets, table runs past 128 entries, more than 32768 contexts, `ec` or `intra` above 1, more slices than
+  pixels. A record CRC mismatch is `Integrity_Error`. In frames: a slice CRC mismatch is `Integrity_Error`
+  (`Codec_Checksum_Mismatch`); a nonzero `error_status`, a `slice_size` past the frame start, overlapping or
+  missing slices, a slice outside the raster, a non-key slice that differs from its key slice, contexts beyond
+  the context count, nonzero Golomb padding and content beyond a slice are `Malformed`
+  (`Codec_Bad_Bitstream`); a non-key frame without its key frame is `Malformed` (`Codec_Missing_Reference`),
+  recovered at the next key frame.
+- Bounds: `Max_Side` and `Max_Frame_Pixels` per frame, `Max_Metadata_Field` for the record; the planes, the
+  initial states and every slice's context state charged to the session; work charged per decoded line and per
+  coded initial-state context.
+- Evidence: 11 files of an offline FFmpeg oracle (owner decision, tests/fixtures/MANIFEST.md) covering every
+  layout and entropy mode, 1 to 9 slices, CRCs, two-pass initial states and key intervals up to 4, decode to the
+  generator's exact samples; seeking in every mode and playback sessions present the same samples; four
+  refused files and 30 encoded invalid records fail as listed above.
 
 ### Subtitles and audio packets (M16)
 

@@ -1,0 +1,1192 @@
+with Ada.Streams;
+with Ada.Unchecked_Deallocation;
+with Videolib.Diagnostics;
+with Videolib.Frames;
+with Videolib.Internal.Bit_Readers;
+with Videolib.Internal.Buffers;
+with Videolib.Internal.Frame_Bridge;
+with Videolib.Internal.Packet_Bridge;
+
+package body Videolib.Internal.Codecs.FFV1 is
+
+   use Videolib.Diagnostics;
+   use Videolib.Pixel_Formats;
+   use type Byte_Offset;
+   use type Ada.Streams.Stream_Element;
+   use type Videolib.Internal.Buffers.Byte_Array_Access;
+
+   package Buffers renames Videolib.Internal.Buffers;
+   package Bits renames Videolib.Internal.Bit_Readers;
+
+   Output_Alignment : constant := 16;
+
+   --  Bounds on what a configuration may ask for (RFC 9043 sections 4.1.2 and 4.2.13).
+   Max_Context_Count : constant := 32_768;
+   Max_Symbol_Exponent : constant := 31;
+
+   procedure Free_States is new Ada.Unchecked_Deallocation (State_Array, State_Access);
+   procedure Free_VLC is new Ada.Unchecked_Deallocation (VLC_Array, VLC_Access);
+   procedure Free_Slices is new Ada.Unchecked_Deallocation (Slice_Context_Array, Slice_Context_Access);
+   procedure Free_Samples is new Ada.Unchecked_Deallocation (Sample_Array, Sample_Access);
+
+   procedure Fail
+     (Env    : in out Environment;
+      Status : out Status_Code;
+      Code   : Diagnostic_Code;
+      Detail : String;
+      Result : Status_Code := Malformed) is
+   begin
+      Add (Env.Diagnostics, Code, Detail => "FFV1: " & Detail);
+      Status := Result;
+   end Fail;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  CRC (section 4.9.3).
+
+   type CRC_Table is array (Unsigned_8) of Unsigned_32;
+
+   function Make_Table return CRC_Table is
+      Result : CRC_Table;
+   begin
+      for B in Unsigned_8 loop
+         declare
+            V : Unsigned_32 := Shift_Left (Unsigned_32 (B), 24);
+         begin
+            for I in 1 .. 8 loop
+               V := (if (V and 16#8000_0000#) /= 0 then Shift_Left (V, 1) xor 16#04C1_1DB7# else Shift_Left (V, 1));
+            end loop;
+            Result (B) := V;
+         end;
+      end loop;
+      return Result;
+   end Make_Table;
+
+   Table : constant CRC_Table := Make_Table;
+
+   function CRC (Data : Byte_Array) return Unsigned_32 is
+      V : Unsigned_32 := 0;
+   begin
+      for B of Data loop
+         V := Shift_Left (V, 8) xor Table (Unsigned_8 (Shift_Right (V, 24)) xor Unsigned_8 (B));
+      end loop;
+      return V;
+   end CRC;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  Range coder (section 3.8.1), in closed mode: bytes beyond Stop read as zero.
+
+   Default_Transition : constant Transition :=
+     [0,  0,  0,  0,  0,  0,  0,  0, 20, 21, 22, 23, 24, 25, 26, 27,
+      28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 37, 38, 39, 40, 41, 42,
+      43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 56, 57,
+      58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73,
+      74, 75, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88,
+      89, 90, 91, 92, 93, 94, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
+      104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 114, 115, 116, 117, 118,
+      119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 133,
+      134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149,
+      150, 151, 152, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
+      165, 166, 167, 168, 169, 170, 171, 171, 172, 173, 174, 175, 176, 177, 178, 179,
+      180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 190, 191, 192, 194, 194,
+      195, 196, 197, 198, 199, 200, 201, 202, 202, 204, 205, 206, 207, 208, 209, 209,
+      210, 211, 212, 213, 215, 215, 216, 217, 218, 219, 220, 220, 222, 223, 224, 225,
+      226, 227, 227, 229, 229, 230, 231, 232, 234, 234, 235, 236, 237, 238, 239, 240,
+      241, 242, 243, 244, 245, 246, 247, 248, 248,  0,  0,  0,  0,  0,  0,  0];
+
+   --  zero_state_i = 256 - one_state_(256 - i) (Figure 23); entry 0 has no partner and stays 0.
+   function Zero_Of (One : Transition) return Transition is
+      Result : Transition := [others => 0];
+   begin
+      for I in 1 .. 255 loop
+         Result (I) := Unsigned_8 ((256 - Natural (One (256 - I))) mod 256);
+      end loop;
+      return Result;
+   end Zero_Of;
+
+   Default_Zero : constant Transition := Zero_Of (Default_Transition);
+
+   type Range_Coder is record
+      Data   : Buffers.Byte_Array_Access;
+      Next   : Byte_Offset := 1;
+      Stop   : Byte_Offset := 0;
+      Start  : Byte_Offset := 1;
+      Low    : Natural := 0;
+      Span   : Natural := 16#FF00#;
+      Ended  : Boolean := False;
+      Failed : Boolean := False;
+   end record;
+
+   function Next_Byte (C : in out Range_Coder) return Natural is
+      V : Natural := 0;
+   begin
+      if C.Next <= C.Stop then
+         V := Natural (C.Data (C.Next));
+      end if;
+      C.Next := C.Next + 1;
+      return V;
+   end Next_Byte;
+
+   --  Figure 18, over Data (First .. Last).
+   procedure Start (C : out Range_Coder; Data : Buffers.Byte_Array_Access; First, Last : Byte_Offset) is
+   begin
+      C := (Data => Data, Next => First, Stop => Last, Start => First, others => <>);
+      declare
+         High : constant Natural := Next_Byte (C);
+         Low  : constant Natural := Next_Byte (C);
+      begin
+         C.Low := High * 256 + Low;
+      end;
+      if C.Next > C.Stop + 1 then
+         C.Ended := True;
+      end if;
+      if C.Low >= C.Span then
+         C.Low := C.Span;
+         C.Ended := True;
+      end if;
+   end Start;
+
+   --  The bytes the coder has read (j_i of section 3.8.1.1).
+   function Consumed (C : Range_Coder) return Byte_Offset is (C.Next - C.Start);
+
+   --  Figure 19.
+   procedure Refill (C : in out Range_Coder) is
+   begin
+      if C.Span < 256 then
+         C.Span := C.Span * 256;
+         C.Low := C.Low * 256;
+         if not C.Ended then
+            declare
+               B : constant Natural := Next_Byte (C);
+            begin
+               C.Low := C.Low + B;
+            end;
+            if C.Next > C.Stop then
+               C.Ended := True;
+            end if;
+         end if;
+      end if;
+   end Refill;
+
+   --  Figure 20 with the transition tables One and Zero.
+   function Get_Rac (C : in out Range_Coder; State : in out Unsigned_8; One, Zero : Transition) return Boolean is
+      Off : Natural;
+   begin
+      if C.Failed then
+         return False;
+      end if;
+      Off := (C.Span * Natural (State)) / 256;
+      C.Span := C.Span - Off;
+      if C.Low < C.Span then
+         State := Zero (Natural (State));
+         Refill (C);
+         return False;
+      else
+         C.Low := C.Low - C.Span;
+         State := One (Natural (State));
+         C.Span := Off;
+         if C.Span = 0 or else C.Low > C.Span then
+            --  Only damaged data leaves Low beyond the range; the rest of the coder is meaningless.
+            C.Failed := True;
+            C.Span := 16#FF00#;
+            C.Low := 0;
+            return False;
+         end if;
+         Refill (C);
+         return True;
+      end if;
+   end Get_Rac;
+
+   --  Figure 21: a symbol from the 32 states of States starting at Base.
+   function Get_Symbol
+     (C      : in out Range_Coder;
+      States : in out State_Array;
+      Base   : Natural;
+      Signed : Boolean;
+      One    : Transition;
+      Zero   : Transition) return Integer
+   is
+      E : Natural := 0;
+      A : Long_Long_Integer := 1;
+   begin
+      if Get_Rac (C, States (Base), One, Zero) then
+         return 0;
+      end if;
+      while Get_Rac (C, States (Base + 1 + Natural'Min (E, 9)), One, Zero) loop
+         E := E + 1;
+         if E > Max_Symbol_Exponent - 1 then
+            C.Failed := True;
+            return 0;
+         end if;
+      end loop;
+      for I in reverse 0 .. E - 1 loop
+         A := A * 2 + (if Get_Rac (C, States (Base + 22 + Natural'Min (I, 9)), One, Zero) then 1 else 0);
+      end loop;
+      if Signed and then Get_Rac (C, States (Base + 11 + Natural'Min (E, 10)), One, Zero) then
+         return Integer (-A);
+      else
+         return Integer (A);
+      end if;
+   end Get_Symbol;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  Storage
+
+   procedure Release_Slices (Codec : in out FFV1_Decoder) is
+   begin
+      if Codec.Slices /= null then
+         for S of Codec.Slices.all loop
+            for K in Slot loop
+               Free_States (S.States (K));
+               Free_VLC (S.VLC (K));
+            end loop;
+            if S.Bytes > 0 then
+               Memory_Budget.Release (Codec.Account, S.Bytes);
+               S.Bytes := 0;
+            end if;
+            S.Known := False;
+         end loop;
+      end if;
+   end Release_Slices;
+
+   procedure Release_Storage (Codec : in out FFV1_Decoder) is
+   begin
+      Release_Slices (Codec);
+      Free_Slices (Codec.Slices);
+      for P of Codec.Planes loop
+         Free_Samples (P.Data);
+         P := (Data => null, Width => 0, Height => 0);
+      end loop;
+      for I of Codec.Initial loop
+         Free_States (I);
+      end loop;
+      if Codec.Plane_Bytes + Codec.Initial_Bytes > 0 then
+         Memory_Budget.Release (Codec.Account, Codec.Plane_Bytes + Codec.Initial_Bytes);
+      end if;
+      Codec.Plane_Bytes := 0;
+      Codec.Initial_Bytes := 0;
+      Codec.Configured := False;
+      Codec.Has_Key := False;
+   end Release_Storage;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  Configuration record (sections 4.1 to 4.3).
+
+   procedure Read_Configuration
+     (Codec  : in out FFV1_Decoder;
+      Env    : in out Environment;
+      Data   : Buffers.Byte_Array_Access;
+      Status : out Status_Code)
+   is
+      C     : Range_Coder;
+      State : State_Array (0 .. Context_Size - 1) := [others => 128];
+
+      function U return Integer is (Get_Symbol (C, State, 0, False, Default_Transition, Default_Zero));
+      function S return Integer is (Get_Symbol (C, State, 0, True, Default_Transition, Default_Zero));
+      function B return Boolean is (Get_Rac (C, State (0), Default_Transition, Default_Zero));
+
+      Version, Colorspace, Value : Integer;
+   begin
+      Status := Ok;
+      if Data'Length < 5 then
+         Fail (Env, Status, Codec_Bad_Configuration, "configuration record shorter than its CRC");
+         return;
+      elsif CRC (Data.all) /= 0 then
+         Fail (Env, Status, Codec_Checksum_Mismatch, "configuration record CRC mismatch", Integrity_Error);
+         return;
+      end if;
+      Start (C, Data, Data'First, Data'Last - 4);
+
+      Version := U;
+      if C.Failed then
+         Fail (Env, Status, Codec_Bad_Configuration, "configuration record unreadable");
+         return;
+      elsif Version /= 3 then
+         Fail (Env, Status, Codec_Unsupported_Tool, "version" & Version'Image & " (only version 3)",
+               Unsupported_Profile);
+         return;
+      end if;
+      Codec.Micro_Version := Natural'Max (0, U);
+      if Codec.Micro_Version < 4 then
+         Fail (Env, Status, Codec_Unsupported_Tool,
+               "micro_version" & Codec.Micro_Version'Image & " is a development variant", Unsupported_Profile);
+         return;
+      end if;
+      Value := U;
+      if Value not in 0 .. 2 then
+         Fail (Env, Status, Codec_Bad_Configuration, "coder_type" & Value'Image);
+         return;
+      end if;
+      Codec.Coder_Type := Value;
+      Codec.One_State := Default_Transition;
+      if Codec.Coder_Type = 2 then
+         for I in 1 .. 255 loop
+            Codec.One_State (I) := Unsigned_8 ((Integer (Default_Transition (I)) + S) mod 256);
+         end loop;
+      end if;
+      Codec.Zero_State := Zero_Of (Codec.One_State);
+      Colorspace := U;
+      Value := U;
+      Codec.Bits := (if Value = 0 then 8 else Integer'Max (1, Value));
+      Codec.Chroma_Planes := B;
+      Codec.Log2_H := Natural'Max (0, U);
+      Codec.Log2_V := Natural'Max (0, U);
+      declare
+         Extra : constant Boolean := B;
+      begin
+         Codec.Num_H := Natural'Max (0, U) + 1;
+         Codec.Num_V := Natural'Max (0, U) + 1;
+         Value := U;
+         if C.Failed then
+            Fail (Env, Status, Codec_Bad_Configuration, "configuration record unreadable");
+            return;
+         elsif Colorspace not in 0 .. 1 then
+            Fail (Env, Status, Codec_Unsupported_Tool, "colorspace_type" & Colorspace'Image, Unsupported_Profile);
+            return;
+         elsif Value not in 1 .. Max_Table_Sets then
+            Fail (Env, Status, Codec_Bad_Configuration, "quant_table_set_count" & Value'Image);
+            return;
+         elsif Codec.Bits /= 8 then
+            Fail (Env, Status, Codec_Unsupported_Tool, Codec.Bits'Image & "-bit samples (only 8-bit)",
+                  Unsupported_Profile);
+            return;
+         elsif Extra then
+            Fail (Env, Status, Codec_Unsupported_Tool, "an extra (transparency) plane", Unsupported_Profile);
+            return;
+         end if;
+      end;
+      Codec.Set_Count := Value;
+      Codec.RGB := Colorspace = 1;
+      if Codec.RGB then
+         if not Codec.Chroma_Planes or else Codec.Log2_H /= 0 or else Codec.Log2_V /= 0 then
+            --  Section 4.2.5: these are not part of the specification.
+            Fail (Env, Status, Codec_Bad_Configuration, "RGB with chroma subsampling or without chroma planes");
+            return;
+         end if;
+         Codec.Format := GBR_8;
+      elsif not Codec.Chroma_Planes then
+         Codec.Format := Gray_8;
+      elsif Codec.Log2_H = 1 and then Codec.Log2_V = 1 then
+         Codec.Format := YUV420_8;
+      elsif Codec.Log2_H = 1 and then Codec.Log2_V = 0 then
+         Codec.Format := YUV422_8;
+      elsif Codec.Log2_H = 0 and then Codec.Log2_V = 0 then
+         Codec.Format := YUV444_8;
+      else
+         Fail (Env, Status, Codec_Unsupported_Tool,
+               "chroma subsampling 1/" & Natural'Image (2 ** Natural'Min (Codec.Log2_H, 8)) & " x 1/"
+               & Natural'Image (2 ** Natural'Min (Codec.Log2_V, 8)), Unsupported_Profile);
+         return;
+      end if;
+
+      --  Quantization table sets (section 4.1); each set has its own states.
+      for I in 0 .. Codec.Set_Count - 1 loop
+         declare
+            Scale : Natural := 1;
+         begin
+            for J in 0 .. 4 loop
+               declare
+                  Table_State : State_Array (0 .. Context_Size - 1) := [others => 128];
+                  T : Quant_Table renames Codec.Tables (I) (J);
+                  V : Natural := 0;
+                  K : Natural := 0;
+               begin
+                  while K < 128 loop
+                     declare
+                        Len : constant Integer :=
+                          Get_Symbol (C, Table_State, 0, False, Default_Transition, Default_Zero) + 1;
+                     begin
+                        if C.Failed or else Len < 1 or else Len > 128 - K then
+                           Fail (Env, Status, Codec_Bad_Configuration, "quantization table run beyond 128 entries");
+                           return;
+                        end if;
+                        for N in 1 .. Len loop
+                           T (K) := Scale * V;
+                           K := K + 1;
+                        end loop;
+                        V := V + 1;
+                     end;
+                  end loop;
+                  for N in 1 .. 127 loop
+                     T (256 - N) := -T (N);
+                  end loop;
+                  T (128) := -T (127);
+                  if V > Max_Context_Count or else Scale > 2 * Max_Context_Count / (2 * V - 1) then
+                     Fail (Env, Status, Codec_Bad_Configuration, "more than 32768 contexts");
+                     return;
+                  end if;
+                  Scale := Scale * (2 * V - 1);
+               end;
+            end loop;
+            Codec.Contexts (I) := (Scale + 1) / 2;
+            if Codec.Contexts (I) > Max_Context_Count then
+               Fail (Env, Status, Codec_Bad_Configuration, "more than 32768 contexts");
+               return;
+            end if;
+         end;
+      end loop;
+
+      --  Initial states (section 4.2.15), each coded with k as its context.
+      declare
+         Delta_States : State_Array (0 .. Context_Size * Context_Size - 1) := [others => 128];
+      begin
+         for I in 0 .. Codec.Set_Count - 1 loop
+            if B then
+               declare
+                  Count : constant Natural := Codec.Contexts (I);
+                  Bytes : constant Byte_Count := Byte_Count (Count) * Context_Size;
+               begin
+                  Memory_Budget.Reserve (Codec.Account, Bytes, Status);
+                  if Status /= Ok then
+                     return;
+                  end if;
+                  Codec.Initial_Bytes := Codec.Initial_Bytes + Bytes;
+                  Codec.Initial (I) := new State_Array (0 .. Count * Context_Size - 1);
+                  for J in 0 .. Count - 1 loop
+                     for K in 0 .. Context_Size - 1 loop
+                        declare
+                           Pred : constant Integer :=
+                             (if J = 0 then 128 else Integer (Codec.Initial (I) ((J - 1) * Context_Size + K)));
+                           D    : constant Integer :=
+                             Get_Symbol (C, Delta_States, K * Context_Size, True, Default_Transition, Default_Zero);
+                        begin
+                           Codec.Initial (I) (J * Context_Size + K) := Unsigned_8 ((Pred + D) mod 256);
+                        end;
+                     end loop;
+                     Work_Budget.Charge (Env.Work, Context_Size, Status);
+                     if Status /= Ok then
+                        return;
+                     end if;
+                  end loop;
+               end;
+            end if;
+         end loop;
+      end;
+      Value := U;
+      if Value not in 0 .. 1 then
+         Fail (Env, Status, Codec_Bad_Configuration, "ec" & Value'Image);
+         return;
+      end if;
+      Codec.EC := Value = 1;
+      Value := U;
+      if Value not in 0 .. 1 then
+         Fail (Env, Status, Codec_Bad_Configuration, "intra" & Value'Image);
+         return;
+      end if;
+      Codec.Intra := Value = 1;
+      if C.Failed then
+         Fail (Env, Status, Codec_Bad_Configuration, "configuration record unreadable");
+         return;
+      end if;
+      --  Anything after is reserved_for_future_use and ignored (section 4.3.1).
+   end Read_Configuration;
+
+   overriding procedure Configure
+     (Codec  : in out FFV1_Decoder;
+      Track  : Videolib.Tracks.Track_Info;
+      Env    : in out Environment;
+      Status : out Status_Code) is
+   begin
+      if Track.Codec /= Videolib.FFV1 then
+         Status := Invalid_Argument;
+         return;
+      end if;
+      Release_Storage (Codec);
+      Codec.Track := Track;
+      Codec.Account := Env.Account;
+      if not Track.Video.Size_Known or else Track.Video.Coded_Width = 0 or else Track.Video.Coded_Height = 0 then
+         Fail (Env, Status, Codec_Bad_Configuration, "the track gives no frame size");
+         return;
+      elsif Track.Video.Coded_Width > Env.Bounds.Max_Side or else Track.Video.Coded_Height > Env.Bounds.Max_Side
+        or else Natural_64 (Track.Video.Coded_Width) * Natural_64 (Track.Video.Coded_Height)
+                > Natural_64 (Env.Bounds.Max_Frame_Pixels)
+      then
+         Fail (Env, Status, Generic_Limit, "frame size beyond Max_Side or Max_Frame_Pixels", Over_Limit);
+         return;
+      elsif Natural (Track.Codec_Private.Length) = 0 then
+         Fail (Env, Status, Codec_Bad_Configuration,
+               "no configuration record (versions 0 and 1 are not supported)", Unsupported_Profile);
+         return;
+      elsif Byte_Count (Track.Codec_Private.Length) > Env.Bounds.Max_Metadata_Field then
+         Fail (Env, Status, Codec_Bad_Configuration, "configuration record beyond Max_Metadata_Field", Over_Limit);
+         return;
+      end if;
+      Codec.Width := Track.Video.Coded_Width;
+      Codec.Height := Track.Video.Coded_Height;
+      declare
+         Record_Bytes : constant Buffers.Byte_Array_Access :=
+           new Byte_Array (1 .. Byte_Offset (Track.Codec_Private.Length));
+         procedure Free is new Ada.Unchecked_Deallocation (Byte_Array, Buffers.Byte_Array_Access);
+         Copy : Buffers.Byte_Array_Access := Record_Bytes;
+      begin
+         for I in Record_Bytes'Range loop
+            Record_Bytes (I) := Track.Codec_Private (Natural (I - 1) + Track.Codec_Private.First_Index);
+         end loop;
+         Read_Configuration (Codec, Env, Record_Bytes, Status);
+         Free (Copy);
+      end;
+      if Status /= Ok then
+         Release_Storage (Codec);
+         return;
+      end if;
+      if Codec.Num_H > Codec.Width or else Codec.Num_V > Codec.Height then
+         Fail (Env, Status, Codec_Bad_Configuration, "more slices than pixels");
+         Release_Storage (Codec);
+         return;
+      end if;
+
+      --  The planes of the frame and the slice raster.
+      declare
+         Count     : constant Positive := (if Codec.Chroma_Planes then 3 else 1);
+         CW        : constant Positive := (Codec.Width + 2 ** Codec.Log2_H - 1) / 2 ** Codec.Log2_H;
+         CH        : constant Positive := (Codec.Height + 2 ** Codec.Log2_V - 1) / 2 ** Codec.Log2_V;
+         Luma      : constant Byte_Count := Byte_Count (Codec.Width) * Byte_Count (Codec.Height);
+         Chroma    : constant Byte_Count := Byte_Count (CW) * Byte_Count (CH);
+         Raster    : constant Natural_64 := Natural_64 (Codec.Num_H) * Natural_64 (Codec.Num_V);
+         Bytes     : constant Byte_Count :=
+           2 * (Luma + (if Count = 3 then 2 * Chroma else 0)) + Byte_Count (Raster) * 64;
+      begin
+         Memory_Budget.Reserve (Codec.Account, Bytes, Status);
+         if Status /= Ok then
+            Release_Storage (Codec);
+            return;
+         end if;
+         Codec.Plane_Bytes := Bytes;
+         begin
+            Codec.Planes (1) := (new Sample_Array'(0 .. Natural (Luma) - 1 => 0), Codec.Width, Codec.Height);
+            if Count = 3 then
+               for P in Plane_Index range 2 .. 3 loop
+                  Codec.Planes (P) := (new Sample_Array'(0 .. Natural (Chroma) - 1 => 0), CW, CH);
+               end loop;
+            end if;
+            Codec.Slices := new Slice_Context_Array (0 .. Natural (Raster) - 1);
+         exception
+            when Storage_Error =>
+               Release_Storage (Codec);
+               Status := Out_Of_Memory;
+               return;
+         end;
+      end;
+      Codec.Configured := True;
+      Codec.Has_Key := False;
+      Status := Ok;
+   end Configure;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  Slices (sections 4.4 to 4.9).
+
+   type Slice_Span is record
+      First : Byte_Offset := 1;
+      Last  : Byte_Offset := 0;
+   end record;
+
+   type Slice_Spans is array (Positive range <>) of Slice_Span;
+
+   function Median (A, B, C : Integer) return Integer is
+     (Integer'Max (Integer'Min (A, B), Integer'Min (Integer'Max (A, B), C)));
+
+   Log2_Run : constant array (0 .. 40) of Natural :=
+     [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+      16, 17, 18, 19, 20, 21, 22, 23, 24];
+
+
+   type Raster_Flags is array (Natural range <>) of Boolean;
+
+   --  Floor division by two (the >> 1 of section 3.8.2.4 on signed values).
+   function Half (V : Integer) return Integer is ((V - V mod 2) / 2);
+
+   --  sign_extend of section 3.8.2.3.
+   function Sign_Extend (V : Integer; Width : Positive) return Integer is
+      M : constant Integer := V mod 2 ** Width;
+   begin
+      return (if M >= 2 ** (Width - 1) then M - 2 ** Width else M);
+   end Sign_Extend;
+
+   --  Figure 26; K is bounded by the caller.
+   function Get_UR_Golomb (R : in out Bits.Reader; K : Natural; Width : Positive) return Integer is
+   begin
+      for Prefix in 0 .. 11 loop
+         if Bits.Read_Flag (R) then
+            return Integer (Bits.Read_Bits (R, K)) + Prefix * 2 ** K;
+         end if;
+      end loop;
+      return Integer (Bits.Read_Bits (R, Width)) + 11;
+   end Get_UR_Golomb;
+
+   --  Figure 27.
+   function Get_SR_Golomb (R : in out Bits.Reader; K : Natural; Width : Positive) return Integer is
+      V : constant Integer := Get_UR_Golomb (R, K, Width);
+   begin
+      return (if V mod 2 = 1 then -(V / 2) - 1 else V / 2);
+   end Get_SR_Golomb;
+
+   --  The largest Golomb parameter a conforming state reaches is far below this; beyond it the reader fails.
+   Max_Golomb_K : constant := 20;
+
+   --  get_vlc_symbol of section 3.8.2.4.
+   function Get_VLC_Symbol (R : in out Bits.Reader; S : in out VLC_State; Width : Positive) return Integer is
+      I   : Integer := S.Count;
+      K   : Natural := 0;
+      V   : Integer;
+      Ret : Integer;
+   begin
+      while I < S.Error_Sum loop
+         K := K + 1;
+         I := I + I;
+         if K > Max_Golomb_K then
+            Bits.Fail (R);
+            return 0;
+         end if;
+      end loop;
+      V := Get_SR_Golomb (R, K, Width);
+      if 2 * S.Drift < -S.Count then
+         V := -1 - V;
+      end if;
+      Ret := Sign_Extend (V + S.Bias, Width);
+      S.Error_Sum := S.Error_Sum + abs V;
+      S.Drift := S.Drift + V;
+      if S.Count = 128 then
+         S.Count := Half (S.Count);
+         S.Drift := Half (S.Drift);
+         S.Error_Sum := Half (S.Error_Sum);
+      end if;
+      S.Count := S.Count + 1;
+      if S.Drift <= -S.Count then
+         S.Bias := Integer'Max (S.Bias - 1, -128);
+         S.Drift := Integer'Max (S.Drift + S.Count, -S.Count + 1);
+      elsif S.Drift > 0 then
+         S.Bias := Integer'Min (S.Bias + 1, 127);
+         S.Drift := Integer'Min (S.Drift - S.Count, 0);
+      end if;
+      return Ret;
+   end Get_VLC_Symbol;
+
+   --  Allocate (or reset) the context state of a slice position for a key frame (sections 3.8.1.3, 3.8.2.5).
+   procedure Initialise_Slice
+     (Codec  : in out FFV1_Decoder;
+      S      : in out Slice_Context;
+      Tables : Slot_Tables;
+      Width  : Positive;
+      Height : Positive;
+      Status : out Status_Code)
+   is
+      Needed : Byte_Count := 0;
+   begin
+      for K in Slot loop
+         Needed := Needed + Byte_Count (Codec.Contexts (Tables (K)))
+           * (if Codec.Coder_Type = 0 then 16 else Context_Size);
+      end loop;
+      for K in Slot loop
+         Free_States (S.States (K));
+         Free_VLC (S.VLC (K));
+      end loop;
+      if S.Bytes > 0 then
+         Memory_Budget.Release (Codec.Account, S.Bytes);
+         S.Bytes := 0;
+      end if;
+      S.Known := False;
+      Memory_Budget.Reserve (Codec.Account, Needed, Status);
+      if Status /= Ok then
+         return;
+      end if;
+      S.Bytes := Needed;
+      begin
+         for K in Slot loop
+            declare
+               Count : constant Natural := Codec.Contexts (Tables (K));
+            begin
+               if Codec.Coder_Type = 0 then
+                  S.VLC (K) := new VLC_Array'(0 .. Count - 1 => (others => <>));
+               elsif Codec.Initial (Tables (K)) /= null then
+                  S.States (K) := new State_Array'(Codec.Initial (Tables (K)).all);
+               else
+                  S.States (K) := new State_Array'(0 .. Count * Context_Size - 1 => 128);
+               end if;
+            end;
+         end loop;
+      exception
+         when Storage_Error =>
+            Status := Out_Of_Memory;
+            return;
+      end;
+      S.Known := True;
+      S.Width := Width;
+      S.Height := Height;
+      S.Tables := Tables;
+      Status := Ok;
+   end Initialise_Slice;
+
+   --  Decode the slice Span whose header the range coder C is positioned at (sections 4.5 to 4.8).
+   procedure Decode_Slice
+     (Codec  : in out FFV1_Decoder;
+      Env    : in out Environment;
+      C      : in out Range_Coder;
+      Data   : Buffers.Byte_Array_Access;
+      Span   : Slice_Span;
+      Key    : Boolean;
+      Seen   : in out Raster_Flags;
+      Status : out Status_Code)
+   is
+      Header : State_Array (0 .. Context_Size - 1) := [others => 128];
+
+      function U return Integer is (Get_Symbol (C, Header, 0, False, Codec.One_State, Codec.Zero_State));
+
+      SX, SY, SW, SH : Integer;
+      Tables         : Slot_Tables;
+      Width_Bits     : constant Positive := (if Codec.RGB then Codec.Bits + 1 else Codec.Bits);
+      Golomb         : constant Boolean := Codec.Coder_Type = 0;
+      R              : Bits.Reader (Data);
+   begin
+      Status := Ok;
+      SX := U;
+      SY := U;
+      SW := U + 1;
+      SH := U + 1;
+      for K in Slot loop
+         declare
+            V : constant Integer := U;
+         begin
+            if V not in 0 .. Codec.Set_Count - 1 then
+               Fail (Env, Status, Codec_Bad_Bitstream, "quant_table_set_index" & V'Image);
+               return;
+            end if;
+            Tables (K) := V;
+         end;
+      end loop;
+      declare
+         Picture_Structure : constant Integer := U;
+         Sar_Num           : constant Integer := U;
+         Sar_Den           : constant Integer := U;
+         pragma Unreferenced (Picture_Structure, Sar_Num, Sar_Den);
+      begin
+         null;
+      end;
+      if C.Failed then
+         Fail (Env, Status, Codec_Bad_Bitstream, "slice header unreadable");
+         return;
+      elsif SX < 0 or else SY < 0 or else SW > Codec.Num_H - SX or else SH > Codec.Num_V - SY then
+         Fail (Env, Status, Codec_Bad_Bitstream, "slice outside the slice raster");
+         return;
+      elsif Codec.Width * Codec.Height > 101_376 and then SW * SH > Codec.Num_H * Codec.Num_V / 4 then
+         Fail (Env, Status, Codec_Bad_Bitstream, "slice larger than a quarter of the raster beyond CIF size");
+         return;
+      end if;
+      for Y in SY .. SY + SH - 1 loop
+         for X in SX .. SX + SW - 1 loop
+            if Seen (Y * Codec.Num_H + X) then
+               Fail (Env, Status, Codec_Bad_Bitstream, "slices overlap");
+               return;
+            end if;
+            Seen (Y * Codec.Num_H + X) := True;
+         end loop;
+      end loop;
+
+      declare
+         S  : Slice_Context renames Codec.Slices (SY * Codec.Num_H + SX);
+         PX : constant Natural := SX * Codec.Width / Codec.Num_H;
+         PW : constant Natural := (SX + SW) * Codec.Width / Codec.Num_H - PX;
+         PY : constant Natural := SY * Codec.Height / Codec.Num_V;
+         PH : constant Natural := (SY + SH) * Codec.Height / Codec.Num_V - PY;
+         HS : constant Positive := 2 ** Codec.Log2_H;
+         VS : constant Positive := 2 ** Codec.Log2_V;
+         Run_Index : Natural := 0;
+
+         --  One Line (section 4.8) of plane P in the slice region (OX, OY, W).
+         procedure Decode_Line (P : Plane_Index; K : Slot; OX, OY, W : Natural; Y : Natural) is
+            Store     : Plane_Store renames Codec.Planes (P);
+            Q         : Quant_Set renames Codec.Tables (S.Tables (K));
+            Limit     : constant Natural := Codec.Contexts (S.Tables (K));
+            Modulus   : constant Positive := 2 ** Width_Bits;
+            Run_Mode  : Natural := 0;
+            Run_Count : Integer := 0;
+
+            function Sample (X, Row : Natural) return Integer is
+              (Integer (Store.Data ((OY + Row) * Store.Width + OX + X)));
+
+            --  The sample at (X, Row) of the slice with its assumed border (section 3.1).
+            function At_Point (X, Row : Integer) return Integer is
+              (if Row < 0 or else X < -1 then 0
+               elsif X = -1 then (if Row >= 1 then Sample (0, Row - 1) else 0)
+               elsif X >= W then Sample (W - 1, Row)
+               else Sample (X, Row));
+         begin
+            for X in 0 .. W - 1 loop
+               declare
+                  L_1  : constant Integer := At_Point (X - 1, Y);
+                  T_1  : constant Integer := At_Point (X, Y - 1);
+                  TL   : constant Integer := At_Point (X - 1, Y - 1);
+                  TR   : constant Integer := At_Point (X + 1, Y - 1);
+                  L_2  : constant Integer := At_Point (X - 2, Y);
+                  T_2  : constant Integer := At_Point (X, Y - 2);
+                  Ctx  : Integer := Q (0) ((L_1 - TL) mod 256) + Q (1) ((TL - T_1) mod 256)
+                    + Q (2) ((T_1 - TR) mod 256) + Q (3) ((L_2 - L_1) mod 256) + Q (4) ((T_2 - T_1) mod 256);
+                  Neg  : constant Boolean := Ctx < 0;
+                  Diff : Integer := 0;
+               begin
+                  Ctx := abs Ctx;
+                  if Ctx >= Limit then
+                     Fail (Env, Status, Codec_Bad_Bitstream, "context beyond the context count");
+                     return;
+                  end if;
+                  if not Golomb then
+                     Diff := Get_Symbol (C, S.States (K).all, Ctx * Context_Size, True, Codec.One_State,
+                                         Codec.Zero_State);
+                  else
+                     --  Run mode (sections 3.8.2.2 and 3.8.2.4.1).
+                     if Ctx = 0 and then Run_Mode = 0 then
+                        Run_Mode := 1;
+                     end if;
+                     if Run_Mode /= 0 then
+                        if Run_Count = 0 and then Run_Mode = 1 then
+                           if Bits.Read_Flag (R) then
+                              Run_Count := 2 ** Log2_Run (Run_Index);
+                              if X + Run_Count <= W and then Run_Index < Log2_Run'Last then
+                                 Run_Index := Run_Index + 1;
+                              end if;
+                           else
+                              Run_Count := (if Log2_Run (Run_Index) > 0
+                                            then Integer (Bits.Read_Bits (R, Log2_Run (Run_Index))) else 0);
+                              if Run_Index > 0 then
+                                 Run_Index := Run_Index - 1;
+                              end if;
+                              Run_Mode := 2;
+                           end if;
+                        end if;
+                        Run_Count := Run_Count - 1;
+                        if Run_Count < 0 then
+                           Run_Mode := 0;
+                           Run_Count := 0;
+                           Diff := Get_VLC_Symbol (R, S.VLC (K) (Ctx), Width_Bits);
+                           if Diff >= 0 then
+                              Diff := Diff + 1;
+                           end if;
+                        else
+                           Diff := 0;
+                        end if;
+                     else
+                        Diff := Get_VLC_Symbol (R, S.VLC (K) (Ctx), Width_Bits);
+                     end if;
+                  end if;
+                  if Neg then
+                     Diff := -Diff;
+                  end if;
+                  Store.Data ((OY + Y) * Store.Width + OX + X) :=
+                    Unsigned_16 ((Median (L_1, T_1, L_1 + T_1 - TL) + Diff) mod Modulus);
+               end;
+            end loop;
+            Work_Budget.Charge (Env.Work, Natural_64 (W) + 1, Status);
+         end Decode_Line;
+
+         procedure Decode_Plane (P : Plane_Index; K : Slot; OX, OY, W, H : Natural) is
+         begin
+            Run_Index := 0;
+            for Y in 0 .. H - 1 loop
+               Decode_Line (P, K, OX, OY, W, Y);
+               exit when Status /= Ok;
+            end loop;
+         end Decode_Plane;
+      begin
+         if PW = 0 or else PH = 0 then
+            Fail (Env, Status, Codec_Bad_Bitstream, "empty slice");
+            return;
+         elsif Codec.Chroma_Planes and then not Codec.RGB
+           and then (PX / HS + (PW + HS - 1) / HS > Codec.Planes (2).Width
+                     or else PY / VS + (PH + VS - 1) / VS > Codec.Planes (2).Height)
+         then
+            Fail (Env, Status, Codec_Bad_Bitstream, "slice chroma beyond the chroma plane");
+            return;
+         end if;
+         if Key then
+            Initialise_Slice (Codec, S, Tables, SW, SH, Status);
+            if Status /= Ok then
+               return;
+            end if;
+         elsif not S.Known or else S.Width /= SW or else S.Height /= SH or else S.Tables /= Tables then
+            Fail (Env, Status, Codec_Bad_Bitstream, "a non-key slice differs from the slice before it");
+            return;
+         end if;
+
+         if Golomb then
+            --  The range-coded header ends in sentinel mode (section 3.8.1.1.1).
+            declare
+               Sentinel : Unsigned_8 := 129;
+               Ignored  : constant Boolean := Get_Rac (C, Sentinel, Codec.One_State, Codec.Zero_State);
+               pragma Unreferenced (Ignored);
+               At_Byte  : constant Byte_Offset := C.Start + Consumed (C) - 1;
+            begin
+               if C.Failed or else At_Byte > Span.Last + 1 then
+                  Fail (Env, Status, Codec_Bad_Bitstream, "slice header beyond the slice");
+                  return;
+               end if;
+               Bits.Restrict (R, At_Byte, Span.Last);
+            end;
+         end if;
+
+         if not Codec.RGB then
+            Decode_Plane (1, 0, PX, PY, PW, PH);
+            if Codec.Chroma_Planes and then Status = Ok then
+               --  Section 4.8.1 gives the chroma size of a slice but not its position: it starts at the
+               --  chroma sample of the slice's first pixel, so a slice that starts between two chroma
+               --  samples codes the shared column (or row) that its neighbour codes too.
+               declare
+                  CX : constant Natural := PX / HS;
+                  CY : constant Natural := PY / VS;
+                  CW : constant Natural := (PW + HS - 1) / HS;
+                  CH : constant Natural := (PH + VS - 1) / VS;
+               begin
+                  Decode_Plane (2, 1, CX, CY, CW, CH);
+                  if Status = Ok then
+                     Decode_Plane (3, 1, CX, CY, CW, CH);
+                  end if;
+               end;
+            end if;
+         else
+            --  JPEG 2000 RCT: Lines interleaved by row, then plane (section 4.7).
+            Run_Index := 0;
+            for Y in 0 .. PH - 1 loop
+               for P in Plane_Index loop
+                  Decode_Line (P, (if P = 1 then 0 else 1), PX, PY, PW, Y);
+                  exit when Status /= Ok;
+               end loop;
+               exit when Status /= Ok;
+            end loop;
+         end if;
+         if Status /= Ok then
+            return;
+         end if;
+
+         if C.Failed or else R.Failed then
+            Fail (Env, Status, Codec_Bad_Bitstream, "slice content beyond the slice");
+         elsif Golomb then
+            --  Padding to a byte boundary is zero, and the content ends at the footer (section 4.5).
+            while not Bits.Byte_Aligned (R) loop
+               if Bits.Read_Flag (R) then
+                  Fail (Env, Status, Codec_Bad_Bitstream, "nonzero slice padding");
+                  return;
+               end if;
+            end loop;
+            if Bits.Bits_Left (R) /= 0 then
+               Fail (Env, Status, Codec_Bad_Bitstream, "bytes between the slice content and its footer");
+            end if;
+         end if;
+      end;
+   end Decode_Slice;
+
+   --  Locate the slices of a Frame from their footers and decode them (sections 4.4 and 4.9).
+   procedure Decode_Frame
+     (Codec  : in out FFV1_Decoder;
+      Env    : in out Environment;
+      Data   : Buffers.Byte_Array_Access;
+      First  : Byte_Offset;
+      Last   : Byte_Offset;
+      Key    : out Boolean;
+      Status : out Status_Code)
+   is
+      Raster : constant Positive := Codec.Num_H * Codec.Num_V;
+      Footer : constant Byte_Offset := (if Codec.EC then 8 else 3);
+      Spans  : Slice_Spans (1 .. Raster);
+      Count  : Natural := 0;
+      Pos    : Byte_Offset := Last + 1;
+      Seen   : Raster_Flags (0 .. Raster - 1) := [others => False];
+      C      : Range_Coder;
+   begin
+      Key := False;
+      Status := Ok;
+      while Pos > First loop
+         if Pos - First < Footer then
+            Fail (Env, Status, Codec_Bad_Bitstream, "slice footer before the frame start");
+            return;
+         end if;
+         declare
+            F    : constant Byte_Offset := Pos - Footer;
+            Size : constant Byte_Offset :=
+              Byte_Offset (Data (F)) * 65_536 + Byte_Offset (Data (F + 1)) * 256 + Byte_Offset (Data (F + 2));
+         begin
+            if Size > F - First then
+               Fail (Env, Status, Codec_Bad_Bitstream, "slice_size beyond the frame start");
+               return;
+            elsif Count = Raster then
+               Fail (Env, Status, Codec_Bad_Bitstream, "more slices than the slice raster holds");
+               return;
+            end if;
+            if Codec.EC then
+               if Data (F + 3) /= 0 then
+                  Fail (Env, Status, Codec_Bad_Bitstream,
+                        "slice error_status" & Ada.Streams.Stream_Element'Image (Data (F + 3)));
+                  return;
+               elsif CRC (Data (F - Size .. Pos - 1)) /= 0 then
+                  Fail (Env, Status, Codec_Checksum_Mismatch, "slice CRC mismatch", Integrity_Error);
+                  return;
+               end if;
+            end if;
+            Count := Count + 1;
+            Spans (Count) := (First => F - Size, Last => F - 1);
+            Pos := F - Size;
+         end;
+      end loop;
+      if Count = 0 then
+         Fail (Env, Status, Codec_Bad_Bitstream, "a frame without slices");
+         return;
+      end if;
+
+      Start (C, Data, First, Spans (Count).Last);
+      declare
+         Key_State : Unsigned_8 := 128;
+      begin
+         Key := Get_Rac (C, Key_State, Codec.One_State, Codec.Zero_State);
+      end;
+      if C.Failed then
+         Fail (Env, Status, Codec_Bad_Bitstream, "keyframe flag unreadable");
+         return;
+      elsif not Key and then Codec.Intra then
+         Fail (Env, Status, Codec_Bad_Bitstream, "a non-key frame in an intra-only stream");
+         return;
+      elsif not Key and then not Codec.Has_Key then
+         Fail (Env, Status, Codec_Missing_Reference, "a non-key frame without the key frame before it");
+         return;
+      end if;
+      if Key then
+         Release_Slices (Codec);
+      end if;
+      for I in reverse 1 .. Count loop
+         if I /= Count then
+            Start (C, Data, Spans (I).First, Spans (I).Last);
+         end if;
+         Decode_Slice (Codec, Env, C, Data, Spans (I), Key, Seen, Status);
+         if Status /= Ok then
+            return;
+         end if;
+      end loop;
+      if (for some S of Seen => not S) then
+         Fail (Env, Status, Codec_Bad_Bitstream, "slices do not cover the slice raster");
+      end if;
+   end Decode_Frame;
+
+   overriding procedure Decode
+     (Codec  : in out FFV1_Decoder;
+      Item   : Videolib.Packets.Packet;
+      Env    : in out Environment;
+      Sink   : in out Frame_Sink'Class;
+      Status : out Status_Code)
+   is
+      Payload     : Buffers.Shared_Buffer;
+      First, Last : Byte_Offset;
+      P_Info      : constant Videolib.Packets.Packet_Info := Videolib.Packets.Info (Item);
+      Key         : Boolean;
+   begin
+      if not Codec.Configured then
+         Status := Invalid_State;
+         return;
+      end if;
+      Packet_Bridge.Storage_Of (Item, Payload, First, Last);
+      if Buffers.Is_Null (Payload) or else Last < First then
+         Fail (Env, Status, Codec_Bad_Bitstream, "empty frame");
+         return;
+      end if;
+      Decode_Frame (Codec, Env, Payload.Data, First, Last, Key, Status);
+      if Status /= Ok then
+         --  The context states may be partly updated: decoding resumes at the next key frame.
+         Codec.Has_Key := False;
+         return;
+      end if;
+      Codec.Has_Key := True;
+
+      declare
+         Output  : Frame_Layout;
+         Storage : Buffers.Shared_Buffer;
+      begin
+         Compute_Layout (Codec.Format, Codec.Width, Codec.Height, 8, Output_Alignment, Output, Status);
+         if Status /= Ok then
+            return;
+         end if;
+         Buffers.Allocate (Storage, Env.Account, Output.Total_Bytes, Status);
+         if Status /= Ok then
+            return;
+         end if;
+         declare
+            Target : Byte_Array renames Storage.Data.all;
+
+            procedure Put (P : Plane_Number; Row, Col : Natural; V : Integer) is
+               O : constant Plane_Layout := Output.Planes (P);
+            begin
+               Target (1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride + Byte_Count (Col))) :=
+                 Ada.Streams.Stream_Element (V mod 256);
+            end Put;
+         begin
+            if Codec.RGB then
+               --  Figure 7, with Cb and Cr offset by 1 << bits_per_raw_sample (section 3.7.2).
+               for Row in 0 .. Codec.Height - 1 loop
+                  for Col in 0 .. Codec.Width - 1 loop
+                     declare
+                        At_I : constant Natural := Row * Codec.Width + Col;
+                        Y    : constant Integer := Integer (Codec.Planes (1).Data (At_I));
+                        Cb   : constant Integer := Integer (Codec.Planes (2).Data (At_I)) - 2 ** Codec.Bits;
+                        Cr   : constant Integer := Integer (Codec.Planes (3).Data (At_I)) - 2 ** Codec.Bits;
+                        G    : constant Integer := Y - Half (Half (Cb + Cr));
+                     begin
+                        Put (1, Row, Col, G);
+                        Put (2, Row, Col, Cb + G);
+                        Put (3, Row, Col, Cr + G);
+                     end;
+                  end loop;
+               end loop;
+            else
+               for P in 1 .. Plane_Count (Codec.Format) loop
+                  declare
+                     Source : Plane_Store renames Codec.Planes (Plane_Index (P));
+                     O      : constant Plane_Layout := Output.Planes (P);
+                  begin
+                     for Row in 0 .. O.Height - 1 loop
+                        for Col in 0 .. O.Width - 1 loop
+                           Put (P, Row, Col, Integer (Source.Data (Row * Source.Width + Col)));
+                        end loop;
+                     end loop;
+                  end;
+               end loop;
+            end if;
+         end;
+         declare
+            Info : Videolib.Frames.Frame_Info;
+            V    : Videolib.Tracks.Video_Description renames Codec.Track.Video;
+         begin
+            Info.Layout := Output;
+            Info.Visible_Width := Codec.Width;
+            Info.Visible_Height := Codec.Height;
+            Info.Aspect_Known := V.Aspect_Known;
+            Info.Sample_Aspect := V.Sample_Aspect;
+            Info.Display := V.Display;
+            --  FFV1 carries no colour description: the container's applies.
+            Info.Colour := V.Colour;
+            Info.PTS := (if P_Info.PTS.Known then P_Info.PTS else P_Info.DTS);
+            Info.Duration := P_Info.Duration;
+            Info.Time_Base := P_Info.Time_Base;
+            Info.Keyframe := Key;
+            Sink.Emit (Frame_Bridge.Make (Info, Storage));
+         end;
+      end;
+      Status := Ok;
+   end Decode;
+
+   overriding procedure Flush
+     (Codec  : in out FFV1_Decoder;
+      Env    : in out Environment;
+      Sink   : in out Frame_Sink'Class;
+      Status : out Status_Code)
+   is
+      pragma Unreferenced (Codec, Env, Sink);
+   begin
+      --  Every frame is output by Decode: nothing is held back.
+      Status := End_Of_Stream;
+   end Flush;
+
+   overriding procedure Reset (Codec : in out FFV1_Decoder; Env : in out Environment) is
+      pragma Unreferenced (Env);
+   begin
+      Codec.Has_Key := False;
+   end Reset;
+
+   overriding procedure Close (Codec : in out FFV1_Decoder) is
+   begin
+      Release_Storage (Codec);
+   end Close;
+
+end Videolib.Internal.Codecs.FFV1;

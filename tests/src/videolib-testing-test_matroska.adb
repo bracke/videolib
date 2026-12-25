@@ -855,9 +855,8 @@ package body Videolib.Testing.Test_Matroska is
             Id   : Unbounded_String;
             Want : Codec_Id;
          end record;
-         Cases : constant array (1 .. 8) of Case_Entry :=
-           [(To_Unbounded_String ("V_AV1"), AV1),
-            (To_Unbounded_String ("V_FFV1"), FFV1), (To_Unbounded_String ("V_MPEG1"), MPEG1_Video),
+         Cases : constant array (1 .. 7) of Case_Entry :=
+           [(To_Unbounded_String ("V_AV1"), AV1), (To_Unbounded_String ("V_MPEG1"), MPEG1_Video),
             (To_Unbounded_String ("V_MPEG2"), MPEG2_Video), (To_Unbounded_String ("V_MPEGH/ISO/HEVC"), HEVC),
             (To_Unbounded_String ("V_MPEG4/ISO/ASP"), MPEG4_Part2), (To_Unbounded_String ("V_THEORA"), Theora),
             (To_Unbounded_String ("V_REAL/RV40"), Other_Video)];
@@ -869,6 +868,9 @@ package body Videolib.Testing.Test_Matroska is
             Check (Track (R, 1).Support = Unsupported_Codec, To_String (C.Id) & ": not claimed");
          end loop;
       end;
+      --  V_FFV1 is mapped and claimed since M11.
+      Open (R, Simple_File (Cluster (0, Simple (1, 0, From ("x"))), Codec => "V_FFV1"), S);
+      Check (Track (R, 1).Codec = FFV1 and then Track (R, 1).Support = Ok, "V_FFV1 mapped and claimed");
       Open (R, Simple_File (Cluster (0, Simple (1, 0, From ("x"))), Codec => "X_NOTHING"), S);
       Check (Track (R, 1).Codec = Unknown_Codec and then Track (R, 1).Support = Unsupported_Codec, "unknown CodecID");
       Check (Has (Videolib.Readers.Diagnostics (R), Videolib.Diagnostics.Mkv_Unknown_Codec), "unknown CodecID noted");

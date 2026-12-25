@@ -2,6 +2,24 @@
 
 ## 0.1.0-dev (unreleased)
 
+### FFV1 version 3 (M11)
+
+- An FFV1 decoder written from RFC 9043: version 3 (micro_version 4 and later), 8-bit YCbCr 4:2:0, 4:2:2,
+  4:4:4, gray and RGB (JPEG 2000 RCT, as `GBR_8`), Golomb-Rice with run mode and both range coder transition
+  tables, quantization table sets and coded initial states, slices with CRCs and `error_status`, key and
+  dependent frames; bound to Matroska as `V_FFV1` and as `V_MS/VFW/FOURCC` 'FFV1' (the configuration record
+  after the BITMAPINFOHEADER). Other versions, depths, transparency planes and subsamplings are
+  `Unsupported_Profile`; every invalid record or frame is explicit.
+- Owner decision: no FFV1 corpus with clear terms exists, so a test-only offline oracle provides the fixtures.
+  `make_ffv1_oracle` encodes generator frames with FFmpeg's FFV1 encoder (never run by `check_all` or the
+  tests); its 15 files are committed with their digests, and the expected samples are the generator's.
+  `check_fixtures` and a `check_all` lane verify them; `fuzz_video` mutates them. A fixture range encoder
+  derived from RFC 9043 builds configuration records with chosen invalid values.
+- Four points RFC 9043 leaves open were settled against the oracle and recorded in docs/SPECIFICATION.md:
+  quantization table states start fresh per table, the stream's transition table applies from the keyframe
+  bit on, initial-state deltas use per-k states, and a slice starting between chroma samples codes the shared
+  chroma column.
+
 ### ISO BMFF, MP4 and QuickTime (M7)
 
 - An MP4 and QuickTime demultiplexer for non-fragmented files: 32-bit, 64-bit and to-the-end box sizes,

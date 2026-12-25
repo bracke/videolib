@@ -14,7 +14,7 @@ package body Videolib.Capabilities is
       (GIF, GIF_Animation, Verified), (Matroska, Raw_Video, Verified), (Matroska, MJPEG, Verified),
       (IVF, VP8, Verified), (WebM, VP8, Verified), (Matroska, VP8, Verified), (IVF, VP9, Verified),
       (WebM, VP9, Verified), (Matroska, VP9, Verified), (MP4, MJPEG, Verified), (MP4, VP8, Verified),
-      (MP4, VP9, Verified), (QuickTime, Raw_Video, Verified), (QuickTime, MJPEG, Verified)];
+      (MP4, VP9, Verified), (QuickTime, Raw_Video, Verified), (QuickTime, MJPEG, Verified), (Matroska, FFV1, Verified)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
@@ -63,6 +63,11 @@ package body Videolib.Capabilities is
               & " show_existing_frame, eight reference slots, compound and scaled prediction, all block and"
               & " transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size"
               & " changes; YUV420_8 cropped to the frame size, one picture per packet",
+            when FFV1 =>
+              "RFC 9043 version 3 (micro_version 4 and later), 8-bit: YCbCr 4:2:0, 4:2:2, 4:4:4 and gray as"
+              & " YUV420_8, YUV422_8, YUV444_8 and Gray_8, RGB (JPEG 2000 RCT) as GBR_8; Golomb-Rice and both"
+              & " range coder transition tables, coded initial states, slices with or without CRCs, key and"
+              & " dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1'",
             when others => ""));
 
    function Level_Image (Level : Support_Level) return String is

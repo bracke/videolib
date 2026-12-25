@@ -562,6 +562,8 @@ package body Videolib.Internal.Containers.Matroska is
                end loop;
                if Tag in "MJPG" | "mjpg" then
                   return MJPEG;
+               elsif Tag = "FFV1" then
+                  return FFV1;
                end if;
             end;
          end if;
@@ -846,6 +848,28 @@ package body Videolib.Internal.Containers.Matroska is
       Track.Container_Number := Natural_64 (Number);
       Track.Codec := Codec;
       Track.Codec_Tag := Codec_Text;
+      if Codec = FFV1 and then To_String (Codec_Text) = "V_MS/VFW/FOURCC" then
+         --  The FFV1 configuration record follows the 40-byte BITMAPINFOHEADER; biSize counts the header with
+         --  the extra bytes, as the codec mapping V_MS/VFW/FOURCC carries them.
+         declare
+            Header : constant Natural :=
+              Natural (Track.Codec_Private.Element (0)) + 256 * Natural (Track.Codec_Private.Element (1))
+              + 65_536 * Natural (Track.Codec_Private.Element (2));
+            Rest   : Byte_Vectors.Vector;
+         begin
+            if Track.Codec_Private.Element (3) = 0 and then Header >= 40
+              and then Header <= Natural (Track.Codec_Private.Length)
+            then
+               for I in 40 .. Header - 1 loop
+                  Rest.Append (Track.Codec_Private.Element (I));
+               end loop;
+            else
+               Add (Env.Diagnostics, Mkv_Bad_Track, Warning, "BITMAPINFOHEADER size out of range",
+                    Track => Track.Id);
+            end if;
+            Track.Codec_Private := Rest;
+         end;
+      end if;
       Track.Language := (if Length (BCP47) > 0 then BCP47 else Language);
       Track.Enabled := Enabled /= 0;
       Track.Default := Default /= 0;
