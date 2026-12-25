@@ -37,7 +37,8 @@ package Videolib.Limits is
    --  @field Max_Probe_Read_Bytes The most bytes Open and Probe may read (random reads are charged).
    --  @field Max_Seek_Scan_Bytes The most bytes one seek may scan without an index.
    --  @field Max_Seek_Scan_Packets The most packets one seek may scan or pre-roll.
-   --  @field Max_Workers The most worker tasks a playback session may run.
+   --  @field Max_Workers The most tasks the library runs for one decoder or playback session besides the
+   --  caller's: a session's asynchronous worker and a decoder's helper tasks (Workers - 1) together.
    --  @field Max_Events The most queued playback events.
    --  @field Max_Work_Units The most work units one operation may charge.
    --  @field Max_Subtitle_Bytes The largest subtitle file or subtitle track text parsed at once.

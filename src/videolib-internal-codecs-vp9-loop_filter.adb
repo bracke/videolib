@@ -114,20 +114,26 @@ procedure Loop_Filter (Codec : in out VP9_Decoder; Env : in out Environment; Sta
          end if;
       end Narrow;
 
-      --  Wide filter process (section 8.8.5.3).
+      --  Wide filter process (section 8.8.5.3): F[i] is Round2 of S(i) plus the sum of S(Clip3(-(n+1), n, i+j))
+      --  for j in -n .. n. The window sum for i + 1 is the one for i without its first term, Clip3 (i - n), and
+      --  with Clip3 (i + n + 1) added, so it is kept as a running sum: the same integers in linear time.
       procedure Wide (Log2_Size : Positive) is
          N       : constant Positive := 2 ** (Log2_Size - 1) - 1;
+         V       : array (-(N + 1) .. N) of Integer;
          Results : array (-N .. N - 1) of Integer;
+         Window  : Integer := 0;
+
+         function At_Clipped (K : Integer) return Integer is (V (Clip3 (-(N + 1), N, K)));
       begin
+         for K in V'Range loop
+            V (K) := S (K);
+         end loop;
+         for J in -N .. N loop
+            Window := Window + At_Clipped (J - N);
+         end loop;
          for I in -N .. N - 1 loop
-            declare
-               T : Integer := S (I);
-            begin
-               for J in -N .. N loop
-                  T := T + S (Clip3 (-(N + 1), N, I + J));
-               end loop;
-               Results (I) := Round2 (T, Log2_Size);
-            end;
+            Results (I) := Round2 (Window + V (I), Log2_Size);
+            Window := Window - At_Clipped (I - N) + At_Clipped (I + N + 1);
          end loop;
          for I in -N .. N - 1 loop
             Put (I, Results (I));
@@ -217,25 +223,32 @@ procedure Loop_Filter (Codec : in out VP9_Decoder; Env : in out Environment; Sta
    begin
       for Edge in 0 .. 16 / 2 ** Sub - 1 loop
          declare
+            --  Luma positions of the edge's first sample and the luma step from one sample to the next.
+            Scale_X : constant Positive := 2 ** Sub_X;
+            Scale_Y : constant Positive := 2 ** Sub_Y;
+            X_First : constant Natural := (if Pass = 0 then Col * 8 + Edge * 4 * Scale_X else Col * 8);
+            Y_First : constant Natural := (if Pass = 0 then Row * 8 else Row * 8 + Edge * 4 * Scale_Y);
+            X_Step  : constant Natural := (if Pass = 0 then 0 else Scale_X);
+            Y_Step  : constant Natural := (if Pass = 0 then Scale_Y else 0);
             Block_X, Block_Y : Integer := -1;
             Current          : Decision;
+            Blimit, Thresh   : Natural := 0;
          begin
             for I in 0 .. Edge_Len - 1 loop
                declare
-                  X : constant Natural :=
-                    (if Pass = 0 then Col * 8 + Edge * (4 * 2 ** Sub_X) else Col * 8 + I * 2 ** Sub_X);
-                  Y : constant Natural :=
-                    (if Pass = 0 then Row * 8 + I * 2 ** Sub_Y else Row * 8 + Edge * (4 * 2 ** Sub_Y));
+                  X : constant Natural := X_First + I * X_Step;
+                  Y : constant Natural := Y_First + I * Y_Step;
                begin
                   if X / 8 /= Block_X or else Y / 8 /= Block_Y then
                      Block_X := X / 8;
                      Block_Y := Y / 8;
                      Current := Decide (Plane_Id, Pass, Edge, X, Y);
+                     Blimit := 2 * (Current.Lvl + 2) + Current.Limit;
+                     Thresh := Current.Lvl / 16;
                   end if;
                   if Current.Apply and then Current.Lvl > 0 then
-                     Filter_Samples (Cur.Planes (Plane_Id), X / 2 ** Sub_X, Y / 2 ** Sub_Y, Current.Limit,
-                                     2 * (Current.Lvl + 2) + Current.Limit, Current.Lvl / 16, DX, DY,
-                                     Current.Filter_Size);
+                     Filter_Samples (Cur.Planes (Plane_Id), X / Scale_X, Y / Scale_Y, Current.Limit, Blimit, Thresh,
+                                     DX, DY, Current.Filter_Size);
                   end if;
                end;
             end loop;
@@ -243,25 +256,64 @@ procedure Loop_Filter (Codec : in out VP9_Decoder; Env : in out Environment; Sta
       end loop;
    end Filter_Superblock;
 
-   Row : Natural := 0;
-   Col : Natural;
+   --  Every plane and pass of one superblock, in the order of section 8.8.
+   procedure Filter_Whole_Superblock (SB_Row, SB_Col : Natural) is
+   begin
+      for Plane_Id in Plane_Index loop
+         for Pass in 0 .. 1 loop
+            Filter_Superblock (Plane_Id, Pass, SB_Row * 8, SB_Col * 8);
+         end loop;
+      end loop;
+   end Filter_Whole_Superblock;
+
+   SB_Rows : constant Natural := (H.MI_Rows + 7) / 8;
+   SB_Cols : constant Natural := (H.MI_Cols + 7) / 8;
 begin
    Status := Ok;
    Frame_Init;
-   while Row < H.MI_Rows loop
-      Work_Budget.Charge (Env.Work, Natural_64 (H.SB_Cols) * 4_096, Status);
-      if Status /= Ok then
-         return;
-      end if;
-      Col := 0;
-      while Col < H.MI_Cols loop
-         for Plane_Id in Plane_Index loop
-            for Pass in 0 .. 1 loop
-               Filter_Superblock (Plane_Id, Pass, Row, Col);
-            end loop;
+   Work_Budget.Charge (Env.Work, Natural_64 (SB_Rows) * Natural_64 (SB_Cols) * 4_096, Status);
+   if Status /= Ok then
+      return;
+   end if;
+   if Codec.Workers = null or else Codec.Contexts = 1 or else SB_Rows < 2 then
+      --  The serial reference path: superblocks in raster order (section 8.8).
+      for SB_Row in 0 .. SB_Rows - 1 loop
+         for SB_Col in 0 .. SB_Cols - 1 loop
+            Filter_Whole_Superblock (SB_Row, SB_Col);
          end loop;
-         Col := Col + 8;
       end loop;
-      Row := Row + 8;
+      return;
+   end if;
+   --  Superblock phases. Filtering superblock (r, c) reads and writes samples of its own area and of the eight
+   --  samples (four for 4x4 edges) before its left and top edges only, in every plane at its subsampling:
+   --  luma rows 64r - 8 .. 64r + 63 and columns 64c - 8 .. 64c + 63. Two superblocks touch common samples only
+   --  if their rows and their columns each differ by at most 1. Phase k holds the superblocks with c + 2r = k:
+   --  two of them differ by at least 2 columns when their rows differ by 1, and by at least 2 rows otherwise, so
+   --  they touch no common sample and may run at once; and every pair that touches common samples, (r, c - 1)
+   --  or (r - 1, c - 1 .. c + 1) before (r, c), lies in an earlier phase, as in raster order. The samples are
+   --  therefore those of the serial order.
+   for Phase in 0 .. (SB_Cols - 1) + 2 * (SB_Rows - 1) loop
+      declare
+         First_Row : constant Natural :=
+           (if Phase > SB_Cols - 1 then (Phase - (SB_Cols - 1) + 1) / 2 else 0);
+         Last_Row  : constant Natural := Natural'Min (SB_Rows - 1, Phase / 2);
+
+         type Phase_Job is new Worker_Pools.Job with null record;
+
+         overriding procedure Run (Item : in out Phase_Job; Part : Natural);
+
+         overriding procedure Run (Item : in out Phase_Job; Part : Natural) is
+            pragma Unreferenced (Item);
+            SB_Row : constant Natural := First_Row + Part;
+         begin
+            Filter_Whole_Superblock (SB_Row, Phase - 2 * SB_Row);
+         end Run;
+
+         Job : aliased Phase_Job;
+      begin
+         if First_Row <= Last_Row then
+            Worker_Pools.Execute (Codec.Workers.all, Job, Last_Row - First_Row + 1);
+         end if;
+      end;
    end loop;
 end Loop_Filter;

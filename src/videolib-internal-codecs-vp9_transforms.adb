@@ -15,9 +15,8 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
    --  The working arrays T and S of section 8.7.1, for one row or column of up to 32 values.
    type Vector is array (0 .. 31) of Value;
 
-   --  round (16384 * cos (Angle * pi / 64)) (section 8.7.1.1).
-   function Cos64 (Angle : Integer) return Value is
-      A : constant Natural := Angle mod 128;
+   --  round (16384 * cos (Angle * pi / 64)) (section 8.7.1.1), for Angle mod 128.
+   function Cos64_Value (A : Natural) return Value is
    begin
       if A <= 32 then
          return Value (VP9_Tables.Cos64_Lookup (A));
@@ -28,12 +27,24 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
       else
          return Value (VP9_Tables.Cos64_Lookup (128 - A));
       end if;
-   end Cos64;
+   end Cos64_Value;
 
-   function Sin64 (Angle : Integer) return Value is (Cos64 (Angle - 32));
+   type Angle_Table is array (0 .. 127) of Value;
 
-   --  The bit reversal of the low Bits bits of X.
-   function Brev (Bits : Natural; X : Natural) return Natural is
+   function Make_Angles return Angle_Table is
+     ([for A in 0 .. 127 => Cos64_Value (A)]);
+
+   --  Cos64_Value of every angle, computed once.
+   Angles : constant Angle_Table := Make_Angles;
+
+   function Cos64 (Angle : Integer) return Value is (Angles (Angle mod 128))
+   with Inline;
+
+   function Sin64 (Angle : Integer) return Value is (Angles ((Angle - 32) mod 128))
+   with Inline;
+
+   --  The bit reversal of the low Bits bits of X, bit by bit.
+   function Reversed (Bits : Natural; X : Natural) return Natural is
       Result : Natural := 0;
    begin
       for I in 0 .. Bits - 1 loop
@@ -42,9 +53,24 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
          end if;
       end loop;
       return Result;
-   end Brev;
+   end Reversed;
+
+   subtype Bit_Count is Natural range 1 .. 5;
+   type Reversal_Table is array (Bit_Count, 0 .. 31) of Natural;
+
+   function Make_Reversals return Reversal_Table is
+     ([for Bits in Bit_Count => [for X in 0 .. 31 => (if X < 2 ** Bits then Reversed (Bits, X) else 0)]]);
+
+   --  Reversed for every bit count and value, computed once.
+   Reversals : constant Reversal_Table := Make_Reversals;
+
+   function Brev (Bits : Natural; X : Natural) return Natural is (Reversals (Bits, X))
+   with Inline, Pre => Bits in Bit_Count and then X < 2 ** Bits;
 
    --  Butterfly rotation B (A, B, Angle, Flip).
+   procedure B (T : in out Vector; A, Bx : Natural; Angle : Integer; Flip : Boolean)
+   with Inline;
+
    procedure B (T : in out Vector; A, Bx : Natural; Angle : Integer; Flip : Boolean) is
       X : constant Value := T (A) * Cos64 (Angle) - T (Bx) * Sin64 (Angle);
       Y : constant Value := T (A) * Sin64 (Angle) + T (Bx) * Cos64 (Angle);
@@ -59,6 +85,9 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
    end B;
 
    --  Hadamard rotation H (A, B, Flip).
+   procedure H (T : in out Vector; A, Bx : Natural; Flip : Boolean)
+   with Inline;
+
    procedure H (T : in out Vector; A, Bx : Natural; Flip : Boolean) is
       First  : constant Natural := (if Flip then Bx else A);
       Second : constant Natural := (if Flip then A else Bx);
@@ -330,12 +359,16 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
       N0 : constant Natural := 2 ** Log2;
       T  : Vector := [others => 0];
    begin
-      --  Rows: DCT for DCT_DCT and ADST_DCT, ADST otherwise.
+      --  Rows: DCT for DCT_DCT and ADST_DCT, ADST otherwise. A row of zeros stays zeros under every row
+      --  transform (each output is a sum of products of the inputs, rounded: Round2 (0, N) = 0), so it is
+      --  skipped.
       for I in 0 .. N0 - 1 loop
          for J in 0 .. N0 - 1 loop
             T (J) := Coefficients (I * N0 + J);
          end loop;
-         if Lossless then
+         if (for all J in 0 .. N0 - 1 => T (J) = 0) then
+            null;
+         elsif Lossless then
             Inverse_WHT (T, 2);
          elsif Kind in DCT_DCT | ADST_DCT then
             DCT_Permute (T, Log2);

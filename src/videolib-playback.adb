@@ -492,7 +492,7 @@ package body Videolib.Playback is
                   Videolib.Decoders.Configure
                     (P.Decoder,
                      Videolib.Metadata.Find_Track (Videolib.Readers.Inspect (P.Reader), Cmd.Track, Found),
-                     Videolib.Readers.Container (P.Reader), Bounds, S, Token);
+                     Videolib.Readers.Container (P.Reader), Bounds, S, Token, P.Workers);
                end if;
                if S = Ok then
                   P.Track := Cmd.Track;
@@ -993,6 +993,9 @@ package body Videolib.Playback is
       then
          Status := Invalid_Argument;
          return;
+      elsif (if Options.Mode = Asynchronous then 1 else 0) + Options.Decode_Workers - 1 > Bounds.Max_Workers then
+         Status := Over_Limit;
+         return;
       end if;
       if Options.Video /= No_Track then
          Reader_Options.Tracks.Append (Options.Video);
@@ -1011,12 +1014,13 @@ package body Videolib.Playback is
       Item.Info := Videolib.Readers.Inspect (Item.Make.Reader);
       Videolib.Decoders.Configure
         (Item.Make.Decoder, Videolib.Metadata.Find_Track (Item.Info, Video, Found),
-         Videolib.Readers.Container (Item.Make.Reader), Bounds, Status);
+         Videolib.Readers.Container (Item.Make.Reader), Bounds, Status, Workers => Options.Decode_Workers);
       if Status /= Ok then
          Close_Producer (Item.Make);
          return;
       end if;
       Item.Make.Track := Video;
+      Item.Make.Workers := Options.Decode_Workers;
       Item.Options := Options;
       Item.Bounds := Bounds;
       Item.Token := Videolib.Limits.New_Token;
@@ -1861,6 +1865,9 @@ package body Videolib.Playback is
    function Active_Cues (Item : Session) return Videolib.Subtitles.Cue_Vectors.Vector is (Item.Cue_Active);
 
    function Cue_Generation (Item : Session) return Generation_Number is (Item.Cue_Gen);
+
+   function Tasks (Item : Session) return Natural is
+     ((if Has_Worker (Item) then 1 else 0) + Videolib.Decoders.Helper_Tasks (Item.Make.Decoder));
 
    procedure Accounting (Item : Session; Live : out Byte_Count; Peak : out Byte_Count) is
       Reader_Live, Reader_Peak, Decoder_Live, Decoder_Peak : Byte_Count;

@@ -14,3 +14,4 @@ docs/html/
 tests/artifacts/
 tests/fixtures/generated/
 tests/fixtures/external/
+tests/fixtures/benchmark/

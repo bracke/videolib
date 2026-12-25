@@ -61,6 +61,7 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | subtitle_cues | verified |
 | audio_packets | verified |
 | fragmented_mp4 | verified |
+| parallel_decoding | verified |
 
 <!-- support:end -->
 
@@ -376,6 +377,17 @@ through `Videolib.Packets.Create`.
 - Every verified binding of the table above has such a sample except VP8 in MP4, which FFmpeg cannot write and
   for which no independent sample with clear terms is known: it stays verified by this project's generated
   files and the M7-04 golden digests only.
+
+### Parallel decoding and performance (M18)
+
+- `parallel_decoding`: with `Workers` > 1 (`Decoders.Configure`, `Session_Options.Decode_Workers`), VP9 decodes
+  tile columns and filters superblock phases on helper tasks, VP8 filters macroblock rows as a wavefront and
+  FFV1 decodes slices that start on chroma samples in parallel. Verified on the VP9 and VP8 corpora and the
+  FFV1 oracle files, damaged copies included, against the serial decode: same pictures, times, statuses and
+  diagnostics with 1, 2 and 4 workers. FFV1 slices that start between chroma samples (for example FFmpeg's
+  four slices of an 854-wide picture) are decoded serially. MJPEG, GIF and raw video have no parallel path.
+- Measured performance per dataset and the 480p30, 720p30, 1080p30 and 1080p60 targets met and missed:
+  docs/BENCHMARKS.md.
 
 ## Detected but not supported
 

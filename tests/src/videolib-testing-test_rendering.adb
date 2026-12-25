@@ -852,6 +852,93 @@ package body Videolib.Testing.Test_Rendering is
       Check (Target = [1 .. 40 => 99], "nothing written on refusal");
    end Caller_Buffer;
 
+   --  M18-04: Render_To writes 8-bit planar YCbCr and gray frames directly into the caller's rows; every pixel
+   --  must equal the general path's (Render) for every size parity, crop, chroma siting, filter, range and
+   --  matrix, and the bytes between and after rows stay untouched.
+   procedure Direct_Rendering (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      type Format_List is array (Positive range <>) of Pixel_Format;
+      Formats  : constant Format_List := [YUV420_8, YUV422_8, YUV444_8, Gray_8];
+      type Size is record
+         W, H : Positive;
+      end record;
+      type Size_List is array (Positive range <>) of Size;
+      Sizes    : constant Size_List := [(1, 1), (2, 2), (3, 2), (17, 9), (33, 18), (64, 7)];
+      Matrices : constant Matrix_List := [BT601_Matrix, BT709_Matrix, YCgCo_Matrix, Unknown_Matrix];
+      Checked  : Natural := 0;
+
+      function Busy_Fill (Plane, X, Y : Natural) return Natural is ((Plane * 97 + X * 31 + Y * 57 + X * Y) mod 256);
+   begin
+      for Format of Formats loop
+         for Dimensions of Sizes loop
+            for Location in Chroma_Location loop
+               for Filter in Chroma_Filter loop
+                  for Sample_Range in Limited_Range .. Full_Range loop
+                     for Matrix of Matrices loop
+                        for Crop in Boolean loop
+                           declare
+                              Colour : constant Colour_Description :=
+                                (Unspecified with delta Sample_Range => Sample_Range, Matrix => Matrix,
+                                 Location => Location);
+                              F      : Videolib.Frames.Frame :=
+                                Make_Frame (Format, Dimensions.W, Dimensions.H, Busy_Fill'Unrestricted_Access,
+                                            Colour => Colour);
+                              Info   : Videolib.Frames.Frame_Info := Videolib.Frames.Info (F);
+                              Options : constant Render_Options := (Default_Options with delta Chroma => Filter);
+                              Image  : Imagelib.Image;
+                              Report : Render_Report;
+                              S      : Status_Code;
+                           begin
+                              if Crop and then Dimensions.W > 2 and then Dimensions.H > 2 then
+                                 Info.Crop_Left := 1;
+                                 Info.Crop_Top := 1;
+                                 Info.Visible_Width := Dimensions.W - 2;
+                                 Info.Visible_Height := Dimensions.H - 2;
+                                 F := With_Info (F, Info);
+                              end if;
+                              Render (F, Image, Report, S, Options);
+                              Check_Status (S, Ok, "general render");
+                              declare
+                                 W      : constant Positive := Image.Width;
+                                 H      : constant Positive := Image.Height;
+                                 Stride : constant Byte_Count := Byte_Count (4 * W + 5);
+                                 Target : Byte_Array (1 .. Byte_Offset (Stride) * Byte_Offset (H) + 3) :=
+                                   [others => 77];
+                                 Same   : Boolean := True;
+                                 Gaps   : Boolean := True;
+                              begin
+                                 Render_To (F, Target, Stride, Report, S, Options);
+                                 Check_Status (S, Ok, "direct render");
+                                 for Row in 0 .. H - 1 loop
+                                    for K in 0 .. 4 * W - 1 loop
+                                       Same := Same and then Target (1 + Byte_Offset (Byte_Count (Row) * Stride
+                                                                                    + Byte_Count (K)))
+                                         = Image.Pixels.Element (4 * W * Row + K);
+                                    end loop;
+                                    for K in 4 * W .. Natural (Stride) - 1 loop
+                                       Gaps := Gaps and then Target (1 + Byte_Offset (Byte_Count (Row) * Stride
+                                                                                    + Byte_Count (K))) = 77;
+                                    end loop;
+                                 end loop;
+                                 Gaps := Gaps and then Target (Target'Last - 2 .. Target'Last) = [77, 77, 77];
+                                 Check (Same and then Gaps,
+                                        Format'Image & Dimensions.W'Image & "x" & Dimensions.H'Image & " "
+                                        & Location'Image & " " & Filter'Image & " " & Sample_Range'Image & " "
+                                        & Matrix'Image & (if Crop then " cropped" else "")
+                                        & (if Same then "" else ": pixels differ") & (if Gaps then "" else ": gaps"));
+                                 Checked := Checked + 1;
+                              end;
+                           end;
+                        end loop;
+                     end loop;
+                  end loop;
+               end loop;
+            end loop;
+         end loop;
+      end loop;
+      Check (Checked = 4 * 6 * 7 * 2 * 2 * 4 * 2, "every combination rendered:" & Checked'Image);
+   end Direct_Rendering;
+
    ----------------------------------------------------------------------------------------------------------
    --  M8-04
    ----------------------------------------------------------------------------------------------------------
@@ -954,6 +1041,8 @@ package body Videolib.Testing.Test_Rendering is
       Register_Routine (T, Geometry'Access, "M8-02 crop, orientation, sample aspect, fit, no upscale, exact size");
       Register_Routine (T, Imagelib_Layout'Access, "M8-03 straight RGBA Imagelib.Image, alpha, decoded frames");
       Register_Routine (T, Caller_Buffer'Access, "M8-03 caller strides and refused targets");
+      Register_Routine (T, Direct_Rendering'Access,
+                        "M18-04 direct Render_To of 8-bit planar frames equals the general path");
       Register_Routine (T, Refusals'Access, "M8-04 invalid layout, HDR, interlace, matrix, limits, budgets, cancel");
    end Register_Tests;
 

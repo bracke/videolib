@@ -29,7 +29,8 @@ library project Videolib is
          when "validation" =>
             for Default_Switches ("Ada") use Common_Switches & ("-g", "-O1");
          when "release" =>
-            for Default_Switches ("Ada") use Common_Switches & ("-g", "-O2");
+            --  -gnatn: inline subprograms marked Inline across units (no check is removed).
+            for Default_Switches ("Ada") use Common_Switches & ("-g", "-O2", "-gnatn");
          when "coverage" =>
             for Default_Switches ("Ada") use Common_Switches & ("-g", "-O0", "-fprofile-arcs", "-ftest-coverage");
       end case;

@@ -30,12 +30,12 @@ procedure Check_All is
    Pending  : Natural := 0;
 
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
-   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M15 M16 M17";
+   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M15 M16 M17 M18";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks; M13 and M14 are dropped by
    --  the owner, see docs/ROADMAP.md).
    Open_Milestones : constant array (Positive range <>) of Unbounded_String :=
-     [A ("M18 performance"), A ("M19 release qualification")];
+     [1 => A ("M19 release qualification")];
 
    procedure Report (Lane : String; Passed : Boolean) is
    begin
@@ -303,6 +303,42 @@ procedure Check_All is
       Report_Findings ("M0-04 every crate of the dependency closure is reviewed", Missing);
    end Check_Dependencies;
 
+   --  M18-04: the optimizations keep every check: the library project compiles every mode with assertions,
+   --  overflow and validity checks and nothing suppresses them, and the parallel paths are exercised again.
+   procedure Check_Optimizations is
+      Weakened : Videolib_Checks.Findings :=
+        Videolib_Checks.Weakened_Project (Project_Tools.Files.Read_Raw_File (Root & "/videolib.gpr"));
+   begin
+      for Path of Project_Tools.Files.List_Tree (Root & "/src", "*.ad?") loop
+         Weakened.Append_Vector
+           (Videolib_Checks.Weakened_Source (Project_Tools.Files.Read_Raw_File (To_String (Path)),
+                                             Ada.Directories.Simple_Name (To_String (Path))));
+      end loop;
+      Report_Findings ("M18-04 every build mode keeps -gnata -gnato -gnatVa and no source suppresses checks",
+                       Weakened);
+      Report ("M18-04 serial and parallel decodes agree again (repeated M18-01 run)",
+              Run ("parallel tests", Root & "/tests", Exe (Root & "/tests/bin/videolib_tests"), [A ("M18-01")]));
+      Report ("M18-04 fuzz with three decoding workers: mutated fixtures never raise",
+              Run ("fuzz workers", Root, Tool ("fuzz_video"),
+                   [A ("--iterations"), A ((if Release then "200" else "20")), A ("--workers"), A ("3")]));
+      Report ("M18-04 VP9 fuzz with three decoding workers: mutated conformance streams never raise",
+              Run ("fuzz VP9 workers", Root, Tool ("fuzz_video"),
+                   [A ("--iterations"), A ((if Release then "200" else "20")), A ("--workers"), A ("3"), A ("--vp9"),
+                    A (Root & "/tests/fixtures/external/" & Videolib_Fixtures.External.VP9_Directory)]));
+   end Check_Optimizations;
+
+   --  M18-03: the benchmark record and the datasets it names.
+   procedure Check_Benchmarks is
+   begin
+      Report ("M18-03 benchmark record: medians of at least five runs per pinned dataset, decode and end-to-end"
+              & " separate, every missed target marked",
+              Run ("benchmark record", Root, Tool ("benchmark_video"), [A ("--check-record")]));
+      Report ("M18-03 benchmark datasets present match their pinned SHA-256"
+              & (if Release then " (all present)" else ""),
+              Run ("benchmark datasets", Root, Tool ("make_benchmark_samples"),
+                   [A ((if Release then "--require" else "--check"))]));
+   end Check_Benchmarks;
+
    --  M1-04: the proof scope of docs/SPARK.md proves (absence of run-time errors and the contracts).
    procedure Check_Proof is
    begin
@@ -349,6 +385,8 @@ begin
    Report ("M0-03 support check tool agrees", Run ("check_support", Root, Tool ("check_support"), [1 .. 0 => <>]));
    Check_Proof;
    Check_Fuzz;
+   Check_Optimizations;
+   Check_Benchmarks;
    Check_Coverage;
    for Milestone of Open_Milestones loop
       Ada.Text_IO.Put_Line ("PENDING " & To_String (Milestone));

@@ -30,7 +30,8 @@ package Videolib_Tool_Support is
       Bounds   : Videolib.Limits.Limit_Set;
       Frames   : out Natural;
       Status   : out Videolib.Status_Code;
-      Exercise : Boolean := False);
+      Exercise : Boolean := False;
+      Workers  : Positive := 1);
 
    --  The path of the fixture manifest below Root.
    function Manifest_Path return String;

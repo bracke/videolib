@@ -160,12 +160,16 @@ package Videolib.Playback is
    --  @field Looping Repetition.
    --  @field Loop_Count Repetitions for Loop_Times.
    --  @field Drop The late-frame policy.
-   --  @field Ahead_Frames Frames decoded ahead in asynchronous mode.
+   --  @field Ahead_Frames Frames the asynchronous worker decodes ahead into its queue; the session holds at most
+   --  two more itself (the next frame and the one after it), so Buffer_Depth stays at most Ahead_Frames + 2.
    --  @field Fallback_Rate_Numerator Frames per second numerator used for frames without times; 0 for none.
    --  @field Fallback_Rate_Denominator Its denominator.
    --  @field Audio An audio track whose packets Next_Audio delivers; No_Track for video only (the default).
    --  @field Audio_Clock The clock policy while audio is delivered.
    --  @field Audio_Stall Nanoseconds without a report after which an audio-master consumer counts as stalled.
+   --  @field Decode_Workers The tasks that decode one picture, the decoding task included (Videolib.Decoders):
+   --  1 is the serial reference path. The session's tasks, the asynchronous worker and the decoder's
+   --  Decode_Workers - 1 helpers, may not exceed Bounds.Max_Workers (Over_Limit at Open).
    type Session_Options is record
       Mode                      : Execution_Mode := Synchronous;
       Video                     : Track_Id := No_Track;
@@ -178,6 +182,7 @@ package Videolib.Playback is
       Audio                     : Track_Id := No_Track;
       Audio_Clock               : Audio_Clock_Policy := Video_Clock;
       Audio_Stall               : Tick := 250_000_000;
+      Decode_Workers            : Positive := 1;
    end record;
 
    --  The default options: synchronous, default track, no loop, every frame shown.
@@ -413,7 +418,7 @@ package Videolib.Playback is
    --  @return Nanoseconds; unknown when not playing or the next frame is not decoded yet.
    function Next_Due (Item : Session) return Videolib.Timestamps.Timestamp;
 
-   --  The number of frames decoded ahead and not presented.
+   --  The number of frames decoded ahead and not presented: the worker's queue and the session's next two.
    --  @param Item The session.
    --  @return The count.
    function Buffer_Depth (Item : Session) return Natural;
@@ -454,6 +459,11 @@ package Videolib.Playback is
    --  @param Item The session.
    --  @return True in asynchronous mode while open.
    function Has_Worker (Item : Session) return Boolean;
+
+   --  The tasks the session runs: its worker, if any, and the decoder's helper tasks.
+   --  @param Item The session.
+   --  @return The count, at most Bounds.Max_Workers; 0 when closed.
+   function Tasks (Item : Session) return Natural;
 
    --  The audio track whose packets are delivered.
    --  @param Item The session.
@@ -520,6 +530,7 @@ private
    type Producer is record
       Reader      : Videolib.Readers.Reader;
       Decoder     : Videolib.Decoders.Decoder;
+      Workers     : Positive := 1;
       Navigator   : Videolib.Seeking.Navigator;
       Track       : Track_Id := No_Track;
       Loops_Done  : Natural := 0;

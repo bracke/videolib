@@ -224,14 +224,21 @@ package body Videolib.Rendering is
       Add (Report.Diagnostics, Code, Error, Detail);
    end Fail;
 
-   --  Charge pictures and work, and convert, orient and scale. Result is the final image.
+   --  Charge pictures and work, and convert, orient and scale. Result is the final image. With Direct, and when
+   --  the frame is 8-bit planar YCbCr or gray, upright and not scaled, the picture is written straight into
+   --  Target's rows (Target_Stride apart) instead, Result stays empty and Written is True; the samples are the
+   --  same either way.
    procedure Produce
-     (Item    : Videolib.Frames.Frame;
-      Result  : out Imagelib.Image;
-      Report  : in out Render_Report;
-      Status  : out Status_Code;
-      Options : Render_Options;
-      Bounds  : Videolib.Limits.Limit_Set)
+     (Item          : Videolib.Frames.Frame;
+      Result        : out Imagelib.Image;
+      Report        : in out Render_Report;
+      Status        : out Status_Code;
+      Options       : Render_Options;
+      Bounds        : Videolib.Limits.Limit_Set;
+      Direct        : Boolean;
+      Target        : in out Byte_Array;
+      Target_Stride : Byte_Count;
+      Written       : out Boolean)
    is
       Info     : constant Videolib.Frames.Frame_Info := Videolib.Frames.Info (Item);
       Format   : constant Pixel_Format := Info.Layout.Format;
@@ -277,6 +284,121 @@ package body Videolib.Rendering is
 
       --  Convert the visible rectangle to Picture (VW x VH, stored orientation).
       procedure Convert;
+
+      --  Convert the visible rectangle of an 8-bit planar YCbCr or gray frame into Target. Chroma is
+      --  interpolated as by Convert, in two separable passes: V.W0 * (H.W0 * a + H.W1 * b) + V.W1 * (H.W0 * c +
+      --  H.W1 * d) = H.W0 * (V.W0 * a + V.W1 * c) + H.W1 * (V.W0 * b + V.W1 * d), so every sum is the same.
+      procedure Convert_Direct;
+
+      procedure Convert_Direct is
+         SX : constant Natural := Chroma_Shift_X (Format);
+         SY : constant Natural := Chroma_Shift_Y (Format);
+         Across, Down : Siting;
+
+         procedure Gray (D1 : Byte_Array; L1 : Plane_Layout) is
+         begin
+            for Row in 0 .. VH - 1 loop
+               Check;
+               if Status /= Ok then
+                  return;
+               end if;
+               declare
+                  From : constant Byte_Offset :=
+                    D1'First + Byte_Offset (Byte_Count (Info.Crop_Top + Row) * L1.Stride + Byte_Count (Info.Crop_Left));
+                  To   : constant Byte_Offset := Target'First + Byte_Offset (Byte_Count (Row) * Target_Stride);
+                  Level : Byte;
+               begin
+                  for Column in 0 .. VW - 1 loop
+                     Level := Gray_Level (Conv, Natural (D1 (From + Byte_Offset (Column))));
+                     Target (To + 4 * Byte_Offset (Column) .. To + 4 * Byte_Offset (Column) + 3) :=
+                       [Level, Level, Level, 255];
+                  end loop;
+               end;
+            end loop;
+         end Gray;
+
+         procedure Colour_Planes (D1, D2, D3 : Byte_Array; L1, L2, L3 : Plane_Layout) is
+            type Tap_Array is array (0 .. VW - 1) of Tap;
+            type Sum_Array is array (0 .. L2.Width - 1) of Natural;
+            Taps     : Tap_Array;
+            Cb, Cr   : Sum_Array;
+            R, G, B  : Byte;
+            Table    : Lookup;
+            Tabulated : Boolean;
+            --  One output row, copied into Target as a whole.
+            Row_Pixels : Byte_Array (0 .. 4 * Byte_Offset (VW) - 1);
+         begin
+            Prepare_Lookup (Conv, Table, Tabulated);
+            for Column in Taps'Range loop
+               Taps (Column) := Tap_For (Info.Crop_Left + Column, SX, Across, L2.Width, Options.Chroma);
+            end loop;
+            for Row in 0 .. VH - 1 loop
+               Check;
+               if Status /= Ok then
+                  return;
+               end if;
+               declare
+                  Y    : constant Natural := Info.Crop_Top + Row;
+                  V    : constant Tap := Tap_For (Y, SY, Down, L2.Height, Options.Chroma);
+                  Luma : constant Byte_Offset :=
+                    D1'First + Byte_Offset (Byte_Count (Y) * L1.Stride + Byte_Count (Info.Crop_Left));
+                  B0   : constant Byte_Offset := D2'First + Byte_Offset (Byte_Count (V.I0) * L2.Stride);
+                  B1   : constant Byte_Offset := D2'First + Byte_Offset (Byte_Count (V.I1) * L2.Stride);
+                  R0   : constant Byte_Offset := D3'First + Byte_Offset (Byte_Count (V.I0) * L3.Stride);
+                  R1   : constant Byte_Offset := D3'First + Byte_Offset (Byte_Count (V.I1) * L3.Stride);
+                  To   : constant Byte_Offset := Target'First + Byte_Offset (Byte_Count (Row) * Target_Stride);
+               begin
+                  for CX in Sum_Array'Range loop
+                     Cb (CX) := V.W0 * Natural (D2 (B0 + Byte_Offset (CX)))
+                                + V.W1 * Natural (D2 (B1 + Byte_Offset (CX)));
+                     Cr (CX) := V.W0 * Natural (D3 (R0 + Byte_Offset (CX)))
+                                + V.W1 * Natural (D3 (R1 + Byte_Offset (CX)));
+                  end loop;
+                  for Column in Taps'Range loop
+                     declare
+                        H : constant Tap := Taps (Column);
+                        At_Byte : constant Byte_Offset := 4 * Byte_Offset (Column);
+                     begin
+                        if Tabulated then
+                           To_RGB (Table, D1 (Luma + Byte_Offset (Column)),
+                                   Byte ((H.W0 * Cb (H.I0) + H.W1 * Cb (H.I1) + 8) / 16),
+                                   Byte ((H.W0 * Cr (H.I0) + H.W1 * Cr (H.I1) + 8) / 16), R, G, B);
+                        else
+                           To_RGB (Conv, Natural (D1 (Luma + Byte_Offset (Column))),
+                                   (H.W0 * Cb (H.I0) + H.W1 * Cb (H.I1) + 8) / 16,
+                                   (H.W0 * Cr (H.I0) + H.W1 * Cr (H.I1) + 8) / 16, R, G, B);
+                        end if;
+                        Row_Pixels (At_Byte) := R;
+                        Row_Pixels (At_Byte + 1) := G;
+                        Row_Pixels (At_Byte + 2) := B;
+                        Row_Pixels (At_Byte + 3) := 255;
+                     end;
+                  end loop;
+                  Target (To .. To + Row_Pixels'Length - 1) := Row_Pixels;
+               end;
+            end loop;
+         end Colour_Planes;
+
+         procedure Plane_1 (D1 : Byte_Array; L1 : Plane_Layout) is
+            procedure Plane_2 (D2 : Byte_Array; L2 : Plane_Layout) is
+               procedure Plane_3 (D3 : Byte_Array; L3 : Plane_Layout) is
+               begin
+                  Colour_Planes (D1, D2, D3, L1, L2, L3);
+               end Plane_3;
+            begin
+               Videolib.Frames.Read_Plane (Item, 3, Plane_3'Access);
+            end Plane_2;
+         begin
+            if Format = Gray_8 then
+               Gray (D1, L1);
+            else
+               Videolib.Frames.Read_Plane (Item, 2, Plane_2'Access);
+            end if;
+         end Plane_1;
+      begin
+         Sitings (Desc.Location, Across, Down);
+         Videolib.Frames.Read_Plane (Item, 1, Plane_1'Access);
+      end Convert_Direct;
 
       procedure Convert is
          Planes   : constant Plane_Number := Plane_Count (Format);
@@ -482,6 +604,7 @@ package body Videolib.Rendering is
    begin
       Result := (others => <>);
       Status := Ok;
+      Written := False;
       if Info.Interlaced then
          if Options.Interlace = Refuse_Interlaced then
             Fail (Report, Render_Interlaced, "interlaced picture: videolib does not deinterlace");
@@ -542,6 +665,18 @@ package body Videolib.Rendering is
       if Status /= Ok then
          return;
       end if;
+      if Direct and then Format in YUV420_8 | YUV422_8 | YUV444_8 | Gray_8
+        and then (not Options.Orient or else Info.Display = Videolib.Frames.Upright)
+        and then FW = OW and then FH = OH and then OW = VW and then OH = VH
+      then
+         Convert_Direct;
+         if Status = Ok then
+            Written := True;
+            Report.Width := FW;
+            Report.Height := FH;
+         end if;
+         return;
+      end if;
       Convert;
       if Status /= Ok then
          return;
@@ -580,9 +715,11 @@ package body Videolib.Rendering is
       Status  : out Status_Code;
       Options : Render_Options := Default_Options;
       Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits) is
+      None    : Byte_Array (1 .. 0);
+      Written : Boolean;
    begin
       Report := (others => <>);
-      Produce (Item, Result, Report, Status, Options, Bounds);
+      Produce (Item, Result, Report, Status, Options, Bounds, False, None, 0, Written);
       if Status /= Ok then
          Result := (others => <>);
          Report.Width := 0;
@@ -599,8 +736,9 @@ package body Videolib.Rendering is
       Options       : Render_Options := Default_Options;
       Bounds        : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits)
    is
-      W, H   : Natural;
-      Result : Imagelib.Image;
+      W, H    : Natural;
+      Result  : Imagelib.Image;
+      Written : Boolean;
    begin
       Report := (others => <>);
       Output_Size (Videolib.Frames.Info (Item), Options, W, H, Status);
@@ -615,10 +753,12 @@ package body Videolib.Rendering is
          Status := Invalid_Argument;
          return;
       end if;
-      Produce (Item, Result, Report, Status, Options, Bounds);
+      Produce (Item, Result, Report, Status, Options, Bounds, True, Target, Target_Stride, Written);
       if Status /= Ok then
          Report.Width := 0;
          Report.Height := 0;
+         return;
+      elsif Written then
          return;
       end if;
       for Row in 0 .. H - 1 loop

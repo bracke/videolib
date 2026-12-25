@@ -2,6 +2,27 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Performance, concurrency and memory (M18)
+
+- `Decoders.Configure` takes `Workers`: VP9 decodes tile columns and filters superblock phases in parallel,
+  VP8 filters macroblock rows as a wavefront, FFV1 decodes chroma-aligned slices in parallel, on
+  `Workers - 1` helper tasks started at Configure and joined at Close. Results, statuses and diagnostics are
+  those of the serial path, which stays the reference; work is charged before the parts start.
+  `Decoders.Helper_Tasks` and `Peak_Parallel_Parts` report them. The new capability `Parallel_Decoding` is
+  verified.
+- `Session_Options.Decode_Workers` and `Playback.Tasks`: a session's worker and its decoder's helpers count
+  against `Max_Workers` together (`Over_Limit` at Open).
+- Faster serial paths: VP9 unscaled inter prediction, tabulated transform angles and bit reversals, skipped
+  all-zero transform rows, block-wise coefficient clearing, the wide loop filter and output copies; VP8 inter
+  prediction fast paths; FFV1 line decoding and an inlined range coder; `Render_To` writes 8-bit planar frames directly with exact
+  separable chroma interpolation and `Videolib.Colour.Lookup` tables (equal to `Render`). Release builds
+  inline across units (`-gnatn`); every check stays on.
+- `make_benchmark_samples` (28 reproducible datasets, FFmpeg offline, pinned SHA-256) and a new
+  `benchmark_video` (demux, decode, render, end-to-end, first frame, seek, real-time drops, queue and memory
+  peaks; medians; targets; `--write`, `--json`, `--check-record`); docs/BENCHMARKS.md.
+- Tests M18-01..M18-04 and `check_all` lanes: repeated parallel runs, fuzzing with three workers, checks
+  kept in every build mode.
+
 ### Fragmented MP4 and compatibility closure (M17)
 
 - Movie fragments: `mvex`/`trex`/`mehd`, then `moof`, `mfhd`, `traf`, `tfhd`, `tfdt` and `trun` (versions 0

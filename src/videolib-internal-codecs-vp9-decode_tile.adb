@@ -1,27 +1,28 @@
 with Videolib.Internal.Codecs.VP9_Transforms;
 
 separate (Videolib.Internal.Codecs.VP9)
-procedure Decode_Tiles
+procedure Decode_Tile
   (Codec  : in out VP9_Decoder;
-   Env    : in out Environment;
+   Tile   : in out Tile_Context;
    Data   : Buffers.Byte_Array_Access;
    First  : Byte_Offset;
    Size   : Byte_Count;
-   Status : out Status_Code)
+   Area   : Tile_Area;
+   Result : out Tile_Result)
 is
    use type Interfaces.Integer_64;
    subtype Wide is Interfaces.Integer_64;
 
    H    : Frame_Header renames Codec.Header;
    P    : Prob_Context renames Codec.Probs;
-   C    : Symbol_Counts renames Codec.Counts;
+   C    : Symbol_Counts renames Tile.Counts;
    Grid : Mode_Grid renames Codec.Grid.all;
    Cur  : Picture renames Codec.Pool (Codec.Current);
    D    : Bool_Decoder;
 
    --  Raised on a non-conforming bitstream detected inside a tile; handled at the end of this procedure only.
    Bitstream_Error : exception;
-   Error_Detail    : String (1 .. 80);
+   Error_Detail    : Tile_Detail := [others => ' '];
    Error_Length    : Natural := 0;
 
    procedure Bad (Detail : String) is
@@ -37,7 +38,8 @@ is
 
    function Bit (B : Boolean) return Natural is (if B then 1 else 0);
 
-   MI_Col_Start, MI_Col_End : Natural := 0;
+   MI_Col_Start : constant Natural := Area.Col_Start;
+   MI_Col_End   : constant Natural := Area.Col_End;
 
    ---------------------------------------------------------------------------------------------------------------
    --  The block being decoded (sections 6.4.4 to 6.4.20).
@@ -258,7 +260,7 @@ is
             Segment_Id := Predicted;
          elsif Codec.Seg_Temporal then
             declare
-               Ctx  : constant Natural := Codec.Left_Seg_Pred (MI_Row) + Codec.Above_Seg_Pred (MI_Col);
+               Ctx  : constant Natural := Tile.Left_Seg_Pred (MI_Row) + Codec.Above_Seg_Pred (MI_Col);
                Flag : constant Boolean := Read_Bool (D, Codec.Seg_Pred (Ctx));
             begin
                Segment_Id := (if Flag then Predicted else Read_Tree (D, Segment_Tree, Prob_List (Codec.Seg_Tree)));
@@ -266,7 +268,7 @@ is
                   Codec.Above_Seg_Pred (MI_Col + I) := Bit (Flag);
                end loop;
                for I in 0 .. BH - 1 loop
-                  Codec.Left_Seg_Pred (MI_Row + I) := Bit (Flag);
+                  Tile.Left_Seg_Pred (MI_Row + I) := Bit (Flag);
                end loop;
             end;
          else
@@ -1117,6 +1119,8 @@ is
       Compound : constant Boolean := Ref_Frame (1) > Intra_Frame;
       Preds    : array (0 .. 1) of Sample_Block;
       Pl       : Plane renames Cur.Planes (Plane_Id);
+      --  Whether a single prediction was written to the frame directly (no rounding step applies to it).
+      Stored   : Boolean := False;
    begin
       for List in 0 .. Bit (Compound) loop
          declare
@@ -1185,7 +1189,131 @@ is
                Inter_Height : constant Positive := ((BH - 1) * Step_Y + 15) / 16 + 8;
                Intermediate : array (0 .. 135, 0 .. 63) of Integer;
                Row_Base     : constant Integer := Shift (Start_Y, 4) - 3;
+
+               --  An unscaled reference (steps of 16) gives every column the same horizontal phase and every row
+               --  the same vertical phase, and consecutive source positions: the same arithmetic as below, with the
+               --  phase fixed, only the rows the vertical pass reads, and copies where a phase is 0 (its filter
+               --  is the single tap 128 at position 3).
+               procedure Predict_Unscaled is
+                  FX      : constant Natural := Start_X mod 16;
+                  FY      : constant Natural := Start_Y mod 16;
+                  X_First : constant Integer := Shift (Start_X, 4) - 3;
+                  First_R : constant Natural := (if FY = 0 then 3 else 0);
+                  Last_R  : constant Natural := (if FY = 0 then BH + 2 else BH + 6);
+                  Inside  : constant Boolean := X_First >= 0 and then X_First + W - 1 + 7 <= Last_X;
+                  Taps_X  : array (0 .. 7) of Integer;
+                  Taps_Y  : array (0 .. 7) of Integer;
+                  Direct  : constant Boolean := not Compound;
+               begin
+                  if Direct and then FX = 0 and then FY = 0 and then Inside then
+                     --  A whole-sample single prediction is the reference rows themselves.
+                     for R in 0 .. BH - 1 loop
+                        declare
+                           Src_Row : constant Natural := Clip3 (0, Last_Y, Row_Base + 3 + R) * RP.Stride
+                             + X_First + 3;
+                           Dst_Row : constant Natural := (Y + R) * Pl.Stride + X;
+                        begin
+                           Pl.Data (Dst_Row .. Dst_Row + W - 1) := Source (Src_Row .. Src_Row + W - 1);
+                        end;
+                     end loop;
+                     Stored := True;
+                     return;
+                  end if;
+                  for T in 0 .. 7 loop
+                     Taps_X (T) := Subpel_Filters (Filter, FX, T);
+                     Taps_Y (T) := Subpel_Filters (Filter, FY, T);
+                  end loop;
+                  for R in First_R .. Last_R loop
+                     declare
+                        Src_Row : constant Natural := Clip3 (0, Last_Y, Row_Base + R) * RP.Stride;
+                     begin
+                        if FX = 0 then
+                           if Inside then
+                              for Col in 0 .. W - 1 loop
+                                 Intermediate (R, Col) := Integer (Source (Src_Row + X_First + 3 + Col));
+                              end loop;
+                           else
+                              for Col in 0 .. W - 1 loop
+                                 Intermediate (R, Col) :=
+                                   Integer (Source (Src_Row + Clip3 (0, Last_X, X_First + 3 + Col)));
+                              end loop;
+                           end if;
+                        elsif Inside then
+                           for Col in 0 .. W - 1 loop
+                              declare
+                                 At_X : constant Natural := Src_Row + X_First + Col;
+                                 Sum  : Integer := 0;
+                              begin
+                                 for T in 0 .. 7 loop
+                                    Sum := Sum + Taps_X (T) * Integer (Source (At_X + T));
+                                 end loop;
+                                 Intermediate (R, Col) := Integer (Clip_Pixel (Round2 (Sum, 7)));
+                              end;
+                           end loop;
+                        else
+                           for Col in 0 .. W - 1 loop
+                              declare
+                                 Sum : Integer := 0;
+                              begin
+                                 for T in 0 .. 7 loop
+                                    Sum := Sum + Taps_X (T)
+                                      * Integer (Source (Src_Row + Clip3 (0, Last_X, X_First + Col + T)));
+                                 end loop;
+                                 Intermediate (R, Col) := Integer (Clip_Pixel (Round2 (Sum, 7)));
+                              end;
+                           end loop;
+                        end if;
+                     end;
+                  end loop;
+                  if Direct then
+                     --  Intermediate values are already clipped pixels; the vertical pass clips its own.
+                     for R in 0 .. BH - 1 loop
+                        declare
+                           Dst_Row : constant Natural := (Y + R) * Pl.Stride + X;
+                        begin
+                           for Col in 0 .. W - 1 loop
+                              if FY = 0 then
+                                 Pl.Data (Dst_Row + Col) := Interfaces.Unsigned_8 (Intermediate (R + 3, Col));
+                              else
+                                 declare
+                                    Sum : Integer := 0;
+                                 begin
+                                    for T in 0 .. 7 loop
+                                       Sum := Sum + Taps_Y (T) * Intermediate (R + T, Col);
+                                    end loop;
+                                    Pl.Data (Dst_Row + Col) := Clip_Pixel (Round2 (Sum, 7));
+                                 end;
+                              end if;
+                           end loop;
+                        end;
+                     end loop;
+                     Stored := True;
+                     return;
+                  end if;
+                  for R in 0 .. BH - 1 loop
+                     if FY = 0 then
+                        for Col in 0 .. W - 1 loop
+                           Preds (List) (R, Col) := Intermediate (R + 3, Col);
+                        end loop;
+                     else
+                        for Col in 0 .. W - 1 loop
+                           declare
+                              Sum : Integer := 0;
+                           begin
+                              for T in 0 .. 7 loop
+                                 Sum := Sum + Taps_Y (T) * Intermediate (R + T, Col);
+                              end loop;
+                              Preds (List) (R, Col) := Integer (Clip_Pixel (Round2 (Sum, 7)));
+                           end;
+                        end loop;
+                     end if;
+                  end loop;
+               end Predict_Unscaled;
             begin
+               if Step_X = 16 and then Step_Y = 16 then
+                  Predict_Unscaled;
+                  goto Predicted;
+               end if;
                for R in 0 .. Inter_Height - 1 loop
                   declare
                      Src_Row : constant Natural := Clip3 (0, Last_Y, Row_Base + R) * RP.Stride;
@@ -1239,9 +1367,13 @@ is
                      end loop;
                   end;
                end loop;
+               <<Predicted>>
             end;
          end;
       end loop;
+      if Stored then
+         return;
+      end if;
       for R in 0 .. BH - 1 loop
          for Col in 0 .. W - 1 loop
             Pl.Data ((Y + R) * Pl.Stride + X + Col) :=
@@ -1312,6 +1444,10 @@ is
          Tx_Type := VP9_Transforms.Transform_Type'Val (Mode2txfm_Map (Y_Mode));
       end if;
 
+      --  Every position the scan does not reach is zero (section 6.4.24); the scan of a transform size is a
+      --  permutation of 0 .. Seg_Eob - 1, and token contexts read Token_Cache, never Tokens, so zeroing the
+      --  block first is the same as zeroing the positions after the last token.
+      Tokens (0 .. Seg_Eob - 1) := [others => 0];
       while Count < Seg_Eob loop
          declare
             Pos  : constant Natural := Scan_Position (Tx, Count);
@@ -1332,7 +1468,7 @@ is
                         Above := Natural'Max (Above, Codec.Above_Nonzero (Plane_Id) (X4 + I));
                      end if;
                      if Y4 + I < Max_Y then
-                        Left := Natural'Max (Left, Codec.Left_Nonzero (Plane_Id) (Y4 + I));
+                        Left := Natural'Max (Left, Tile.Left_Nonzero (Plane_Id) (Y4 + I));
                      end if;
                   end loop;
                   Ctx := Above + Left;
@@ -1413,9 +1549,6 @@ is
          end;
          Count := Count + 1;
       end loop;
-      for I in Count .. Seg_Eob - 1 loop
-         Tokens (Scan_Position (Tx, I)) := 0;
-      end loop;
       if Count > 0 then
          Eob_Total := Eob_Total + 1;
       end if;
@@ -1446,9 +1579,15 @@ is
          DC_Quant := Dc_Qlookup (0, Clip3 (0, 255, Q_Index + H.Delta_UV_DC));
          AC_Quant := Ac_Qlookup (0, Clip3 (0, 255, Q_Index + H.Delta_UV_AC));
       end if;
-      for I in 0 .. N0 * N0 - 1 loop
-         Block (I) := Wide (Tokens (I)) * Wide (AC_Quant) / Wide (Denom);
-      end loop;
+      if Denom = 1 then
+         for I in 0 .. N0 * N0 - 1 loop
+            Block (I) := Wide (Tokens (I)) * Wide (AC_Quant);
+         end loop;
+      else
+         for I in 0 .. N0 * N0 - 1 loop
+            Block (I) := Wide (Tokens (I)) * Wide (AC_Quant) / 2;
+         end loop;
+      end if;
       Block (0) := Wide (Tokens (0)) * Wide (DC_Quant) / Wide (Denom);
       VP9_Transforms.Inverse_2D (Block, Log2, Tx_Type, H.Lossless);
       for I in 0 .. N0 - 1 loop
@@ -1517,7 +1656,7 @@ is
                      end if;
                      for I in 0 .. Step - 1 loop
                         Codec.Above_Nonzero (Plane_Id) (Start_X / 4 + I) := Bit (Nonzero);
-                        Codec.Left_Nonzero (Plane_Id) (Start_Y / 4 + I) := Bit (Nonzero);
+                        Tile.Left_Nonzero (Plane_Id) (Start_Y / 4 + I) := Bit (Nonzero);
                      end loop;
                   end;
                   Block := Block + 1;
@@ -1593,7 +1732,7 @@ is
       begin
          for I in 0 .. Num8 - 1 loop
             Above := Above or else (Codec.Above_Part (Col + I) / 2 ** Offset) mod 2 = 1;
-            Left := Left or else (Codec.Left_Part (Row + I) / 2 ** Offset) mod 2 = 1;
+            Left := Left or else (Tile.Left_Part (Row + I) / 2 ** Offset) mod 2 = 1;
          end loop;
          Ctx := BSL * 4 + 2 * Bit (Left) + Bit (Above);
          for J in 0 .. 2 loop
@@ -1632,94 +1771,39 @@ is
       if B_Size = Block_8x8 or else Partition /= 3 then
          for I in 0 .. Num8 - 1 loop
             Codec.Above_Part (Col + I) := 15 / 2 ** B_Width_Log2_Lookup (Sub_Size);
-            Codec.Left_Part (Row + I) := 15 / 2 ** B_Height_Log2_Lookup (Sub_Size);
+            Tile.Left_Part (Row + I) := 15 / 2 ** B_Height_Log2_Lookup (Sub_Size);
          end loop;
       end if;
    end Decode_Partition;
-
-   function Tile_Offset (Tile : Natural; MIs : Natural; Log2 : Natural) return Natural is
-      SBs : constant Natural := (MIs + 7) / 8;
-   begin
-      return Natural'Min (((Tile * SBs) / 2 ** Log2) * 8, MIs);
-   end Tile_Offset;
-
-   Tile_Cols : constant Positive := 2 ** H.Tile_Cols_Log2;
-   Tile_Rows : constant Positive := 2 ** H.Tile_Rows_Log2;
-   Position  : Byte_Offset := First;
-   Remaining : Byte_Count := Size;
 
 begin
    pragma Assert
      ((for all Kind in Subpel_Filters'Range (1) =>
          (for all T in Subpel_Filters'Range (3) => Subpel_Filters (Kind, 0, T) = (if T = 3 then 128 else 0))),
       "phase 0 of every interpolation filter copies the sample");
-   Status := Ok;
-   for Pl in Plane_Index loop
-      Codec.Above_Nonzero (Pl).all := [others => 0];
-   end loop;
-   Codec.Above_Part.all := [others => 0];
-   Codec.Above_Seg_Pred.all := [others => 0];
-   for Tile_Row in 0 .. Tile_Rows - 1 loop
-      for Tile_Col in 0 .. Tile_Cols - 1 loop
-         declare
-            Last_Tile : constant Boolean := Tile_Row = Tile_Rows - 1 and then Tile_Col = Tile_Cols - 1;
-            Tile_Size : Byte_Count;
-            Row_Start : constant Natural := Tile_Offset (Tile_Row, H.MI_Rows, H.Tile_Rows_Log2);
-            Row_End   : constant Natural := Tile_Offset (Tile_Row + 1, H.MI_Rows, H.Tile_Rows_Log2);
-         begin
-            if Last_Tile then
-               Tile_Size := Remaining;
-            else
-               if Remaining < 4 then
-                  Fail (Env, Status, Codec_Bad_Bitstream, "tile size runs past the frame");
-                  return;
-               end if;
-               Tile_Size := 0;
-               for I in 0 .. 3 loop
-                  Tile_Size := Tile_Size * 256 + Byte_Count (Data (Position + Byte_Offset (I)));
-               end loop;
-               Position := Position + 4;
-               Remaining := Remaining - 4;
-               if Tile_Size > Remaining then
-                  Fail (Env, Status, Codec_Bad_Bitstream, "tile larger than the rest of the frame");
-                  return;
-               end if;
-            end if;
-            MI_Col_Start := Tile_Offset (Tile_Col, H.MI_Cols, H.Tile_Cols_Log2);
-            MI_Col_End := Tile_Offset (Tile_Col + 1, H.MI_Cols, H.Tile_Cols_Log2);
-            if not Init_Bool (D, Data, Position, Tile_Size) then
-               Fail (Env, Status, Codec_Bad_Bitstream, "tile is empty or has a set marker bit");
-               return;
-            end if;
-            declare
-               Row : Natural := Row_Start;
-               Col : Natural;
-            begin
-               while Row < Row_End loop
-                  for Pl in Plane_Index loop
-                     Codec.Left_Nonzero (Pl).all := [others => 0];
-                  end loop;
-                  Codec.Left_Part.all := [others => 0];
-                  Codec.Left_Seg_Pred.all := [others => 0];
-                  Work_Budget.Charge
-                    (Env.Work, Natural_64 ((MI_Col_End - MI_Col_Start + 7) / 8) * 6_144, Status);
-                  if Status /= Ok then
-                     return;
-                  end if;
-                  Col := MI_Col_Start;
-                  while Col < MI_Col_End loop
-                     Decode_Partition (Row, Col, Block_64x64);
-                     Col := Col + 8;
-                  end loop;
-                  Row := Row + 8;
-               end loop;
-            end;
-            Position := Position + Byte_Offset (Tile_Size);
-            Remaining := Remaining - Tile_Size;
-         end;
+   Result := (Failed => False, Length => 0, Detail => [others => ' ']);
+   if not Init_Bool (D, Data, First, Size) then
+      Bad ("tile is empty or has a set marker bit");
+   end if;
+   declare
+      Row : Natural := Area.Row_Start;
+      Col : Natural;
+   begin
+      while Row < Area.Row_End loop
+         for Pl in Plane_Index loop
+            Tile.Left_Nonzero (Pl).all := [others => 0];
+         end loop;
+         Tile.Left_Part.all := [others => 0];
+         Tile.Left_Seg_Pred.all := [others => 0];
+         Col := MI_Col_Start;
+         while Col < MI_Col_End loop
+            Decode_Partition (Row, Col, Block_64x64);
+            Col := Col + 8;
+         end loop;
+         Row := Row + 8;
       end loop;
-   end loop;
+   end;
 exception
    when Bitstream_Error =>
-      Fail (Env, Status, Codec_Bad_Bitstream, Error_Detail (1 .. Error_Length));
-end Decode_Tiles;
+      Result := (Failed => True, Length => Error_Length, Detail => Error_Detail);
+end Decode_Tile;

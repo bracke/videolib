@@ -14,6 +14,7 @@ package body Videolib.Internal.Codecs.FFV1 is
    use type Byte_Offset;
    use type Ada.Streams.Stream_Element;
    use type Videolib.Internal.Buffers.Byte_Array_Access;
+   use type Videolib.Internal.Worker_Pools.Pool_Access;
 
    package Buffers renames Videolib.Internal.Buffers;
    package Bits renames Videolib.Internal.Bit_Readers;
@@ -149,6 +150,9 @@ package body Videolib.Internal.Codecs.FFV1 is
    function Consumed (C : Range_Coder) return Byte_Offset is (C.Next - C.Start);
 
    --  Figure 19.
+   procedure Refill (C : in out Range_Coder)
+   with Inline;
+
    procedure Refill (C : in out Range_Coder) is
    begin
       if C.Span < 256 then
@@ -168,6 +172,9 @@ package body Videolib.Internal.Codecs.FFV1 is
    end Refill;
 
    --  Figure 20 with the transition tables One and Zero.
+   function Get_Rac (C : in out Range_Coder; State : in out Unsigned_8; One, Zero : Transition) return Boolean
+   with Inline;
+
    function Get_Rac (C : in out Range_Coder; State : in out Unsigned_8; One, Zero : Transition) return Boolean is
       Off : Natural;
    begin
@@ -493,6 +500,7 @@ package body Videolib.Internal.Codecs.FFV1 is
       Release_Storage (Codec);
       Codec.Track := Track;
       Codec.Account := Env.Account;
+      Codec.Workers := Env.Pool;
       if not Track.Video.Size_Known or else Track.Video.Coded_Width = 0 or else Track.Video.Coded_Height = 0 then
          Fail (Env, Status, Codec_Bad_Configuration, "the track gives no frame size");
          return;
@@ -590,6 +598,30 @@ package body Videolib.Internal.Codecs.FFV1 is
 
 
    type Raster_Flags is array (Natural range <>) of Boolean;
+
+   --  What decoding one slice's content needs, from its header.
+   type Slice_Plan is record
+      Coder     : Range_Coder;
+      Index     : Natural := 0;
+      Span      : Slice_Span;
+      PX, PY    : Natural := 0;
+      PW, PH    : Natural := 0;
+      Tables    : Slot_Tables := [others => 0];
+      Bit_Start : Byte_Offset := 1;
+   end record;
+
+   type Slice_Plans is array (Positive range <>) of Slice_Plan;
+
+   --  How one slice's content ended.
+   type Slice_Result is record
+      Failed : Boolean := False;
+      Code   : Diagnostic_Code := Codec_Bad_Bitstream;
+      Status : Status_Code := Ok;
+      Length : Natural := 0;
+      Detail : String (1 .. 80) := [others => ' '];
+   end record;
+
+   type Slice_Results is array (Positive range <>) of Slice_Result;
 
    --  Floor division by two (the >> 1 of section 3.8.2.4 on signed values).
    function Half (V : Integer) return Integer is ((V - V mod 2) / 2);
@@ -715,15 +747,17 @@ package body Videolib.Internal.Codecs.FFV1 is
       Status := Ok;
    end Initialise_Slice;
 
-   --  Decode the slice Span whose header the range coder C is positioned at (sections 4.5 to 4.8).
-   procedure Decode_Slice
+   --  Read the header of the slice Span whose range coder C is positioned at it (sections 4.5 and 4.6), check
+   --  it, prepare its context states and charge the work of its content; Plan then holds what decoding the
+   --  content needs (C positioned after the header).
+   procedure Read_Slice_Header
      (Codec  : in out FFV1_Decoder;
       Env    : in out Environment;
       C      : in out Range_Coder;
-      Data   : Buffers.Byte_Array_Access;
       Span   : Slice_Span;
       Key    : Boolean;
       Seen   : in out Raster_Flags;
+      Plan   : out Slice_Plan;
       Status : out Status_Code)
    is
       Header : State_Array (0 .. Context_Size - 1) := [others => 128];
@@ -732,10 +766,9 @@ package body Videolib.Internal.Codecs.FFV1 is
 
       SX, SY, SW, SH : Integer;
       Tables         : Slot_Tables;
-      Width_Bits     : constant Positive := (if Codec.RGB then Codec.Bits + 1 else Codec.Bits);
       Golomb         : constant Boolean := Codec.Coder_Type = 0;
-      R              : Bits.Reader (Data);
    begin
+      Plan := (others => <>);
       Status := Ok;
       SX := U;
       SY := U;
@@ -780,12 +813,112 @@ package body Videolib.Internal.Codecs.FFV1 is
          end loop;
       end loop;
 
+      Plan.Index := SY * Codec.Num_H + SX;
       declare
-         S  : Slice_Context renames Codec.Slices (SY * Codec.Num_H + SX);
          PX : constant Natural := SX * Codec.Width / Codec.Num_H;
          PW : constant Natural := (SX + SW) * Codec.Width / Codec.Num_H - PX;
          PY : constant Natural := SY * Codec.Height / Codec.Num_V;
          PH : constant Natural := (SY + SH) * Codec.Height / Codec.Num_V - PY;
+         HS : constant Positive := 2 ** Codec.Log2_H;
+         VS : constant Positive := 2 ** Codec.Log2_V;
+      begin
+         if PW = 0 or else PH = 0 then
+            Fail (Env, Status, Codec_Bad_Bitstream, "empty slice");
+            return;
+         elsif Codec.Chroma_Planes and then not Codec.RGB
+           and then (PX / HS + (PW + HS - 1) / HS > Codec.Planes (2).Width
+                     or else PY / VS + (PH + VS - 1) / VS > Codec.Planes (2).Height)
+         then
+            Fail (Env, Status, Codec_Bad_Bitstream, "slice chroma beyond the chroma plane");
+            return;
+         end if;
+         if Key then
+            Initialise_Slice (Codec, Codec.Slices (Plan.Index), Tables, SW, SH, Status);
+            if Status /= Ok then
+               return;
+            end if;
+         elsif not Codec.Slices (Plan.Index).Known or else Codec.Slices (Plan.Index).Width /= SW
+           or else Codec.Slices (Plan.Index).Height /= SH or else Codec.Slices (Plan.Index).Tables /= Tables
+         then
+            Fail (Env, Status, Codec_Bad_Bitstream, "a non-key slice differs from the slice before it");
+            return;
+         end if;
+
+         if Golomb then
+            --  The range-coded header ends in sentinel mode (section 3.8.1.1.1).
+            declare
+               Sentinel : Unsigned_8 := 129;
+               Ignored  : constant Boolean := Get_Rac (C, Sentinel, Codec.One_State, Codec.Zero_State);
+               pragma Unreferenced (Ignored);
+               At_Byte  : constant Byte_Offset := C.Start + Consumed (C) - 1;
+            begin
+               if C.Failed or else At_Byte > Span.Last + 1 then
+                  Fail (Env, Status, Codec_Bad_Bitstream, "slice header beyond the slice");
+                  return;
+               end if;
+               Plan.Bit_Start := At_Byte;
+            end;
+         end if;
+
+         Plan.Span := Span;
+         Plan.PX := PX;
+         Plan.PY := PY;
+         Plan.PW := PW;
+         Plan.PH := PH;
+         Plan.Tables := Tables;
+         Plan.Coder := C;
+         --  Every Line of the content is charged its width plus one work units (the serial decoder's charge).
+         declare
+            Units : Natural_64 := 0;
+         begin
+            if Codec.RGB then
+               Units := Natural_64 (PH) * 3 * (Natural_64 (PW) + 1);
+            else
+               Units := Natural_64 (PH) * (Natural_64 (PW) + 1);
+               if Codec.Chroma_Planes then
+                  Units := Units + 2 * Natural_64 ((PH + VS - 1) / VS) * (Natural_64 ((PW + HS - 1) / HS) + 1);
+               end if;
+            end if;
+            Work_Budget.Charge (Env.Work, Units, Status);
+         end;
+      end;
+   end Read_Slice_Header;
+
+   --  Decode the content of the slice Plan (sections 4.7 and 4.8). It writes only the slice's area of the
+   --  planes and its own context states, and records a failure in Result instead of reporting it.
+   procedure Decode_Slice_Content
+     (Codec  : in out FFV1_Decoder;
+      Data   : Buffers.Byte_Array_Access;
+      Plan   : in out Slice_Plan;
+      Result : out Slice_Result)
+   is
+      C          : Range_Coder renames Plan.Coder;
+      Width_Bits : constant Positive := (if Codec.RGB then Codec.Bits + 1 else Codec.Bits);
+      Golomb     : constant Boolean := Codec.Coder_Type = 0;
+      R          : Bits.Reader (Data);
+      Status     : Status_Code := Ok;
+
+      procedure Fail (Code : Diagnostic_Code; Detail : String; Code_Status : Status_Code := Malformed) is
+         Length : constant Natural := Natural'Min (Detail'Length, Result.Detail'Length);
+      begin
+         Result.Failed := True;
+         Result.Code := Code;
+         Result.Status := Code_Status;
+         Result.Length := Length;
+         Result.Detail (1 .. Length) := Detail (Detail'First .. Detail'First + Length - 1);
+         Status := Code_Status;
+      end Fail;
+   begin
+      Result := (others => <>);
+      if Golomb then
+         Bits.Restrict (R, Plan.Bit_Start, Plan.Span.Last);
+      end if;
+      declare
+         S  : Slice_Context renames Codec.Slices (Plan.Index);
+         PX : constant Natural := Plan.PX;
+         PW : constant Natural := Plan.PW;
+         PY : constant Natural := Plan.PY;
+         PH : constant Natural := Plan.PH;
          HS : constant Positive := 2 ** Codec.Log2_H;
          VS : constant Positive := 2 ** Codec.Log2_V;
          Run_Index : Natural := 0;
@@ -808,15 +941,26 @@ package body Videolib.Internal.Codecs.FFV1 is
                elsif X = -1 then (if Row >= 1 then Sample (0, Row - 1) else 0)
                elsif X >= W then Sample (W - 1, Row)
                else Sample (X, Row));
+            --  The neighbourhood of section 3.2 slides along the line: at X + 1 the left samples are the sample just
+            --  decoded and the old L_1, the top-left and top samples are the old top and top-right samples, so only
+            --  the new top-right and top-top samples are read (with the same borders as At_Point).
+            L_1 : Integer := At_Point (-1, Y);
+            L_2 : Integer := At_Point (-2, Y);
+            TL  : Integer := At_Point (-1, Y - 1);
+            T_1 : Integer := At_Point (0, Y - 1);
+            TR  : Integer := At_Point (1, Y - 1);
+            T_2 : Integer := At_Point (0, Y - 2);
          begin
             for X in 0 .. W - 1 loop
+               if X > 0 then
+                  L_2 := L_1;
+                  L_1 := Sample (X - 1, Y);
+                  TL := T_1;
+                  T_1 := TR;
+                  TR := At_Point (X + 1, Y - 1);
+                  T_2 := At_Point (X, Y - 2);
+               end if;
                declare
-                  L_1  : constant Integer := At_Point (X - 1, Y);
-                  T_1  : constant Integer := At_Point (X, Y - 1);
-                  TL   : constant Integer := At_Point (X - 1, Y - 1);
-                  TR   : constant Integer := At_Point (X + 1, Y - 1);
-                  L_2  : constant Integer := At_Point (X - 2, Y);
-                  T_2  : constant Integer := At_Point (X, Y - 2);
                   Ctx  : Integer := Q (0) ((L_1 - TL) mod 256) + Q (1) ((TL - T_1) mod 256)
                     + Q (2) ((T_1 - TR) mod 256) + Q (3) ((L_2 - L_1) mod 256) + Q (4) ((T_2 - T_1) mod 256);
                   Neg  : constant Boolean := Ctx < 0;
@@ -824,7 +968,7 @@ package body Videolib.Internal.Codecs.FFV1 is
                begin
                   Ctx := abs Ctx;
                   if Ctx >= Limit then
-                     Fail (Env, Status, Codec_Bad_Bitstream, "context beyond the context count");
+                     Fail (Codec_Bad_Bitstream, "context beyond the context count");
                      return;
                   end if;
                   if not Golomb then
@@ -873,7 +1017,6 @@ package body Videolib.Internal.Codecs.FFV1 is
                     Unsigned_16 ((Median (L_1, T_1, L_1 + T_1 - TL) + Diff) mod Modulus);
                end;
             end loop;
-            Work_Budget.Charge (Env.Work, Natural_64 (W) + 1, Status);
          end Decode_Line;
 
          procedure Decode_Plane (P : Plane_Index; K : Slot; OX, OY, W, H : Natural) is
@@ -885,42 +1028,6 @@ package body Videolib.Internal.Codecs.FFV1 is
             end loop;
          end Decode_Plane;
       begin
-         if PW = 0 or else PH = 0 then
-            Fail (Env, Status, Codec_Bad_Bitstream, "empty slice");
-            return;
-         elsif Codec.Chroma_Planes and then not Codec.RGB
-           and then (PX / HS + (PW + HS - 1) / HS > Codec.Planes (2).Width
-                     or else PY / VS + (PH + VS - 1) / VS > Codec.Planes (2).Height)
-         then
-            Fail (Env, Status, Codec_Bad_Bitstream, "slice chroma beyond the chroma plane");
-            return;
-         end if;
-         if Key then
-            Initialise_Slice (Codec, S, Tables, SW, SH, Status);
-            if Status /= Ok then
-               return;
-            end if;
-         elsif not S.Known or else S.Width /= SW or else S.Height /= SH or else S.Tables /= Tables then
-            Fail (Env, Status, Codec_Bad_Bitstream, "a non-key slice differs from the slice before it");
-            return;
-         end if;
-
-         if Golomb then
-            --  The range-coded header ends in sentinel mode (section 3.8.1.1.1).
-            declare
-               Sentinel : Unsigned_8 := 129;
-               Ignored  : constant Boolean := Get_Rac (C, Sentinel, Codec.One_State, Codec.Zero_State);
-               pragma Unreferenced (Ignored);
-               At_Byte  : constant Byte_Offset := C.Start + Consumed (C) - 1;
-            begin
-               if C.Failed or else At_Byte > Span.Last + 1 then
-                  Fail (Env, Status, Codec_Bad_Bitstream, "slice header beyond the slice");
-                  return;
-               end if;
-               Bits.Restrict (R, At_Byte, Span.Last);
-            end;
-         end if;
-
          if not Codec.RGB then
             Decode_Plane (1, 0, PX, PY, PW, PH);
             if Codec.Chroma_Planes and then Status = Ok then
@@ -955,21 +1062,22 @@ package body Videolib.Internal.Codecs.FFV1 is
          end if;
 
          if C.Failed or else R.Failed then
-            Fail (Env, Status, Codec_Bad_Bitstream, "slice content beyond the slice");
+            Fail (Codec_Bad_Bitstream, "slice content beyond the slice");
          elsif Golomb then
             --  Padding to a byte boundary is zero, and the content ends at the footer (section 4.5).
             while not Bits.Byte_Aligned (R) loop
                if Bits.Read_Flag (R) then
-                  Fail (Env, Status, Codec_Bad_Bitstream, "nonzero slice padding");
+                  Fail (Codec_Bad_Bitstream, "nonzero slice padding");
                   return;
                end if;
             end loop;
             if Bits.Bits_Left (R) /= 0 then
-               Fail (Env, Status, Codec_Bad_Bitstream, "bytes between the slice content and its footer");
+               Fail (Codec_Bad_Bitstream, "bytes between the slice content and its footer");
             end if;
          end if;
       end;
-   end Decode_Slice;
+   end Decode_Slice_Content;
+
 
    --  Locate the slices of a Frame from their footers and decode them (sections 4.4 and 4.9).
    procedure Decode_Frame
@@ -1047,15 +1155,70 @@ package body Videolib.Internal.Codecs.FFV1 is
       if Key then
          Release_Slices (Codec);
       end if;
-      for I in reverse 1 .. Count loop
-         if I /= Count then
-            Start (C, Data, Spans (I).First, Spans (I).Last);
+      --  The headers, in coded order (the spans were found from the end). Slice J's header is read only once
+      --  the slices before it were planned; a header that fails ends the frame there.
+      declare
+         Plans   : Slice_Plans (1 .. Count);
+         Results : Slice_Results (1 .. Count);
+         Planned : Natural := 0;
+         Failure : Status_Code := Ok;
+         Disjoint : Boolean := True;
+      begin
+         for J in 1 .. Count loop
+            declare
+               I : constant Positive := Count - J + 1;
+            begin
+               if J /= 1 then
+                  Start (C, Data, Spans (I).First, Spans (I).Last);
+               end if;
+               Read_Slice_Header (Codec, Env, C, Spans (I), Key, Seen, Plans (J), Failure);
+               exit when Failure /= Ok;
+               Planned := J;
+               --  A slice that starts between two chroma samples codes a chroma column or row its neighbour
+               --  codes too; such slices are decoded in order, as the later one's samples are kept.
+               if Codec.Chroma_Planes and then not Codec.RGB
+                 and then (Plans (J).PX mod 2 ** Codec.Log2_H /= 0 or else Plans (J).PY mod 2 ** Codec.Log2_V /= 0)
+               then
+                  Disjoint := False;
+               end if;
+            end;
+         end loop;
+         --  The contents: in coded order on the serial path, or at once when every slice writes its own samples
+         --  only (slices never overlap, each has its own states and predicts from its own area).
+         if Codec.Workers = null or else Planned < 2 or else not Disjoint then
+            for J in 1 .. Planned loop
+               Decode_Slice_Content (Codec, Data, Plans (J), Results (J));
+               exit when Results (J).Failed;
+            end loop;
+         else
+            declare
+               type Slice_Job is new Worker_Pools.Job with null record;
+
+               overriding procedure Run (Item : in out Slice_Job; Part : Natural);
+
+               overriding procedure Run (Item : in out Slice_Job; Part : Natural) is
+                  pragma Unreferenced (Item);
+               begin
+                  Decode_Slice_Content (Codec, Data, Plans (Part + 1), Results (Part + 1));
+               end Run;
+
+               Job : aliased Slice_Job;
+            begin
+               Worker_Pools.Execute (Codec.Workers.all, Job, Planned);
+            end;
          end if;
-         Decode_Slice (Codec, Env, C, Data, Spans (I), Key, Seen, Status);
-         if Status /= Ok then
+         --  The first failing slice in coded order, else the failing header, else the coverage.
+         for J in 1 .. Planned loop
+            if Results (J).Failed then
+               Fail (Env, Status, Results (J).Code, Results (J).Detail (1 .. Results (J).Length), Results (J).Status);
+               return;
+            end if;
+         end loop;
+         if Failure /= Ok then
+            Status := Failure;
             return;
          end if;
-      end loop;
+      end;
       if (for some S of Seen => not S) then
          Fail (Env, Status, Codec_Bad_Bitstream, "slices do not cover the slice raster");
       end if;
@@ -1136,9 +1299,15 @@ package body Videolib.Internal.Codecs.FFV1 is
                      O      : constant Plane_Layout := Output.Planes (P);
                   begin
                      for Row in 0 .. O.Height - 1 loop
-                        for Col in 0 .. O.Width - 1 loop
-                           Put (P, Row, Col, Integer (Source.Data (Row * Source.Width + Col)));
-                        end loop;
+                        declare
+                           To   : constant Byte_Offset := 1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride);
+                           From : constant Natural := Row * Source.Width;
+                        begin
+                           for Col in 0 .. O.Width - 1 loop
+                              Target (To + Byte_Offset (Col)) :=
+                                Ada.Streams.Stream_Element (Integer (Source.Data (From + Col)) mod 256);
+                           end loop;
+                        end;
                      end loop;
                   end;
                end loop;

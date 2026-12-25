@@ -72,7 +72,8 @@ package body Videolib_Tool_Support is
       Bounds   : Videolib.Limits.Limit_Set;
       Frames   : out Natural;
       Status   : out Videolib.Status_Code;
-      Exercise : Boolean := False)
+      Exercise : Boolean := False;
+      Workers  : Positive := 1)
    is
       use type Videolib.Status_Code;
       use type Videolib.Track_Id;
@@ -128,7 +129,7 @@ package body Videolib_Tool_Support is
             Status := Videolib.Invalid_State;
             return;
          end if;
-         Videolib.Decoders.Configure (D, Track, Videolib.Readers.Container (R), Bounds, Status);
+         Videolib.Decoders.Configure (D, Track, Videolib.Readers.Container (R), Bounds, Status, Workers => Workers);
       end;
       if Status /= Videolib.Ok then
          return;

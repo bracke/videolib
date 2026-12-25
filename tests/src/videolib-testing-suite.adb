@@ -11,6 +11,7 @@ with Videolib.Testing.Test_Playback;
 with Videolib.Testing.Test_Subtitles;
 with Videolib.Testing.Test_VP8;
 with Videolib.Testing.Test_VP9;
+with Videolib.Testing.Test_Parallel;
 with Videolib.Testing.Test_Core;
 with Videolib.Testing.Test_Foundation;
 with Videolib.Testing.Test_Y4M;
@@ -40,6 +41,7 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_VP8.Test);
       Add (Result, new Videolib.Testing.Test_VP9.Test);
       Add (Result, new Videolib.Testing.Test_Interop.Test);
+      Add (Result, new Videolib.Testing.Test_Parallel.Test);
       return Result;
    end All_Tests;
 

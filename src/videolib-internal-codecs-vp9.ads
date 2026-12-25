@@ -1,5 +1,6 @@
 with Interfaces;
 with Videolib.Internal.Codecs.VP9_Tables;
+with Videolib.Internal.Worker_Pools;
 
 --  @summary
 --  VP9 profile 0 decoder (VP9 Bitstream and Decoding Process Specification v0.7).
@@ -39,6 +40,11 @@ package Videolib.Internal.Codecs.VP9 is
    overriding procedure Reset (Codec : in out VP9_Decoder; Env : in out Environment);
 
    overriding procedure Close (Codec : in out VP9_Decoder);
+
+   --  Tile columns and loop filter superblock phases are decoded in parallel when a pool is given.
+   --  @param Codec The decoder.
+   --  @return True.
+   overriding function Uses_Workers (Codec : VP9_Decoder) return Boolean is (True);
 
 private
 
@@ -257,6 +263,19 @@ private
       Use_Prev_MVs    : Boolean := False;
    end record;
 
+   --  What one tile decoding part owns: its left contexts (cleared at each superblock row of a tile) and the
+   --  symbols it counted, summed over the parts for adaptation (section 8.4.2).
+   type Tile_Context is record
+      Counts        : Symbol_Counts;
+      Left_Nonzero  : Plane_Context_Lines;
+      Left_Part     : Context_Line_Access;
+      Left_Seg_Pred : Context_Line_Access;
+   end record;
+
+   --  One context per task that may decode tiles at once.
+   Max_Contexts : constant := Worker_Pools.Max_Helpers + 1;
+   type Tile_Context_Array is array (0 .. Max_Contexts - 1) of Tile_Context;
+
    type VP9_Decoder is new Codec_Decoder with record
       Track          : Videolib.Tracks.Track_Info;
       Account        : Memory_Budget.Account;
@@ -292,11 +311,12 @@ private
       Prev_Segments  : Segment_Grid_Access;
       Grid_Bytes     : Byte_Count := 0;
       Above_Nonzero  : Plane_Context_Lines;
-      Left_Nonzero   : Plane_Context_Lines;
       Above_Part     : Context_Line_Access;
-      Left_Part      : Context_Line_Access;
       Above_Seg_Pred : Context_Line_Access;
-      Left_Seg_Pred  : Context_Line_Access;
+      --  Tile contexts in use (1 plus the pool's helpers) and the pool (null: the serial reference path).
+      Contexts       : Positive := 1;
+      Tiles          : Tile_Context_Array;
+      Workers        : Worker_Pools.Pool_Access := null;
    end record;
 
 end Videolib.Internal.Codecs.VP9;

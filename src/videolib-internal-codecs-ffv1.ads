@@ -1,5 +1,6 @@
 with Interfaces;
 with Videolib.Pixel_Formats;
+with Videolib.Internal.Worker_Pools;
 
 --  FFV1 version 3 (RFC 9043): 8-bit YCbCr 4:2:0, 4:2:2 and 4:4:4, gray and RGB without an extra plane, Golomb-Rice
 --  and both range coder modes, slices with their footers and CRCs. The configuration record comes from the
@@ -30,6 +31,11 @@ package Videolib.Internal.Codecs.FFV1 is
    overriding procedure Reset (Codec : in out FFV1_Decoder; Env : in out Environment);
 
    overriding procedure Close (Codec : in out FFV1_Decoder);
+
+   --  The slices of a frame are decoded in parallel when a pool is given and their chroma areas are disjoint.
+   --  @param Codec The decoder.
+   --  @return True.
+   overriding function Uses_Workers (Codec : FFV1_Decoder) return Boolean is (True);
 
    --  The CRC of RFC 9043 section 4.9.3: polynomial 0x104C11DB7, initial value 0, no inversion, most
    --  significant bit first. A configuration record or slice is intact when the CRC of all its bytes is 0.
@@ -132,6 +138,8 @@ private
       Plane_Bytes   : Byte_Count := 0;
       Slices        : Slice_Context_Access;
       Format        : Videolib.Pixel_Formats.Pixel_Format := Videolib.Pixel_Formats.Gray_8;
+      --  The decoder's helper tasks, or null for the serial reference path.
+      Workers       : Worker_Pools.Pool_Access := null;
    end record;
 
 end Videolib.Internal.Codecs.FFV1;

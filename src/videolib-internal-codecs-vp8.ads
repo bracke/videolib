@@ -1,5 +1,6 @@
 with Interfaces;
 with Videolib.Internal.Codecs.VP8_Tables;
+with Videolib.Internal.Worker_Pools;
 
 --  @summary
 --  VP8 decoder (RFC 6386).
@@ -38,6 +39,11 @@ package Videolib.Internal.Codecs.VP8 is
    overriding procedure Reset (Codec : in out VP8_Decoder; Env : in out Environment);
 
    overriding procedure Close (Codec : in out VP8_Decoder);
+
+   --  The loop filter runs as a row wavefront when a pool is given.
+   --  @param Codec The decoder.
+   --  @return True.
+   overriding function Uses_Workers (Codec : VP8_Decoder) return Boolean is (True);
 
 private
 
@@ -133,6 +139,8 @@ private
       Delta_Enabled  : Boolean := False;
       Ref_Delta      : Delta_Values := [others => 0];
       Mode_Delta     : Delta_Values := [others => 0];
+      --  The decoder's helper tasks, or null for the serial reference path.
+      Workers : Worker_Pools.Pool_Access := null;
    end record;
 
 end Videolib.Internal.Codecs.VP8;

@@ -35,6 +35,12 @@ Every reader and decoder owns a session `Memory_Budget.Account` (a protected led
 `Work_Budget.Budget`. Storage is reserved before it is allocated and released on every path; a failed
 allocation rolls the reservation back. See SECURITY.md.
 
+Concurrency is bounded the same way. `Videolib.Internal.Worker_Pools` keeps a fixed set of helper tasks per
+decoder, started at Configure and joined at Close; a decoder hands it the independent parts of one frame
+(VP9 tile columns and loop-filter phases, VP8 loop-filter rows with `Progress` waits, FFV1 slices) and runs
+parts itself too. Parts are taken in increasing order and the lowest-numbered failure wins, so outcomes do
+not depend on scheduling; the proofs of independence are in SPECIFICATION.md.
+
 ## Privacy of construction
 
 Frames and packets are tagged private types. Internal units build and update them through the bridge
@@ -58,7 +64,7 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Frames` | decoded frames |
 | `Videolib.Readers` | the demultiplexing facade |
 | `Videolib.Decoders` | the decoding facade |
-| `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs |
+| `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, row copies |
 
 Packages of later milestones (`Videolib.Rendering`, `Videolib.Seeking`, `Videolib.Thumbnails`,
 `Videolib.Playback`, `Videolib.Subtitles`) are listed with their milestones in ROADMAP.md.

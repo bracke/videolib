@@ -1,3 +1,4 @@
+with Videolib.Internal.Row_Copies;
 with Ada.Unchecked_Deallocation;
 with Videolib.Colour;
 with Videolib.Diagnostics;
@@ -9,7 +10,10 @@ with Videolib.Internal.Packet_Bridge;
 
 package body Videolib.Internal.Codecs.VP8 is
 
+   procedure Copy_Row is new Videolib.Internal.Row_Copies (Natural, Interfaces.Unsigned_8, Pixel_Array);
+
    use type Ada.Streams.Stream_Element;
+   use type Videolib.Internal.Worker_Pools.Pool_Access;
    use type Ada.Streams.Stream_Element_Offset;
    use type Buffers.Byte_Array_Access;
    use Videolib.Diagnostics;
@@ -647,13 +651,51 @@ package body Videolib.Internal.Codecs.VP8 is
       IX : constant Integer := X + (Vector.Col - FX) / 8;
       IY : constant Integer := Y + (Vector.Row - FY) / 8;
 
+      --  Whether the six-tap window of every sample lies inside the reference, so no position needs clamping.
+      Inside : constant Boolean :=
+        IX >= 2 and then IY >= 2 and then IX + W + 2 < Ref.Width and then IY + H + 2 < Ref.Height;
+
       function Fetch (C, R : Integer) return Integer is
-        (Integer (Ref.Data (Clamp (R, 0, Ref.Height - 1) * Ref.Width + Clamp (C, 0, Ref.Width - 1))));
+        (if Inside then Integer (Ref.Data (R * Ref.Width + C))
+         else Integer (Ref.Data (Clamp (R, 0, Ref.Height - 1) * Ref.Width + Clamp (C, 0, Ref.Width - 1))));
+
+      --  The first pass at (C, R) of the window (rows two above to three below the block).
+      function Horizontal (C, R : Integer) return Integer is
+         Sum : Integer := 64;
+      begin
+         for K in Filter_Taps'Range loop
+            Sum := Sum + Fetch (IX + C + K - 2, IY + R - 2) * Taps (FX) (K);
+         end loop;
+         return Integer (Clamp_255 (Shift (Sum, 7)));
+      end Horizontal;
    begin
+      pragma Assert ((for all K in Filter_Taps'Range => Taps (0) (K) = (if K = 2 then 128 else 0)),
+                     "phase 0 of both filter tables is the sample itself");
+      --  Phase 0 is the single tap 128, which (128 v + 64) >> 7 = v leaves unchanged: a pass with phase 0 is a copy
+      --  and is skipped, giving the samples of the two-pass filter exactly.
       if FX = 0 and then FY = 0 then
+         if IX >= 0 and then IY >= 0 and then IX + W <= Ref.Width and then IY + H <= Ref.Height then
+            --  Rows of the reference itself.
+            for R in 0 .. H - 1 loop
+               declare
+                  From : constant Natural := (IY + R) * Ref.Width + IX;
+                  To   : constant Natural := (Y + R) * Dst.Width + X;
+               begin
+                  Dst.Data (To .. To + W - 1) := Ref.Data (From .. From + W - 1);
+               end;
+            end loop;
+         else
+            for R in 0 .. H - 1 loop
+               for C in 0 .. W - 1 loop
+                  Dst.Data ((Y + R) * Dst.Width + X + C) := Interfaces.Unsigned_8 (Fetch (IX + C, IY + R));
+               end loop;
+            end loop;
+         end if;
+         return;
+      elsif FY = 0 then
          for R in 0 .. H - 1 loop
             for C in 0 .. W - 1 loop
-               Dst.Data ((Y + R) * Dst.Width + X + C) := Interfaces.Unsigned_8 (Fetch (IX + C, IY + R));
+               Dst.Data ((Y + R) * Dst.Width + X + C) := Interfaces.Unsigned_8 (Horizontal (C, R + 2));
             end loop;
          end loop;
          return;
@@ -666,11 +708,7 @@ package body Videolib.Internal.Codecs.VP8 is
          --  First pass: horizontal filter over the rows two above to three below the block.
          for R in Window'Range (1) loop
             for C in Window'Range (2) loop
-               Sum := 64;
-               for K in Filter_Taps'Range loop
-                  Sum := Sum + Fetch (IX + C + K - 2, IY + R - 2) * Taps (FX) (K);
-               end loop;
-               Temp (R, C) := Integer (Clamp_255 (Shift (Sum, 7)));
+               Temp (R, C) := (if FX = 0 then Fetch (IX + C, IY + R - 2) else Horizontal (C, R));
             end loop;
          end loop;
          --  Second pass: vertical filter.
@@ -1728,15 +1766,59 @@ package body Videolib.Internal.Codecs.VP8 is
             end loop;
          end loop;
          if Filter_Level > 0 then
-            for Row in 0 .. Rows - 1 loop
-               Work_Budget.Charge (Env.Work, Natural_64 (Cols) * 256, Status);
-               if Status /= Ok then
-                  return;
-               end if;
-               for Col in 0 .. Cols - 1 loop
-                  Filter_Macroblock (Row, Col);
+            Work_Budget.Charge (Env.Work, Natural_64 (Rows) * Natural_64 (Cols) * 256, Status);
+            if Status /= Ok then
+               return;
+            end if;
+            if Codec.Workers = null or else Rows < 2 then
+               --  The serial reference path: macroblocks in raster order (RFC 6386 section 15).
+               for Row in 0 .. Rows - 1 loop
+                  for Col in 0 .. Cols - 1 loop
+                     Filter_Macroblock (Row, Col);
+                  end loop;
                end loop;
-            end loop;
+            else
+               --  A row wavefront. Filtering macroblock (r, c) reads and writes samples of its own area and of the
+               --  four before its left and top edges only (luma rows 16r - 4 .. 16r + 15, columns 16c - 4 ..
+               --  16c + 15, chroma likewise at 8), so it shares samples only with macroblocks whose row and column
+               --  each differ by at most 1. Row r filters macroblock c once row r - 1 has finished macroblock
+               --  c + 1 (or its whole row): every macroblock that shares samples with (r, c) and comes before it in
+               --  raster order is then done, and the ones of row r - 1 still running are at c + 2 or beyond, which
+               --  share none. The samples are therefore those of the raster order.
+               declare
+                  Done : Worker_Pools.Progress (Last_Part => Rows - 1);
+
+                  type Row_Job is new Worker_Pools.Job with null record;
+
+                  overriding procedure Run (Item : in out Row_Job; Part : Natural);
+
+                  overriding procedure Run (Item : in out Row_Job; Part : Natural) is
+                     pragma Unreferenced (Item);
+                     --  What row Part - 1 had finished when last asked.
+                     Above : Natural := 0;
+                  begin
+                     for Col in 0 .. Cols - 1 loop
+                        if Part > 0 and then Above < Natural'Min (Col + 2, Cols) then
+                           Worker_Pools.Wait (Done, Part - 1, Natural'Min (Col + 2, Cols), Above);
+                        end if;
+                        Filter_Macroblock (Part, Col);
+                        --  Published every four macroblocks and at the row's end: a waiter only waits longer.
+                        if (Col + 1) mod 4 = 0 or else Col = Cols - 1 then
+                           Worker_Pools.Publish (Done, Part, Col + 1);
+                        end if;
+                     end loop;
+                  exception
+                     when others =>
+                        --  Release the next row before the pool re-raises this in the caller.
+                        Worker_Pools.Publish (Done, Part, Cols);
+                        raise;
+                  end Run;
+
+                  Job : aliased Row_Job;
+               begin
+                  Worker_Pools.Execute (Codec.Workers.all, Job, Rows);
+               end;
+            end if;
          end if;
       end;
 
@@ -1789,6 +1871,7 @@ package body Videolib.Internal.Codecs.VP8 is
       Release_Storage (Codec);
       Codec.Track := Track;
       Codec.Account := Env.Account;
+      Codec.Workers := Env.Pool;
       Codec.Has_Key := False;
       Status := Ok;
    end Configure;
@@ -1843,10 +1926,13 @@ package body Videolib.Internal.Codecs.VP8 is
                   O      : constant Plane_Layout := Output.Planes (Plane_Number (P));
                begin
                   for Row in 0 .. O.Height - 1 loop
-                     for Col in 0 .. O.Width - 1 loop
-                        Target (1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride + Byte_Count (Col))) :=
-                          Ada.Streams.Stream_Element (Source.Data (Row * Source.Width + Col));
-                     end loop;
+                     declare
+                        To   : constant Byte_Offset := 1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride);
+                        From : constant Natural := Row * Source.Width;
+                     begin
+                        Copy_Row (Source.Data (From .. From + O.Width - 1),
+                                  Target (To .. To + Byte_Offset (O.Width) - 1));
+                     end;
                   end loop;
                end;
             end loop;

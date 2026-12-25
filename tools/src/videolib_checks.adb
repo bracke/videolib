@@ -285,6 +285,85 @@ package body Videolib_Checks is
       return Result;
    end Unlisted_Codes;
 
+   function Weakened_Project (Project : String) return Findings is
+      Result : Findings;
+      Common : constant Natural := Index (Project, "Common_Switches :=");
+      Use_Clause : constant String := "for Default_Switches (""Ada"") use";
+      From   : Positive := Project'First;
+   begin
+      if Common = 0 then
+         Result.Append ("videolib.gpr: no Common_Switches");
+      else
+         declare
+            Stop : constant Natural := Index (Project (Common .. Project'Last), ";");
+            List : constant String := Project (Common .. (if Stop = 0 then Project'Last else Stop));
+         begin
+            for Switch of String_Vectors.Vector'["""-gnata""", """-gnato""", """-gnatVa"""] loop
+               if Index (List, Switch) = 0 then
+                  Result.Append ("videolib.gpr: Common_Switches lacks " & Switch);
+               end if;
+            end loop;
+         end;
+      end if;
+      loop
+         declare
+            At_Use : constant Natural := Index (Project (From .. Project'Last), Use_Clause);
+         begin
+            exit when At_Use = 0;
+            declare
+               After : constant Positive := At_Use + Use_Clause'Length;
+            begin
+               if Index (Project (After .. Project'Last), "Common_Switches") /= After + 1 then
+                  Result.Append ("videolib.gpr: a build mode's switches do not start from Common_Switches");
+               end if;
+               From := After;
+            end;
+         end;
+      end loop;
+      for Switch of String_Vectors.Vector'["""-gnatp""", """-gnato0""", """-gnatVn"""] loop
+         if Index (Project, Switch) > 0 then
+            Result.Append ("videolib.gpr: " & Switch & " suppresses checks");
+         end if;
+      end loop;
+      return Result;
+   end Weakened_Project;
+
+   function Weakened_Source (Text : String; Name : String) return Findings is
+      Lower  : constant String := Ada.Characters.Handling.To_Lower (Text);
+      Result : Findings;
+      From   : Positive := Lower'First;
+   begin
+      if Index (Lower, "pragma suppress") > 0 then
+         Result.Append (Name & ": pragma Suppress");
+      end if;
+      loop
+         declare
+            At_Policy : constant Natural := Index (Lower (From .. Lower'Last), "assertion_policy");
+         begin
+            exit when At_Policy = 0;
+            declare
+               Stop : constant Natural := Index (Lower (At_Policy .. Lower'Last), ";");
+            begin
+               if Index (Lower (At_Policy .. (if Stop = 0 then Lower'Last else Stop)), "ignore") > 0 then
+                  Result.Append (Name & ": an Assertion_Policy ignores assertions");
+               end if;
+               From := At_Policy + 1;
+            end;
+         end;
+      end loop;
+      return Result;
+   end Weakened_Source;
+
+   --  Text with the first occurrence of Old replaced by New_Text (Text itself when Old does not occur).
+   function Replace (Text, Old, New_Text : String) return String is
+      At_Old : constant Natural := Index (Text, Old);
+   begin
+      if At_Old = 0 then
+         return Text;
+      end if;
+      return Text (Text'First .. At_Old - 1) & New_Text & Text (At_Old + Old'Length .. Text'Last);
+   end Replace;
+
    function Self_Test return Findings is
       Result : Findings;
       Plan   : constant String := "### M9" & LF & "- M9-01: one" & LF & "- M9-02: two" & LF & "- M8-01: other" & LF;
@@ -325,6 +404,26 @@ package body Videolib_Checks is
       end if;
       if Unlisted_Codes ("`ok`").Is_Empty then
          Result.Append ("an unlisted status or diagnostic is not rejected");
+      end if;
+      declare
+         Good : constant String :=
+           "Common_Switches := (""-gnat2022"", ""-gnata"", ""-gnato"", ""-gnatVa"");" & LF
+           & "for Default_Switches (""Ada"") use Common_Switches & (""-O2"");" & LF;
+      begin
+         if not Weakened_Project (Good).Is_Empty
+           or else Weakened_Project (Replace (Good, """-gnato"", ", "")).Is_Empty
+           or else Weakened_Project (Replace (Good, "use Common_Switches &", "use")).Is_Empty
+           or else Weakened_Project (Replace (Good, """-O2""", """-O2"", ""-gnatp""")).Is_Empty
+         then
+            Result.Append ("weakened project checks are not rejected");
+         end if;
+      end;
+      if not Weakened_Source ("pragma Assertion_Policy (Check);", "a.adb").Is_Empty
+        or else Weakened_Source ("pragma Suppress (All_Checks);", "a.adb").Is_Empty
+        or else Weakened_Source ("PRAGMA SUPPRESS (Range_Check);", "a.adb").Is_Empty
+        or else Weakened_Source ("pragma Assertion_Policy (Pre => Ignore);", "a.adb").Is_Empty
+      then
+         Result.Append ("suppressed checks in a source are not rejected");
       end if;
       return Result;
    end Self_Test;

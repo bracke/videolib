@@ -36,6 +36,15 @@ package Videolib_Checks is
    --  The status and diagnostic code images that ERRORS.md (Doc) does not list as `image`.
    function Unlisted_Codes (Doc : String) return Findings;
 
+   --  What weakens the run-time checks in the library project (Project, the text of videolib.gpr): a build mode
+   --  whose switches do not start from Common_Switches, Common_Switches without -gnata, -gnato or -gnatVa, or
+   --  a switch that suppresses checks (-gnatp, -gnato0, -gnatVn).
+   function Weakened_Project (Project : String) return Findings;
+
+   --  What weakens the run-time checks in one source (Text, file Name): pragma Suppress or an
+   --  Assertion_Policy that ignores assertions.
+   function Weakened_Source (Text : String; Name : String) return Findings;
+
    --  Run every check against mutated inputs; the findings are the mutations a check failed to reject.
    function Self_Test return Findings;
 

@@ -269,4 +269,50 @@ package body Videolib.Colour is
 
    function Is_Identity (Item : Conversion) return Boolean is (Item.Identity);
 
+   procedure Prepare_Lookup (Item : Conversion; Result : out Lookup; Usable : out Boolean) is
+      Bound : constant Long_Long_Integer := 2 ** 29;
+
+      function Term (Value : Long_Long_Integer) return Integer is
+      begin
+         if abs Value >= Bound then
+            Usable := False;
+            return 0;
+         end if;
+         return Integer (Value);
+      end Term;
+   begin
+      Result := (others => <>);
+      Usable := Item.Depth = 8 and then not Item.Identity and then not Item.YCgCo;
+      if not Usable then
+         return;
+      end if;
+      for V in Byte loop
+         declare
+            Luma : constant Long_Long_Integer := Item.Y_Scale * Long_Long_Integer (Integer (V) - Item.Y_Offset);
+            D    : constant Long_Long_Integer := Long_Long_Integer (Integer (V) - Item.C_Offset);
+         begin
+            --  To_RGB: R = Luma + Cr_R Dr + Half, G = Luma - Cb_G Db - Cr_G Dr + Half, B = Luma + Cb_B Db + Half.
+            Result.Luma (V) := Term (Luma + One / 2);
+            Result.R_Cr (V) := Term (Item.Cr_R * D);
+            Result.G_Cb (V) := Term (-(Item.Cb_G * D));
+            Result.G_Cr (V) := Term (-(Item.Cr_G * D));
+            Result.B_Cb (V) := Term (Item.Cb_B * D);
+         end;
+      end loop;
+   end Prepare_Lookup;
+
+   --  Clamp (Shift_Down (Value)) for a term sum: a negative sum is below 0 after the floor division, one at or
+   --  above 256 * 65536 is above 255, and the others divide exactly as Shift_Down.
+   function To_Byte (Value : Integer) return Byte is
+     (if Value < 0 then 0 elsif Value >= 256 * 65_536 then 255 else Byte (Value / 65_536))
+   with Inline;
+
+   procedure To_RGB (Table : Lookup; Y, Cb, Cr : Byte; R, G, B : out Byte) is
+      L : constant Integer := Table.Luma (Y);
+   begin
+      R := To_Byte (L + Table.R_Cr (Cr));
+      G := To_Byte (L + Table.G_Cb (Cb) + Table.G_Cr (Cr));
+      B := To_Byte (L + Table.B_Cb (Cb));
+   end To_RGB;
+
 end Videolib.Colour;

@@ -27,7 +27,10 @@ with Videolib_Tool_Support;
 --  Videolib.Limits.Fuzz_Limits. A run fails when any input raises an exception or takes longer than the
 --  per-input time bound; the failing input is written to tests/fixtures/generated/ for reproduction.
 --
---     alr --chdir=tools exec -- ./bin/fuzz_video [--iterations N] [--seed S] [--vp9 DIRECTORY]
+--     alr --chdir=tools exec -- ./bin/fuzz_video [--iterations N] [--seed S] [--workers W] [--vp9 DIRECTORY]
+--
+--  With --workers, every decode runs with W decoding tasks (Videolib.Decoders.Configure), so the parallel paths
+--  of VP8, VP9 and FFV1 see the mutated inputs; Fuzz_Limits allow up to three.
 --
 --  With --vp9, the seeds are instead the VP9 conformance streams of Videolib_Fixtures.External.VP9_Fuzz_Seeds
 --  in DIRECTORY (the corpus fetch_vectors fills); a missing seed fails the run.
@@ -49,6 +52,7 @@ procedure Fuzz_Video is
 
    Iterations : Natural := 200;
    Seed       : Unsigned_64 := 16#5EED#;
+   Workers    : Positive := 1;
    Bound      : constant Ada.Real_Time.Time_Span := Ada.Real_Time.Seconds (5);
    Failures   : Natural := 0;
    Runs       : Natural := 0;
@@ -277,7 +281,8 @@ procedure Fuzz_Video is
          begin
             Runs := Runs + 1;
             begin
-               Videolib_Tool_Support.Decode_All (Input, Videolib.Limits.Fuzz_Limits, Frames, Status, Exercise => True);
+               Videolib_Tool_Support.Decode_All
+                 (Input, Videolib.Limits.Fuzz_Limits, Frames, Status, Exercise => True, Workers => Workers);
                Exercise_Subtitles (Input);
                Exercise_Forward (Input);
                if Ada.Real_Time.Clock - Start > Bound then
@@ -318,11 +323,14 @@ begin
       elsif Ada.Command_Line.Argument (Index) = "--seed" and then Index < Ada.Command_Line.Argument_Count then
          Seed := Unsigned_64'Value (Ada.Command_Line.Argument (Index + 1));
          Index := Index + 2;
+      elsif Ada.Command_Line.Argument (Index) = "--workers" and then Index < Ada.Command_Line.Argument_Count then
+         Workers := Positive'Value (Ada.Command_Line.Argument (Index + 1));
+         Index := Index + 2;
       elsif Ada.Command_Line.Argument (Index) = "--vp9" and then Index < Ada.Command_Line.Argument_Count then
          VP9_Directory := Ada.Strings.Unbounded.To_Unbounded_String (Ada.Command_Line.Argument (Index + 1));
          Index := Index + 2;
       else
-         Ada.Text_IO.Put_Line ("usage: fuzz_video [--iterations N] [--seed S] [--vp9 DIRECTORY]");
+         Ada.Text_IO.Put_Line ("usage: fuzz_video [--iterations N] [--seed S] [--workers W] [--vp9 DIRECTORY]");
          Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
          return;
       end if;

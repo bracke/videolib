@@ -5,6 +5,7 @@ with Videolib.Packets;
 with Videolib.Tracks;
 with Videolib.Internal.Memory_Budget;
 with Videolib.Internal.Work_Budget;
+with Videolib.Internal.Worker_Pools;
 
 --  @summary
 --  The interface every codec implementation provides to Videolib.Decoders.
@@ -23,6 +24,8 @@ package Videolib.Internal.Codecs is
       Work        : Work_Budget.Budget;
       Diagnostics : Videolib.Diagnostics.Diagnostic_List;
       Container   : Container_Kind := Unknown_Container;
+      --  The decoder's helper tasks, or null for the serial reference path.
+      Pool        : Worker_Pools.Pool_Access := null;
    end record;
 
    --  Receives decoded frames in presentation order.
@@ -59,6 +62,9 @@ package Videolib.Internal.Codecs is
 
    --  Release everything.
    procedure Close (Codec : in out Codec_Decoder) is abstract;
+
+   --  Whether the codec splits a picture into parts it can decode in parallel (Env.Pool).
+   function Uses_Workers (Codec : Codec_Decoder) return Boolean is (False);
 
    --  The most frames one packet may emit (bounds the output queue overshoot).
    function Max_Outputs_Per_Packet (Codec : Codec_Decoder) return Positive is (1);

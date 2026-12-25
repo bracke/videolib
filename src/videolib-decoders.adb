@@ -1,3 +1,4 @@
+with Ada.Unchecked_Deallocation;
 with Videolib.Pixel_Formats;
 with Videolib.Internal.Codecs.Factory;
 with Videolib.Internal.Frame_Bridge;
@@ -9,6 +10,9 @@ package body Videolib.Decoders is
    use Videolib.Internal;
    use type Videolib.Pixel_Formats.Frame_Layout;
    use type Videolib.Internal.Codecs.Codec_Access;
+   use type Videolib.Internal.Worker_Pools.Pool_Access;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Worker_Pools.Pool, Worker_Pools.Pool_Access);
 
    --  Appends emitted frames to the decoder's queue, stamping generation and sequence.
    type Queue_Sink (Owner : not null access Decoder) is limited new Codecs.Frame_Sink with null record;
@@ -37,7 +41,8 @@ package body Videolib.Decoders is
       Container : Container_Kind;
       Bounds    : Videolib.Limits.Limit_Set;
       Status    : out Status_Code;
-      Token     : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token)
+      Token     : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
+      Workers   : Positive := 1)
    is
       use type Videolib.Tracks.Track_Kind;
    begin
@@ -46,6 +51,9 @@ package body Videolib.Decoders is
          return;
       elsif not Videolib.Limits.Is_Valid (Bounds) then
          Status := Invalid_Argument;
+         return;
+      elsif Workers - 1 > Bounds.Max_Workers then
+         Status := Over_Limit;
          return;
       elsif Track.Kind /= Videolib.Tracks.Video_Track then
          Status := Unsupported_Codec;
@@ -63,8 +71,14 @@ package body Videolib.Decoders is
                    Bounds      => Bounds,
                    Work        => Work_Budget.Start (Bounds.Max_Work_Units, Token),
                    Diagnostics => Videolib.Diagnostics.Empty,
-                   Container   => Container);
+                   Container   => Container,
+                   Pool        => null);
       Item.Config := Track;
+      if Workers > 1 and then Item.Codec.Uses_Workers then
+         Item.Pool := new Worker_Pools.Pool;
+         Worker_Pools.Start (Item.Pool.all, Workers - 1);
+         Item.Env.Pool := Item.Pool;
+      end if;
       begin
          Item.Codec.Configure (Track, Item.Env, Status);
       exception
@@ -73,6 +87,11 @@ package body Videolib.Decoders is
       end;
       if Status /= Ok then
          Codecs.Free (Item.Codec);
+         if Item.Pool /= null then
+            Worker_Pools.Stop (Item.Pool.all);
+            Free (Item.Pool);
+         end if;
+         Item.Env.Pool := null;
          return;
       end if;
       Item.Queue.Clear;
@@ -199,6 +218,11 @@ package body Videolib.Decoders is
    begin
       Item.Queue.Clear;
       Codecs.Free (Item.Codec);
+      if Item.Pool /= null then
+         Worker_Pools.Stop (Item.Pool.all);
+         Free (Item.Pool);
+      end if;
+      Item.Env.Pool := null;
       Item.Current := Unconfigured;
       Item.Failed_With := Ok;
       Item.Have_Last := False;
@@ -219,6 +243,12 @@ package body Videolib.Decoders is
       Live := Memory_Budget.Live (Item.Env.Account);
       Peak := Memory_Budget.Peak (Item.Env.Account);
    end Accounting;
+
+   function Helper_Tasks (Item : Decoder) return Natural is
+     (if Item.Pool = null then 0 else Worker_Pools.Helpers (Item.Pool.all));
+
+   function Peak_Parallel_Parts (Item : Decoder) return Natural is
+     (if Item.Pool = null then 0 else Worker_Pools.Peak_Concurrency (Item.Pool.all));
 
    function Track (Item : Decoder) return Track_Id is
      (if Item.Current = Unconfigured then No_Track else Item.Config.Id);

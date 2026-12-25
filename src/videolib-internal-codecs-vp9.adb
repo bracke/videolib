@@ -1,3 +1,4 @@
+with Videolib.Internal.Row_Copies;
 with Ada.Unchecked_Deallocation;
 with Videolib.Colour;
 with Videolib.Diagnostics;
@@ -9,9 +10,12 @@ with Videolib.Internal.Packet_Bridge;
 
 package body Videolib.Internal.Codecs.VP9 is
 
+   procedure Copy_Row is new Videolib.Internal.Row_Copies (Natural, Interfaces.Unsigned_8, Pixel_Array);
+
    use type Ada.Streams.Stream_Element_Offset;
    use type Buffers.Byte_Array_Access;
    use type Interfaces.Unsigned_64;
+   use type Worker_Pools.Pool_Access;
    use Videolib.Diagnostics;
 
    Output_Alignment : constant := 16;
@@ -354,12 +358,16 @@ package body Videolib.Internal.Codecs.VP9 is
       Free (Codec.Prev_Segments);
       for P in Plane_Index loop
          Free (Codec.Above_Nonzero (P));
-         Free (Codec.Left_Nonzero (P));
       end loop;
       Free (Codec.Above_Part);
-      Free (Codec.Left_Part);
       Free (Codec.Above_Seg_Pred);
-      Free (Codec.Left_Seg_Pred);
+      for T of Codec.Tiles loop
+         for P in Plane_Index loop
+            Free (T.Left_Nonzero (P));
+         end loop;
+         Free (T.Left_Part);
+         Free (T.Left_Seg_Pred);
+      end loop;
       if Codec.Grid_Bytes > 0 then
          Memory_Budget.Release (Codec.Account, Codec.Grid_Bytes);
       end if;
@@ -375,7 +383,9 @@ package body Videolib.Internal.Codecs.VP9 is
       Bytes : constant Byte_Count :=
         Cells * Byte_Count (Mode_Info'Max_Size_In_Storage_Elements + Previous_Info'Max_Size_In_Storage_Elements
                             + Natural'Size / 8)
-        + Byte_Count (Rows + Cols) * 2 * 8 * Byte_Count (Natural'Size / 8 * 3 + 2 * Natural'Size / 8);
+        + Byte_Count (Rows + Cols) * 2 * 8 * Byte_Count (Natural'Size / 8 * 3 + 2 * Natural'Size / 8)
+        --  The left lines of the other tile contexts.
+        + Byte_Count (Codec.Contexts - 1) * Byte_Count (Rows) * 8 * Byte_Count (Natural'Size / 8);
    begin
       Release_Grids (Codec);
       Memory_Budget.Reserve (Codec.Account, Bytes, Status);
@@ -389,12 +399,16 @@ package body Videolib.Internal.Codecs.VP9 is
          Codec.Prev_Segments := new Segment_Grid'(0 .. Rows - 1 => [0 .. Cols - 1 => 0]);
          for P in Plane_Index loop
             Codec.Above_Nonzero (P) := new Context_Line'(0 .. Cols * 2 - 1 => 0);
-            Codec.Left_Nonzero (P) := new Context_Line'(0 .. Rows * 2 - 1 => 0);
          end loop;
          Codec.Above_Part := new Context_Line'(0 .. Cols - 1 => 0);
-         Codec.Left_Part := new Context_Line'(0 .. Rows - 1 => 0);
          Codec.Above_Seg_Pred := new Context_Line'(0 .. Cols - 1 => 0);
-         Codec.Left_Seg_Pred := new Context_Line'(0 .. Rows - 1 => 0);
+         for T of Codec.Tiles (0 .. Codec.Contexts - 1) loop
+            for P in Plane_Index loop
+               T.Left_Nonzero (P) := new Context_Line'(0 .. Rows * 2 - 1 => 0);
+            end loop;
+            T.Left_Part := new Context_Line'(0 .. Rows - 1 => 0);
+            T.Left_Seg_Pred := new Context_Line'(0 .. Rows - 1 => 0);
+         end loop;
       exception
          when Storage_Error =>
             Release_Grids (Codec);
@@ -1198,13 +1212,340 @@ package body Videolib.Internal.Codecs.VP9 is
    --  Tile decoding (section 6.4 and the prediction and reconstruction of section 8.5 and 8.6) and the loop
    --  filter (section 8.8) live in subunits.
 
+   --  Add the symbol counts of one tile context to the frame's (section 8.4.2: counts are sums over every
+   --  tile, so the order of the parts does not matter).
+   procedure Add_Counts (Into : in out Symbol_Counts; From : Symbol_Counts) is
+   begin
+      for I in Into.Intra_Mode'Range (1) loop
+         for J in Into.Intra_Mode'Range (2) loop
+            Into.Intra_Mode (I, J) := Into.Intra_Mode (I, J) + From.Intra_Mode (I, J);
+         end loop;
+      end loop;
+      for I in Into.UV_Mode'Range (1) loop
+         for J in Into.UV_Mode'Range (2) loop
+            Into.UV_Mode (I, J) := Into.UV_Mode (I, J) + From.UV_Mode (I, J);
+         end loop;
+      end loop;
+      for I in Into.Partition'Range (1) loop
+         for J in Into.Partition'Range (2) loop
+            Into.Partition (I, J) := Into.Partition (I, J) + From.Partition (I, J);
+         end loop;
+      end loop;
+      for I in Into.Interp_Filter'Range (1) loop
+         for J in Into.Interp_Filter'Range (2) loop
+            Into.Interp_Filter (I, J) := Into.Interp_Filter (I, J) + From.Interp_Filter (I, J);
+         end loop;
+      end loop;
+      for I in Into.Inter_Mode'Range (1) loop
+         for J in Into.Inter_Mode'Range (2) loop
+            Into.Inter_Mode (I, J) := Into.Inter_Mode (I, J) + From.Inter_Mode (I, J);
+         end loop;
+      end loop;
+      for I in Into.Tx_Size'Range (1) loop
+         for J in Into.Tx_Size'Range (2) loop
+            for K in Into.Tx_Size'Range (3) loop
+               Into.Tx_Size (I, J, K) := Into.Tx_Size (I, J, K) + From.Tx_Size (I, J, K);
+            end loop;
+         end loop;
+      end loop;
+      for I in Into.Is_Inter'Range (1) loop
+         for J in Into.Is_Inter'Range (2) loop
+            Into.Is_Inter (I, J) := Into.Is_Inter (I, J) + From.Is_Inter (I, J);
+         end loop;
+      end loop;
+      for I in Into.Comp_Mode'Range (1) loop
+         for J in Into.Comp_Mode'Range (2) loop
+            Into.Comp_Mode (I, J) := Into.Comp_Mode (I, J) + From.Comp_Mode (I, J);
+         end loop;
+      end loop;
+      for I in Into.Single_Ref'Range (1) loop
+         for J in Into.Single_Ref'Range (2) loop
+            for K in Into.Single_Ref'Range (3) loop
+               Into.Single_Ref (I, J, K) := Into.Single_Ref (I, J, K) + From.Single_Ref (I, J, K);
+            end loop;
+         end loop;
+      end loop;
+      for I in Into.Comp_Ref'Range (1) loop
+         for J in Into.Comp_Ref'Range (2) loop
+            Into.Comp_Ref (I, J) := Into.Comp_Ref (I, J) + From.Comp_Ref (I, J);
+         end loop;
+      end loop;
+      for I in Into.Skip'Range (1) loop
+         for J in Into.Skip'Range (2) loop
+            Into.Skip (I, J) := Into.Skip (I, J) + From.Skip (I, J);
+         end loop;
+      end loop;
+      for I in Into.MV_Joint'Range loop
+         Into.MV_Joint (I) := Into.MV_Joint (I) + From.MV_Joint (I);
+      end loop;
+      for I in Into.MV_Sign'Range (1) loop
+         for J in Into.MV_Sign'Range (2) loop
+            Into.MV_Sign (I, J) := Into.MV_Sign (I, J) + From.MV_Sign (I, J);
+         end loop;
+      end loop;
+      for I in Into.MV_Class'Range (1) loop
+         for J in Into.MV_Class'Range (2) loop
+            Into.MV_Class (I, J) := Into.MV_Class (I, J) + From.MV_Class (I, J);
+         end loop;
+      end loop;
+      for I in Into.MV_Class0_Bit'Range (1) loop
+         for J in Into.MV_Class0_Bit'Range (2) loop
+            Into.MV_Class0_Bit (I, J) := Into.MV_Class0_Bit (I, J) + From.MV_Class0_Bit (I, J);
+         end loop;
+      end loop;
+      for I in Into.MV_Class0_Fr'Range (1) loop
+         for J in Into.MV_Class0_Fr'Range (2) loop
+            for K in Into.MV_Class0_Fr'Range (3) loop
+               Into.MV_Class0_Fr (I, J, K) := Into.MV_Class0_Fr (I, J, K) + From.MV_Class0_Fr (I, J, K);
+            end loop;
+         end loop;
+      end loop;
+      for I in Into.MV_Class0_Hp'Range (1) loop
+         for J in Into.MV_Class0_Hp'Range (2) loop
+            Into.MV_Class0_Hp (I, J) := Into.MV_Class0_Hp (I, J) + From.MV_Class0_Hp (I, J);
+         end loop;
+      end loop;
+      for I in Into.MV_Bits'Range (1) loop
+         for J in Into.MV_Bits'Range (2) loop
+            for K in Into.MV_Bits'Range (3) loop
+               Into.MV_Bits (I, J, K) := Into.MV_Bits (I, J, K) + From.MV_Bits (I, J, K);
+            end loop;
+         end loop;
+      end loop;
+      for I in Into.MV_Fr'Range (1) loop
+         for J in Into.MV_Fr'Range (2) loop
+            Into.MV_Fr (I, J) := Into.MV_Fr (I, J) + From.MV_Fr (I, J);
+         end loop;
+      end loop;
+      for I in Into.MV_Hp'Range (1) loop
+         for J in Into.MV_Hp'Range (2) loop
+            Into.MV_Hp (I, J) := Into.MV_Hp (I, J) + From.MV_Hp (I, J);
+         end loop;
+      end loop;
+      for I in Into.Token'Range (1) loop
+         for J in Into.Token'Range (2) loop
+            for K in Into.Token'Range (3) loop
+               for L in Into.Token'Range (4) loop
+                  for M in Into.Token'Range (5) loop
+                     for N in Into.Token'Range (6) loop
+                        Into.Token (I, J, K, L, M, N) := Into.Token (I, J, K, L, M, N) + From.Token (I, J, K, L, M, N);
+                     end loop;
+                  end loop;
+               end loop;
+            end loop;
+         end loop;
+      end loop;
+      for I in Into.More_Coefs'Range (1) loop
+         for J in Into.More_Coefs'Range (2) loop
+            for K in Into.More_Coefs'Range (3) loop
+               for L in Into.More_Coefs'Range (4) loop
+                  for M in Into.More_Coefs'Range (5) loop
+                     for N in Into.More_Coefs'Range (6) loop
+                        Into.More_Coefs (I, J, K, L, M, N) :=
+                          Into.More_Coefs (I, J, K, L, M, N) + From.More_Coefs (I, J, K, L, M, N);
+                     end loop;
+                  end loop;
+               end loop;
+            end loop;
+         end loop;
+      end loop;
+   end Add_Counts;
+
+   subtype Tile_Detail is String (1 .. 80);
+
+   --  The mode info rows and columns of one tile.
+   --  @field Row_Start The first row.
+   --  @field Row_End One past the last row.
+   --  @field Col_Start The first column.
+   --  @field Col_End One past the last column.
+   type Tile_Area is record
+      Row_Start, Row_End, Col_Start, Col_End : Natural := 0;
+   end record;
+
+   --  How one tile ended: a bitstream error with its detail, or not.
+   --  @field Failed Whether the tile was not decoded completely.
+   --  @field Length The detail's length.
+   --  @field Detail The detail.
+   type Tile_Result is record
+      Failed : Boolean := False;
+      Length : Natural := 0;
+      Detail : Tile_Detail := [others => ' '];
+   end record;
+
+   --  Decode one tile (section 6.4.2 decode_tile, with the prediction and reconstruction of sections 8.5 and
+   --  8.6) with the left contexts and counts of Tile. It writes only the tile's columns of the above contexts,
+   --  the mode grid and the current picture, and reads other shared state only.
+   procedure Decode_Tile
+     (Codec  : in out VP9_Decoder;
+      Tile   : in out Tile_Context;
+      Data   : Buffers.Byte_Array_Access;
+      First  : Byte_Offset;
+      Size   : Byte_Count;
+      Area   : Tile_Area;
+      Result : out Tile_Result) is separate;
+
+   function Tile_Offset (Tile : Natural; MIs : Natural; Log2 : Natural) return Natural is
+     (Natural'Min (((Tile * ((MIs + 7) / 8)) / 2 ** Log2) * 8, MIs));
+
+   --  Decode tiles syntax (section 6.4). The tile sizes are read and the work of every tile charged first, in
+   --  raster order; a tile whose size or charge fails ends the frame there. The tiles before it are then
+   --  decoded: in raster order on the serial path, or by tile column on the pool, since a tile reads only the
+   --  above contexts and blocks of its own column range (clear_above_context is per frame, is_inside and the
+   --  intra edges stop at the tile's columns) and earlier tile rows of its column, and the counts are sums.
+   --  Either way the frame fails with the first failing tile in raster order, else with the size or charge
+   --  failure, so statuses and diagnostics do not depend on the worker count.
    procedure Decode_Tiles
      (Codec  : in out VP9_Decoder;
       Env    : in out Environment;
       Data   : Buffers.Byte_Array_Access;
       First  : Byte_Offset;
       Size   : Byte_Count;
-      Status : out Status_Code) is separate;
+      Status : out Status_Code)
+   is
+      H         : Frame_Header renames Codec.Header;
+      Tile_Cols : constant Positive := 2 ** H.Tile_Cols_Log2;
+      Tile_Rows : constant Positive := 2 ** H.Tile_Rows_Log2;
+      Count     : constant Positive := Tile_Cols * Tile_Rows;
+
+      type Tile_Entry is record
+         Position : Byte_Offset := 1;
+         Size     : Byte_Count := 0;
+         Area     : Tile_Area;
+         Result   : Tile_Result;
+      end record;
+
+      type Tile_Table is array (0 .. Count - 1) of Tile_Entry;
+
+      Tiles       : Tile_Table;
+      Decodable   : Natural := Count;
+      Stop_Status : Status_Code := Ok;
+      Stop_Detail : Tile_Result;
+      Position    : Byte_Offset := First;
+      Remaining   : Byte_Count := Size;
+
+      procedure Stop_At (Index : Natural; Detail : String) is
+      begin
+         Decodable := Index;
+         Stop_Status := Malformed;
+         Stop_Detail := (Failed => True, Length => Detail'Length, Detail => [others => ' ']);
+         Stop_Detail.Detail (1 .. Detail'Length) := Detail;
+      end Stop_At;
+   begin
+      Status := Ok;
+      for Pl in Plane_Index loop
+         Codec.Above_Nonzero (Pl).all := [others => 0];
+      end loop;
+      Codec.Above_Part.all := [others => 0];
+      Codec.Above_Seg_Pred.all := [others => 0];
+      for Index in 0 .. Count - 1 loop
+         declare
+            Tile_Row  : constant Natural := Index / Tile_Cols;
+            Tile_Col  : constant Natural := Index mod Tile_Cols;
+            Tile_Size : Byte_Count := 0;
+         begin
+            if Index = Count - 1 then
+               Tile_Size := Remaining;
+            else
+               if Remaining < 4 then
+                  Stop_At (Index, "tile size runs past the frame");
+                  exit;
+               end if;
+               for I in 0 .. 3 loop
+                  Tile_Size := Tile_Size * 256 + Byte_Count (Data (Position + Byte_Offset (I)));
+               end loop;
+               Position := Position + 4;
+               Remaining := Remaining - 4;
+               if Tile_Size > Remaining then
+                  Stop_At (Index, "tile larger than the rest of the frame");
+                  exit;
+               end if;
+            end if;
+            Tiles (Index).Position := Position;
+            Tiles (Index).Size := Tile_Size;
+            Tiles (Index).Area :=
+              (Row_Start => Tile_Offset (Tile_Row, H.MI_Rows, H.Tile_Rows_Log2),
+               Row_End   => Tile_Offset (Tile_Row + 1, H.MI_Rows, H.Tile_Rows_Log2),
+               Col_Start => Tile_Offset (Tile_Col, H.MI_Cols, H.Tile_Cols_Log2),
+               Col_End   => Tile_Offset (Tile_Col + 1, H.MI_Cols, H.Tile_Cols_Log2));
+            Position := Position + Byte_Offset (Tile_Size);
+            Remaining := Remaining - Tile_Size;
+         end;
+      end loop;
+      for Index in 0 .. Decodable - 1 loop
+         declare
+            A       : Tile_Area renames Tiles (Index).Area;
+            Charged : Status_Code := Ok;
+         begin
+            Work_Budget.Charge
+              (Env.Work, Natural_64 ((A.Row_End - A.Row_Start + 7) / 8) * Natural_64 ((A.Col_End - A.Col_Start + 7) / 8)
+                 * 6_144, Charged);
+            if Charged /= Ok then
+               Decodable := Index;
+               Stop_Status := Charged;
+               Stop_Detail := (others => <>);
+               exit;
+            end if;
+         end;
+      end loop;
+      for K in 0 .. Codec.Contexts - 1 loop
+         Codec.Tiles (K).Counts := (others => <>);
+      end loop;
+      if Codec.Workers = null or else Codec.Contexts = 1 or else Tile_Cols = 1 then
+         --  The serial reference path, in the raster order of the specification.
+         for Index in 0 .. Decodable - 1 loop
+            Decode_Tile (Codec, Codec.Tiles (0), Data, Tiles (Index).Position, Tiles (Index).Size,
+                         Tiles (Index).Area, Tiles (Index).Result);
+            exit when Tiles (Index).Result.Failed;
+         end loop;
+      else
+         declare
+            Parts : constant Positive := Natural'Min (Codec.Contexts, Tile_Cols);
+
+            --  Part K decodes tile columns K, K + Parts, ... each from its first tile row down, with context K.
+            type Column_Job is new Worker_Pools.Job with null record;
+
+            overriding procedure Run (Item : in out Column_Job; Part : Natural);
+
+            overriding procedure Run (Item : in out Column_Job; Part : Natural) is
+               pragma Unreferenced (Item);
+               Col : Natural := Part;
+            begin
+               while Col < Tile_Cols loop
+                  for Row in 0 .. Tile_Rows - 1 loop
+                     declare
+                        Index : constant Natural := Row * Tile_Cols + Col;
+                     begin
+                        exit when Index >= Decodable;
+                        Decode_Tile (Codec, Codec.Tiles (Part), Data, Tiles (Index).Position, Tiles (Index).Size,
+                                     Tiles (Index).Area, Tiles (Index).Result);
+                        exit when Tiles (Index).Result.Failed;
+                     end;
+                  end loop;
+                  Col := Col + Parts;
+               end loop;
+            end Run;
+
+            Job : aliased Column_Job;
+         begin
+            Worker_Pools.Execute (Codec.Workers.all, Job, Parts);
+         end;
+      end if;
+      Codec.Counts := Codec.Tiles (0).Counts;
+      for K in 1 .. Codec.Contexts - 1 loop
+         Add_Counts (Codec.Counts, Codec.Tiles (K).Counts);
+      end loop;
+      for Index in 0 .. Decodable - 1 loop
+         if Tiles (Index).Result.Failed then
+            Fail (Env, Status, Codec_Bad_Bitstream, Tiles (Index).Result.Detail (1 .. Tiles (Index).Result.Length));
+            return;
+         end if;
+      end loop;
+      if Stop_Detail.Failed then
+         Fail (Env, Status, Codec_Bad_Bitstream, Stop_Detail.Detail (1 .. Stop_Detail.Length));
+      else
+         Status := Stop_Status;
+      end if;
+   end Decode_Tiles;
 
    procedure Loop_Filter (Codec : in out VP9_Decoder; Env : in out Environment; Status : out Status_Code)
    is separate;
@@ -1244,10 +1585,13 @@ package body Videolib.Internal.Codecs.VP9 is
                O      : constant Plane_Layout := Output.Planes (Plane_Number (Natural (P) + 1));
             begin
                for Row in 0 .. O.Height - 1 loop
-                  for Col in 0 .. O.Width - 1 loop
-                     Target (1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride + Byte_Count (Col))) :=
-                       Ada.Streams.Stream_Element (Source.Data (Row * Source.Stride + Col));
-                  end loop;
+                  declare
+                     To   : constant Byte_Offset := 1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride);
+                     From : constant Natural := Row * Source.Stride;
+                  begin
+                     Copy_Row (Source.Data (From .. From + O.Width - 1),
+                               Target (To .. To + Byte_Offset (O.Width) - 1));
+                  end;
                end loop;
             end;
          end loop;
@@ -1444,6 +1788,8 @@ package body Videolib.Internal.Codecs.VP9 is
       Clear_State (Codec);
       Codec.Track := Track;
       Codec.Account := Env.Account;
+      Codec.Workers := Env.Pool;
+      Codec.Contexts := 1 + (if Env.Pool = null then 0 else Worker_Pools.Helpers (Env.Pool.all));
       Status := Ok;
    end Configure;
 

@@ -26,9 +26,11 @@ package Videolib.Capabilities is
    --  @enum Subtitle_Cues Plain-text subtitle cues.
    --  @enum Audio_Packets Timed audio packet delivery and the external clock interface.
    --  @enum Fragmented_MP4 Local fragmented MP4.
+   --  @enum Parallel_Decoding Decoder helper tasks (VP9 tile columns and loop-filter phases, the VP8 loop
+   --  filter's row wavefront, FFV1 slices) with the serial decode's results.
    type Feature is
      (Packet_Reading, Packet_Seeking, Frame_Seeking, Thumbnails, RGBA_Rendering, Synchronous_Playback,
-      Asynchronous_Playback, Subtitle_Cues, Audio_Packets, Fragmented_MP4);
+      Asynchronous_Playback, Subtitle_Cues, Audio_Packets, Fragmented_MP4, Parallel_Decoding);
 
    --  The support of a container's demultiplexer.
    --  @param Kind The container.

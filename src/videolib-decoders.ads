@@ -6,6 +6,7 @@ with Videolib.Tracks;
 private with Ada.Containers.Doubly_Linked_Lists;
 private with Ada.Finalization;
 private with Videolib.Internal.Codecs;
+private with Videolib.Internal.Worker_Pools;
 
 package Videolib.Decoders is
 
@@ -32,6 +33,13 @@ package Videolib.Decoders is
    --  A configuration change inside the stream is accepted only at a codec-safe boundary; the first frame
    --  in the new format is received with Format_Changed True. Returned frames are owned by the caller and
    --  stay valid after Reset and Close. A Decoder is used by one task at a time.
+   --
+   --  Workers: with Workers = 1 (the default) every picture is decoded on the calling task, the serial
+   --  reference path. With more, a codec that can split a picture along boundaries its specification makes
+   --  independent (VP9 tile columns and loop filter superblock phases, VP8 loop filter rows, FFV1 slices) runs
+   --  the parts on Workers - 1 helper tasks started at Configure and on the caller, and stops them at Close; no
+   --  task is created per frame or block. Decoded samples, times, statuses and diagnostics are the same for
+   --  every worker count. Other codecs start no helper.
 
    --  A decoder's state.
    --  @enum Unconfigured Not configured, or closed.
@@ -53,13 +61,16 @@ package Videolib.Decoders is
    --  @param Status Ok, Unsupported_Codec, Unsupported_Profile, Unsupported_Feature, Protected_Content,
    --  Malformed or Invalid_State.
    --  @param Token Cooperative cancellation for every later operation.
+   --  @param Workers The most tasks that decode one picture, the caller included; Workers - 1 above
+   --  Bounds.Max_Workers is Over_Limit.
    procedure Configure
      (Item      : in out Decoder;
       Track     : Videolib.Tracks.Track_Info;
       Container : Container_Kind;
       Bounds    : Videolib.Limits.Limit_Set;
       Status    : out Status_Code;
-      Token     : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token);
+      Token     : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
+      Workers   : Positive := 1);
 
    --  Submit one packet in decode order.
    --  @param Item The decoder; Ready or Decoding.
@@ -136,6 +147,17 @@ package Videolib.Decoders is
    --  @return Its track identifier, or No_Track.
    function Track (Item : Decoder) return Track_Id;
 
+   --  The helper tasks the decoder runs (0 on the serial path, for a codec without parallel parts, and
+   --  when unconfigured).
+   --  @param Item The decoder.
+   --  @return The count.
+   function Helper_Tasks (Item : Decoder) return Natural;
+
+   --  The most parts of one picture that ran at the same time since Configure (0 without helper tasks).
+   --  @param Item The decoder.
+   --  @return The count.
+   function Peak_Parallel_Parts (Item : Decoder) return Natural;
+
 private
    package Frame_Lists is new Ada.Containers.Doubly_Linked_Lists (Videolib.Frames.Frame, Videolib.Frames."=");
 
@@ -150,6 +172,7 @@ private
       Failed_With : Status_Code := Ok;
       Have_Last   : Boolean := False;
       Last_Layout : Videolib.Frames.Frame_Info;
+      Pool        : Videolib.Internal.Worker_Pools.Pool_Access := null;
    end record;
 
    --  Closes the decoder and releases its queued frames.

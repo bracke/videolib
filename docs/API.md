@@ -42,7 +42,9 @@ library applies none.
 `Submit` decodes one packet in decode order (`Need_Output` when the output queue is full — receive, then
 resubmit the same packet); `Receive` returns frames in presentation order (`Need_Input` when none is ready);
 `Drain` flushes delayed frames, after which `Receive` ends with `End_Of_Stream`; `Reset` discards state and
-starts a new generation; a fatal error leaves the decoder `Failed` until `Reset`.
+starts a new generation; a fatal error leaves the decoder `Failed` until `Reset`. `Configure (..., Workers)`
+gives VP8, VP9 and FFV1 `Workers - 1` helper tasks (at most `Max_Workers`), started at Configure and joined
+at Close; the frames, statuses and diagnostics are those of one worker, the default.
 
 ## Frames
 
@@ -101,7 +103,8 @@ due, `Would_Block` when none is due (`Next_Due` says when), `End_Of_Stream` once
 (coalesced), track changes, audio not decoded, discontinuities, dropped displays, repetitions and the end;
 when Max_Events essential events wait, commands answer `Need_Output`. Looping and late-frame dropping happen
 only when the options ask. In `Asynchronous` mode one worker task decodes up to `Ahead_Frames` ahead; the
-frames and their order are those of the synchronous mode. `Close` cancels and joins the worker; frames the
+frames and their order are those of the synchronous mode. `Decode_Workers` gives the decoder helper tasks;
+the worker and the helpers together are at most `Max_Workers` (`Tasks`). `Close` cancels and joins the worker; frames the
 caller kept stay valid. `Accounting` reports the memory still charged.
 
 Audio is a packet boundary, not a decoder (M16). `Session_Options.Audio` (or `Select_Audio` later, on
