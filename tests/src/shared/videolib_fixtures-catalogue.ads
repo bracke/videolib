@@ -21,7 +21,7 @@ package Videolib_Fixtures.Catalogue is
    function Build (Index : Positive) return Byte_Array
      with Pre => Index <= Count;
 
-   --  The number of video frames fixture Index holds.
+   --  The number of video frames fixture Index holds (packets of track 1 when no video track decodes yet).
    function Frame_Count (Index : Positive) return Natural
      with Pre => Index <= Count;
 

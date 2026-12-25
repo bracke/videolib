@@ -102,6 +102,7 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `ebml_bad_header` | The EBML header is invalid. |
 | `ebml_nesting` | Elements are nested illegally. |
 | `ebml_unsupported_version` | An EBML or DocType version outside the supported range. |
+| `ebml_crc_mismatch` | A CRC-32 element does not match its parent's data. |
 | `mkv_bad_block` | A block or simple block is invalid. |
 | `mkv_bad_lacing` | Lace sizes are inconsistent. |
 | `mkv_missing_tracks` | No Tracks element. |
@@ -112,6 +113,7 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `mkv_webm_violation` | A WebM file uses an element or codec WebM does not allow. |
 | `mkv_unknown_codec` | A codec ID without a mapping. |
 | `mkv_bad_timestamp` | A timestamp is out of range. |
+| `mkv_seek_invalid` | A SeekHead entry is invalid, repeated or cyclic and was ignored. |
 | `mp4_bad_box` | A box header is invalid. |
 | `mp4_box_overflow` | A box extends beyond its parent. |
 | `mp4_missing_moov` | No movie box. |

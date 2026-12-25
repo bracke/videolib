@@ -448,14 +448,29 @@ package body Videolib.Testing.Test_Y4M is
          begin
             Videolib.Readers.Open_Memory (R, Data, Videolib.Readers.Default_Options, Defaults, S);
             Check_Status (S, Ok, Name (I) & ": open");
-            Videolib.Decoders.Configure (D, First_Track (R), Y4M, Defaults, S);
-            loop
-               Videolib.Readers.Next_Packet (R, P, S);
-               exit when S /= Ok;
-               Videolib.Decoders.Submit (D, P, S);
-               Videolib.Decoders.Receive (D, F, S);
-               Got := Got + (if S = Ok then 1 else 0);
-            end loop;
+            if Videolib.Readers.Selected_Video (R) = No_Track then
+               --  No decodable video track (a codec not yet implemented): count the first track's packets.
+               declare
+                  First : Videolib.Tracks.Track_Id_Vectors.Vector;
+               begin
+                  First.Append (1);
+                  Videolib.Readers.Select_Tracks (R, First, S);
+                  loop
+                     Videolib.Readers.Next_Packet (R, P, S);
+                     exit when S /= Ok;
+                     Got := Got + 1;
+                  end loop;
+               end;
+            else
+               Videolib.Decoders.Configure (D, First_Track (R), Y4M, Defaults, S);
+               loop
+                  Videolib.Readers.Next_Packet (R, P, S);
+                  exit when S /= Ok;
+                  Videolib.Decoders.Submit (D, P, S);
+                  Videolib.Decoders.Receive (D, F, S);
+                  Got := Got + (if S = Ok then 1 else 0);
+               end loop;
+            end if;
             Check_Status (S, End_Of_Stream, Name (I) & ": end");
             Check (Got = Frame_Count (I), Name (I) & ": frame count");
          end;

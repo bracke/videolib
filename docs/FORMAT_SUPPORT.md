@@ -15,8 +15,8 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | ivf | planned |
 | avi | verified |
 | gif | verified |
-| matroska | planned |
-| webm | planned |
+| matroska | verified |
+| webm | verified |
 | mp4 | planned |
 | quicktime | planned |
 | ogg | unsupported |
@@ -32,6 +32,8 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | gif | gif_animation | GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3, composed to straight RGBA_32 with centisecond timing and repetition metadata |
+| matroska | raw_video | V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY |
+| matroska | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 
 ### Features
 
@@ -120,6 +122,37 @@ through `Videolib.Packets.Create`.
 - Not supported: plain text extensions are not rendered (`Gif_Plain_Text_Not_Rendered`); application
   extensions other than the repetition count are skipped, never interpreted; violations giflib's strict mode
   reports (reserved disposal values, images outside the screen) are `Malformed`.
+
+### Matroska and WebM (M6)
+
+- EBML (RFC 8794): element IDs of 1 to 4 bytes and sizes of 1 to 8 bytes, checked against their parent; the
+  EBML header (EBMLReadVersion 1, DocTypeReadVersion 1 to 4, MaxIDLength at most 4, MaxSizeLength at most 8)
+  and DocType `matroska` or `webm`. Unknown sizes are accepted only for the Segment and Clusters; an
+  unknown-size Cluster ends at the next Segment-level or top-level element. Nesting is bounded by
+  `Max_Parse_Depth`. A CRC-32 first child is verified for Segment metadata within `Max_Metadata_Bytes` and for
+  Clusters within `Max_Packet_Bytes` (`Integrity_Error`, `Ebml_Crc_Mismatch`).
+- Segment (RFC 9559): Info (TimestampScale, Duration, Title), Tracks, Tags (file and track targets; nested
+  SimpleTags are not reported), Chapters (top-level atoms of each edition), Attachments (described, never
+  read) and Cues, before the first Cluster or reached through the SeekHead (seekable sources), each element
+  kind once, SeekHead cycles and invalid entries ignored (`Mkv_Seek_Invalid`).
+- Tracks: video (pixel size, display size or aspect ratio, crop, interlacing, alpha mode, Colour element),
+  audio (rate, channels, bit depth, CodecDelay) and subtitles; CodecPrivate within `Max_Metadata_Field`.
+- Clusters: SimpleBlock and BlockGroup (BlockDuration, ReferenceBlock), signed 16-bit relative timestamps,
+  no lacing, Xiph, fixed-size and EBML lacing with every size checked against the block. Times are
+  nanoseconds: (Cluster Timestamp + relative) x TimestampScale; laced frames after the first are timed with
+  DefaultDuration, else unknown. DTS equals PTS for raw, MJPEG, FFV1, audio and subtitle tracks.
+- Seeking uses Cues after checking that the cue leads to a key block of the track, else a bounded lazy scan
+  of key blocks (`Max_Seek_Scan_Bytes`, `Max_Index_Entries`). Forward-only sources are read sequentially;
+  metadata after the first Cluster is then not fetched.
+- Content encodings: header stripping of frames is applied; zlib, bzlib, lzo and other scopes are
+  `Unsupported_Feature` (`Mkv_Content_Encoding_Unsupported`); encryption is `Protected_Content`
+  (`Mkv_Encrypted`). Tracks so marked deliver no packets.
+- Codecs: `V_UNCOMPRESSED` (ColourSpace I420, IYUV, YV12, YUY2, Y800, GREY) and `V_MJPEG` decode. VP8, VP9,
+  AV1, FFV1, MPEG-1/2, AVC, HEVC, MPEG-4 Part 2, Theora and the audio and subtitle CodecIDs are mapped and
+  their packets delivered, without claiming decode; unknown CodecIDs are `Unsupported_Codec`
+  (`Mkv_Unknown_Codec`).
+- WebM: only VP8, VP9, AV1, Vorbis, Opus and WebVTT tracks; another codec, content compression or
+  Attachments are a violation (`Mkv_Webm_Violation`): the track is refused, attachments are ignored.
 
 ## Detected but not supported
 

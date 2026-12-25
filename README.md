@@ -4,11 +4,11 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M5 of [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
+**Status: 0.1.0-dev (milestones M0–M6 of [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video, AVI with raw video
-and Motion JPEG, and GIF animations. Matroska/WebM, MP4/MOV, RGBA rendering, playback and the other
-compressed codecs are planned milestones, not features.
+and Motion JPEG, GIF animations, and Matroska/WebM with raw video and Motion JPEG. MP4/MOV, RGBA rendering,
+playback and the other compressed codecs are planned milestones, not features.
 
 ## What it does now
 
@@ -23,6 +23,9 @@ compressed codecs are planned milestones, not features.
 - Reads GIF87a/GIF89a animations as composed RGBA frames through [giflib](https://github.com/bracke/giflib):
   palettes, interlace, transparency, disposal 0–3, centisecond timing, repetition metadata and seeking to
   sync points.
+- Reads Matroska and WebM (all lacing modes, unknown-size Segments and Clusters, CRC-32, SeekHead, cues
+  with a verified scan fallback, tags, chapters, attachment descriptions, header stripping, WebM
+  restrictions), decoding raw video and Motion JPEG and delivering the packets of the other mapped codecs.
 - Decodes raw video into reference-counted native frames for every pixel format of
   `Videolib.Pixel_Formats` (planar and packed, 8- and 16-bit, bottom-up and padded rows).
 - Charges every allocation and every unit of work to a per-session budget, including the working storage of

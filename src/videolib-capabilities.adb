@@ -11,12 +11,12 @@ package body Videolib.Capabilities is
 
    Bindings : constant array (Positive range <>) of Binding_Entry :=
      [(Y4M, Raw_Video, Verified), (AVI, Raw_Video, Verified), (AVI, MJPEG, Verified),
-      (GIF, GIF_Animation, Verified)];
+      (GIF, GIF_Animation, Verified), (Matroska, Raw_Video, Verified), (Matroska, MJPEG, Verified)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
-         when Y4M | AVI | GIF => Verified,
-         when IVF | Matroska | WebM | MP4 | QuickTime => Planned,
+         when Y4M | AVI | GIF | Matroska | WebM => Verified,
+         when IVF | MP4 | QuickTime => Planned,
          when Unknown_Container | Ogg | MPEG_TS | MPEG_PS | ASF => Unsupported);
 
    function Binding_Support (Kind : Container_Kind; Codec : Codec_Id) return Support_Level is
@@ -42,6 +42,7 @@ package body Videolib.Capabilities is
               (case Kind is
                   when Y4M => "8-bit planar 4:2:0, 4:2:2, 4:4:4 and mono, progressive",
                   when AVI => "BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800",
+                  when Matroska => "V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY",
                   when others => ""),
             when MJPEG =>
               "baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native"

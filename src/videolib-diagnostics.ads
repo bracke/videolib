@@ -80,6 +80,7 @@ is
    --  @enum Ebml_Bad_Header The EBML header is invalid.
    --  @enum Ebml_Nesting Elements are nested illegally.
    --  @enum Ebml_Unsupported_Version An EBML or DocType version outside the supported range.
+   --  @enum Ebml_Crc_Mismatch A CRC-32 element does not match its parent's data.
    --  @enum Mkv_Bad_Block A block or simple block is invalid.
    --  @enum Mkv_Bad_Lacing Lace sizes are inconsistent.
    --  @enum Mkv_Missing_Tracks No Tracks element.
@@ -90,6 +91,7 @@ is
    --  @enum Mkv_Webm_Violation A WebM file uses an element or codec WebM does not allow.
    --  @enum Mkv_Unknown_Codec A codec ID without a mapping.
    --  @enum Mkv_Bad_Timestamp A timestamp is out of range.
+   --  @enum Mkv_Seek_Invalid A SeekHead entry is invalid, repeated or cyclic and was ignored.
    --  @enum Mp4_Bad_Box A box header is invalid.
    --  @enum Mp4_Box_Overflow A box extends beyond its parent.
    --  @enum Mp4_Missing_Moov No movie box.
@@ -152,9 +154,9 @@ is
       Gif_Decode_Failed, Gif_Zero_Delay, Gif_Bad_Block, Gif_Plain_Text_Not_Rendered, Gif_Zero_Duration_Loop,
       --  EBML / Matroska.
       Ebml_Bad_Vint, Ebml_Bad_Size, Ebml_Unknown_Size_Not_Allowed, Ebml_Bad_Header, Ebml_Nesting,
-      Ebml_Unsupported_Version, Mkv_Bad_Block, Mkv_Bad_Lacing, Mkv_Missing_Tracks, Mkv_Bad_Track,
+      Ebml_Unsupported_Version, Ebml_Crc_Mismatch, Mkv_Bad_Block, Mkv_Bad_Lacing, Mkv_Missing_Tracks, Mkv_Bad_Track,
       Mkv_Content_Encoding_Unsupported, Mkv_Encrypted, Mkv_Cue_Invalid, Mkv_Webm_Violation,
-      Mkv_Unknown_Codec, Mkv_Bad_Timestamp,
+      Mkv_Unknown_Codec, Mkv_Bad_Timestamp, Mkv_Seek_Invalid,
       --  MP4 / QuickTime.
       Mp4_Bad_Box, Mp4_Box_Overflow, Mp4_Missing_Moov, Mp4_Bad_Sample_Table, Mp4_Sample_Outside_Mdat,
       Mp4_External_Reference, Mp4_Protected, Mp4_Unsupported_Edit, Mp4_Fragmented, Mp4_Bad_Fragment,

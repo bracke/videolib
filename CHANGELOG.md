@@ -2,6 +2,13 @@
 
 ## 0.1.0-dev (unreleased)
 
+### EBML, Matroska and WebM (M6)
+
+- EBML reader with checked VINTs, parent bounds, unknown-size Segment and Clusters, depth bound and CRC-32
+  verification; Matroska and WebM demultiplexer with Info, Tracks, Tags, Chapters, Attachments, SeekHead and
+  Cues, all four lacing modes, header stripping, cue validation with a key-block scan fallback, sequential
+  reading from forward-only sources, WebM restrictions and a codec map. Raw video and MJPEG in Matroska decode.
+
 ### GIF animation (M5)
 
 - GIF87a/GIF89a demultiplexer framing one packet per image, with a frame index, sync points, repetition

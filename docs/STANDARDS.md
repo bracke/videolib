@@ -9,9 +9,9 @@ available here; an inaccessible normative document is recorded as a blocker in R
 | YUV4MPEG2 | No normative standard exists. The subset implemented is defined in FORMAT_SUPPORT.md and SPECIFICATION.md: header line `YUV4MPEG2` followed by space-separated parameters W, H, F (rate n:d), A (sample aspect n:d), I (p, t, b, m, ?), C (chroma), X (extensions), terminated by LF; each frame is a `FRAME` line (optional parameters, LF) followed by Y, Cb, Cr planes in that order, 8 bits per sample, chroma sizes rounded up. | Documented convention as implemented in M3 | Used (M3) |
 | Raw planar and packed layouts | Pixel layouts of `Videolib.Pixel_Formats` (planar YCbCr orders I420 and YV12, packed YUY2 = Y0 U Y1 V, RGB/BGR byte orders, 16-bit little-endian storage); for AVI DIBs, the BITMAPINFOHEADER rules of the AVI RIFF reference (bottom-up rows, 4-byte alignment) | Microsoft AVI RIFF file reference, retrieved 2026-12 | Used (M3, M4) |
 | Colorimetry code points | ITU-T H.273 (code points for matrix, primaries, transfer); ITU-R BT.601-7, BT.709-6, BT.2020-2 for Kr/Kb | H.273 (V2, 2021); BT.601-7; BT.709-6; BT.2020-2 | Used by `Videolib.Colour` (conversion verification with M8) |
-| EBML | RFC 8794 | March 2020 | Variable-size integers used for detection (§4); Matroska pending (M6) |
-| Matroska | RFC 9559 | October 2024 | Pending (M6) |
-| WebM | WebM container guidelines, webmproject.org | as retrieved at M6 | Pending (M6) |
+| EBML | RFC 8794: VINTs (§4), element data sizes and unknown sizes (§6), header (§11.2), CRC-32 and Void (§11.3) | March 2020 | Used (detection, M6) |
+| Matroska | RFC 9559: Segment structure (§5), block structure and lacing (§10), timestamps (§11), content encoding (§5.1.4.1.31) | October 2024 | Used (M6) |
+| WebM | WebM container guidelines, webmproject.org: allowed codecs and elements | as retrieved at M6 | Used (M6) |
 | AVI / OpenDML | Microsoft AVI RIFF file reference (avih, strh, strf, idx1 and AVIIF flags, chunk padding); OpenDML AVI File Format Extensions (AVIX, `indx` super index, `ix##` standard index with bit 31 non-key flag, `dmlh`, `vprp`) | AVI RIFF reference retrieved 2026-12; OpenDML 1.02 (1996) | Used (M4) |
 | ISO BMFF / MP4 | ISO/IEC 14496-12, 14496-14, 14496-15 | to be pinned at M7 (purchase required) | Pending (M7); access is a milestone entry requirement |
 | QuickTime | QuickTime File Format, Apple developer documentation | as retrieved at M7 | Pending (M7) |

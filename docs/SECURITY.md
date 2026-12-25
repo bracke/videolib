@@ -45,8 +45,10 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
   restore snapshot, its indexed frame buffer, LZW tables and the output canvas), and giflib's
   `Max_Allocation_Bytes`, canvas, snapshot and output limits are set within it. A logical screen beyond
   `Max_Side` or `Max_Frame_Pixels` is refused before anything is allocated.
-- Indexes are charged per entry: AVI 48 bytes, GIF 48 bytes, Y4M 8 bytes. GIF comments kept as tags are
-  charged their length plus 64 bytes against `Max_Metadata_Bytes`.
+- Indexes are charged per entry: AVI 48 bytes, GIF 48 bytes, Matroska cues and key blocks 48 bytes, Y4M 8
+  bytes. Matroska tags, chapters and attachment descriptions are charged their text plus 64 bytes against
+  `Max_Metadata_Bytes`.
+- GIF comments kept as tags are charged their length plus 64 bytes against `Max_Metadata_Bytes`.
 
 ## Work units
 
@@ -61,6 +63,7 @@ A work budget is charged before work is done and is never charged zero for a ste
 | MJPEG picture | packet bytes + pixels |
 | GIF block walk | 1 + size per data sub-block (extension floods are charged per block) |
 | GIF frame | packet bytes + canvas pixels, + 1 per giflib event |
+| EBML element walk | 1 per element header, plus bytes read; CRC-32 verification charges the bytes covered |
 
 A reader's budget, `Max_Probe_Read_Bytes + Max_Work_Units`, covers opening and is restarted for each
 `Next_Packet` and each `Seek`; a decoder's, `Max_Work_Units`, is restarted for each `Submit` and `Drain`. So

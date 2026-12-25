@@ -1,13 +1,15 @@
 with Videolib_Fixtures.AVI_Set;
 with Videolib_Fixtures.GIF;
 with Videolib_Fixtures.GIF_Set;
+with Videolib_Fixtures.Matroska_Set;
 
 package body Videolib_Fixtures.Catalogue is
 
    type Kind is
      (Y4M_Bars_420, Y4M_Gradient_444, Y4M_Block_422_Odd, Y4M_Mono_1x1, Y4M_NTSC_420, Y4M_Full_Range_420, Y4M_QVGA_420,
       AVI_RGB24, AVI_RGB32, AVI_YUY2, AVI_I420, AVI_YV12, AVI_MJPEG_Audio, AVI_MJPEG_ODML, AVI_MJPEG_No_Tables,
-      GIF_Disposal, GIF_87a, GIF_Local_Palettes, GIF_Keyframes);
+      GIF_Disposal, GIF_87a, GIF_Local_Palettes, GIF_Keyframes,
+      MKV_Raw_Laced, MKV_MJPEG_Unknown, WebM_VP8_Opus);
 
    function Count return Positive is (Kind'Pos (Kind'Last) + 1);
 
@@ -33,7 +35,10 @@ package body Videolib_Fixtures.Catalogue is
          when GIF_Disposal       => "gif_disposal_12x8.gif",
          when GIF_87a            => "gif87a_global_5x5.gif",
          when GIF_Local_Palettes => "gif_local_transparent_7x5.gif",
-         when GIF_Keyframes      => "gif_keyframes_16x8.gif");
+         when GIF_Keyframes      => "gif_keyframes_16x8.gif",
+         when MKV_Raw_Laced      => "mkv_raw_laced_8x6.mkv",
+         when MKV_MJPEG_Unknown  => "mkv_mjpeg_unknown_sizes_16x16.mkv",
+         when WebM_VP8_Opus      => "webm_vp8_opus_32x16.webm");
 
    function Description (Index : Positive) return String is
      (case Item (Index) is
@@ -55,7 +60,10 @@ package body Videolib_Fixtures.Catalogue is
          when GIF_Disposal       => "disposal 1, 2, 3 and 0, transparency, interlace, a local palette, endless loop",
          when GIF_87a            => "GIF87a without extensions, global palette, 2 frames",
          when GIF_Local_Palettes => "no global table, local palettes, comment, plain text, application, 3 loops",
-         when GIF_Keyframes      => "full and partial frames with sync points at frames 0 and 3, 8 frames");
+         when GIF_Keyframes      => "full and partial frames with sync points at frames 0 and 3, 8 frames",
+         when MKV_Raw_Laced      => "I420, PCM with all lacings, subtitle, AVC, CRC, SeekHead, cues, tags, chapters",
+         when MKV_MJPEG_Unknown  => "MJPEG with header stripping in unknown-size Segment and Clusters, no cues",
+         when WebM_VP8_Opus      => "WebM VP8 key and delta frames, Opus with CodecPrivate and CodecDelay, cues");
 
    function Build (Index : Positive) return Byte_Array is
      (case Item (Index) is
@@ -78,7 +86,10 @@ package body Videolib_Fixtures.Catalogue is
          when GIF_Disposal       => GIF.Encode (GIF_Set.Disposal_Animation),
          when GIF_87a            => GIF.Encode (GIF_Set.GIF87_Animation),
          when GIF_Local_Palettes => GIF.Encode (GIF_Set.Local_Palette_Animation),
-         when GIF_Keyframes      => GIF.Encode (GIF_Set.Keyframe_Animation));
+         when GIF_Keyframes      => GIF.Encode (GIF_Set.Keyframe_Animation),
+         when MKV_Raw_Laced      => To_Array (Matroska_Set.Raw_Laced.File),
+         when MKV_MJPEG_Unknown  => To_Array (Matroska_Set.MJPEG_Unknown_Sizes.File),
+         when WebM_VP8_Opus      => To_Array (Matroska_Set.WebM_VP8_Opus.File));
 
    function Frame_Count (Index : Positive) return Natural is
      (case Item (Index) is
@@ -95,7 +106,10 @@ package body Videolib_Fixtures.Catalogue is
          when GIF_Disposal       => 5,
          when GIF_87a            => 2,
          when GIF_Local_Palettes => 3,
-         when GIF_Keyframes      => 8);
+         when GIF_Keyframes      => 8,
+         when MKV_Raw_Laced      => 5,
+         when MKV_MJPEG_Unknown  => 6,
+         when WebM_VP8_Opus      => 3);
 
    function Find (Fixture_Name : String) return Natural is
    begin

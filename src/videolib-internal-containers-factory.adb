@@ -1,5 +1,6 @@
 with Videolib.Internal.Containers.AVI;
 with Videolib.Internal.Containers.GIF;
+with Videolib.Internal.Containers.Matroska;
 with Videolib.Internal.Containers.Y4M;
 
 package body Videolib.Internal.Containers.Factory is
@@ -13,6 +14,8 @@ package body Videolib.Internal.Containers.Factory is
             return new Containers.AVI.AVI_Demuxer;
          when Videolib.GIF =>
             return new Containers.GIF.GIF_Demuxer;
+         when Videolib.Matroska | Videolib.WebM =>
+            return new Containers.Matroska.Matroska_Demuxer;
          when others =>
             return null;
       end case;
