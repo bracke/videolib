@@ -41,8 +41,8 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 |---|---|
 | packet_reading | verified |
 | packet_seeking | verified |
-| frame_seeking | planned |
-| thumbnails | planned |
+| frame_seeking | verified |
+| thumbnails | verified |
 | rgba_rendering | verified |
 | synchronous_playback | planned |
 | asynchronous_playback | planned |
@@ -171,6 +171,17 @@ through `Videolib.Packets.Create`.
 - Not converted: transfer characteristics and primaries (no tone mapping, no gamut mapping; PQ and HLG are
   refused unless the caller accepts code values as they are); interlaced pictures are refused unless the
   caller accepts interleaved fields.
+
+### Frame seeking and thumbnails (M9)
+
+- Frame-exact seeking (`Exact_At_Or_After`, `Nearest_Frame`) and the sync-point modes over every verified
+  container and binding: YUV4MPEG2, AVI (index, OpenDML index, or a verified lazy scan when the index is
+  missing or malformed), GIF (replay from the last full-canvas frame) and Matroska/WebM (validated cues, or a
+  lazy key-block index). Pre-roll is bounded per call; non-seekable input refuses seeks and backward steps.
+- Forward and backward frame steps with a tracked position; frames delivered after a seek are never from
+  an earlier generation; delayed frames are drained at the end of the stream.
+- Thumbnails of the first frame, a time or a fraction of the declared duration (YUV4MPEG2 declares none),
+  rendered and scaled by `Videolib.Rendering`, with the actual frame time or an explicit unknown time.
 
 ## Detected but not supported
 

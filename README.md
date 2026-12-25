@@ -4,10 +4,11 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M6 and M8 of [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
+**Status: 0.1.0-dev (milestones M0–M6, M8 and M9 of [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video, AVI with raw video
-and Motion JPEG, GIF animations, Matroska/WebM with raw video and Motion JPEG, and RGBA rendering. MP4/MOV
+and Motion JPEG, GIF animations, Matroska/WebM with raw video and Motion JPEG, RGBA rendering, frame-exact
+seeking and stepping, and thumbnails. MP4/MOV
 (blocked on access to ISO/IEC 14496), playback and the other compressed codecs are planned milestones, not
 features.
 
@@ -27,6 +28,8 @@ features.
 - Reads Matroska and WebM (all lacing modes, unknown-size Segments and Clusters, CRC-32, SeekHead, cues
   with a verified scan fallback, tags, chapters, attachment descriptions, header stripping, WebM
   restrictions), decoding raw video and Motion JPEG and delivering the packets of the other mapped codecs.
+- Seeks frame-exactly (or to the nearest frame, or a sync point), steps forward and backward, and makes
+  thumbnails by time or fraction of the duration (`Videolib.Seeking`, `Videolib.Thumbnails`).
 - Renders any decoded frame to straight RGBA as an `Imagelib.Image` or into a caller buffer: exact integer
   BT.601/709/2020 conversion, chroma siting, crop, orientation, sample aspect, fitting and scaling, within the
   session's limits (`examples/render_frame`).

@@ -2,6 +2,13 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Indexing, seeking and thumbnails (M9)
+
+- `Videolib.Seeking`: frame-exact, nearest and sync-point seeks with bounded pre-roll, forward and backward
+  steps, tracked position and generation checks; `Videolib.Thumbnails` by first frame, time or fraction;
+  the shared bounded index `Videolib.Internal.Indexes` (Matroska key index); fuzzing covers frame seeks and
+  steps.
+
 ### Frame conversion and rendering (M8)
 
 - `Videolib.Rendering`: frames to straight RGBA `Imagelib.Image` or caller buffers, with exact integer

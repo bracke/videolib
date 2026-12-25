@@ -25,7 +25,7 @@ File content never raises a limit.
 | `Max_Parse_Depth` | 32 | 32 | nested containers (M4+) |
 | `Max_Index_Entries` | 1,000,000 | same | every index (Y4M frame index now) |
 | `Max_Probe_Read_Bytes` | 64 MiB | 16 MiB | added to the reader's work budget for opening |
-| `Max_Seek_Scan_Bytes`, `Max_Seek_Scan_Packets` | 128 MiB, 8192 | 16 MiB, 8192 | packet scans while seeking without an index (M4+) |
+| `Max_Seek_Scan_Bytes`, `Max_Seek_Scan_Packets` | 128 MiB, 8192 | 16 MiB, 8192 | packet scans while seeking without an index (M4+); packets and bytes of frame pre-roll per `Videolib.Seeking` call, all backward-step attempts together (M9) |
 | `Max_Workers`, `Max_Events` | 2, 256 | same | playback (M10) |
 | `Max_Work_Units` | 250 million | 1 million | every operation's work budget |
 

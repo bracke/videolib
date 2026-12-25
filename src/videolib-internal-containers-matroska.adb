@@ -2307,11 +2307,7 @@ package body Videolib.Internal.Containers.Matroska is
 
       --  A lazy index of the track's key blocks.
       if D.Keys_Track /= Number then
-         if D.Charged >= Byte_Count (D.Keys.Length) * Entry_Cost then
-            Memory_Budget.Release (D.Account, Byte_Count (D.Keys.Length) * Entry_Cost);
-            D.Charged := D.Charged - Byte_Count (D.Keys.Length) * Entry_Cost;
-         end if;
-         D.Keys.Clear;
+         Key_Indexes.Start (D.Keys, D.Account, Env.Bounds.Max_Index_Entries, Entry_Cost);
          D.Keys_Track := Number;
          D.Scan := (Pos => D.First_Cluster, Done => D.First_Cluster = 0, others => <>);
       end if;
@@ -2322,9 +2318,9 @@ package body Videolib.Internal.Containers.Matroska is
          T     : Videolib.Timestamps.Timestamp;
 
          function Enough return Boolean is
-           (not D.Keys.Is_Empty
-            and then (if Choice = At_Or_Before then D.Keys.Last_Element.Time > Target
-                      else D.Keys.Last_Element.Time >= Target));
+           (not Key_Indexes.Is_Empty (D.Keys)
+            and then (if Choice = At_Or_Before then Key_Indexes.Last_Time (D.Keys) > Target
+                      else Key_Indexes.Last_Time (D.Keys) >= Target));
       begin
          while not D.Scan.Done and then not Enough loop
             declare
@@ -2341,24 +2337,19 @@ package body Videolib.Internal.Containers.Matroska is
                      return;
                   end if;
                   if T.Known then
-                     if Natural_64 (D.Keys.Length) >= Env.Bounds.Max_Index_Entries then
-                        Add (Env.Diagnostics, Index_Limit, Detail => "Matroska key index limit reached");
-                        D.Scan := Before;
-                        Status := Over_Limit;
-                        return;
-                     end if;
-                     Memory_Budget.Reserve (D.Account, Entry_Cost, Status);
-                     if Status /= Ok then
-                        D.Scan := Before;
-                        return;
-                     end if;
-                     D.Charged := D.Charged + Entry_Cost;
                      declare
                         At_Block : Cursor := D.Scan;
                      begin
                         At_Block.Pos := H.Element_Start;
-                        D.Keys.Append (Key_Entry'(Time => T.Value, At_Block => At_Block));
+                        Key_Indexes.Append (D.Keys, T.Value, At_Block, Status);
                      end;
+                     if Status /= Ok then
+                        if Status = Over_Limit then
+                           Add (Env.Diagnostics, Index_Limit, Detail => "Matroska key index limit reached");
+                        end if;
+                        D.Scan := Before;
+                        return;
+                     end if;
                   end if;
                end if;
                if D.Scan.Pos - Start > Env.Bounds.Max_Seek_Scan_Bytes then
@@ -2369,24 +2360,16 @@ package body Videolib.Internal.Containers.Matroska is
             end;
          end loop;
       end;
-      if D.Keys.Is_Empty then
+      if Key_Indexes.Is_Empty (D.Keys) then
          Add (Env.Diagnostics, Seek_No_Sync_Point, Detail => "no key block of the track");
          Status := Not_Seekable;
          return;
       end if;
       declare
-         Chosen : Natural := 0;
+         Chosen : Natural :=
+           Key_Indexes.Locate (D.Keys, Target,
+                               (if Choice = At_Or_Before then Key_Indexes.At_Or_Before else Key_Indexes.At_Or_After));
       begin
-         for K in 1 .. Natural (D.Keys.Length) loop
-            if Choice = At_Or_Before then
-               if D.Keys (K).Time <= Target then
-                  Chosen := K;
-               end if;
-            elsif D.Keys (K).Time >= Target then
-               Chosen := K;
-               exit;
-            end if;
-         end loop;
          if Chosen = 0 then
             if Choice = At_Or_Before then
                Chosen := 1;
@@ -2396,8 +2379,8 @@ package body Videolib.Internal.Containers.Matroska is
                return;
             end if;
          end if;
-         D.Read := D.Keys (Chosen).At_Block;
-         Landed := Videolib.Timestamps.At_Tick (D.Keys (Chosen).Time);
+         D.Read := Key_Indexes.Point (D.Keys, Chosen).Where;
+         Landed := Videolib.Timestamps.At_Tick (Key_Indexes.Point (D.Keys, Chosen).Time);
          Status := Ok;
       end;
    end Seek;
@@ -2405,7 +2388,7 @@ package body Videolib.Internal.Containers.Matroska is
    overriding procedure Close (D : in out Matroska_Demuxer) is
    begin
       D.Cues.Clear;
-      D.Keys.Clear;
+      Key_Indexes.Clear (D.Keys);
       D.Pending.Clear;
       if D.Charged > 0 then
          Memory_Budget.Release (D.Account, D.Charged);

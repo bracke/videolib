@@ -1,4 +1,5 @@
 with Ada.Containers.Vectors;
+with Videolib.Internal.Indexes;
 with Interfaces;
 with Videolib.Tracks;
 
@@ -82,16 +83,8 @@ package Videolib.Internal.Containers.Matroska is
    --  Cue points in file order.
    package Cue_Vectors is new Ada.Containers.Vectors (Positive, Cue_Entry);
 
-   --  A key block found by scanning.
-   --  @field Time Its presentation time in nanoseconds.
-   --  @field At_Block The cursor positioned at its block element.
-   type Key_Entry is record
-      Time     : Tick := 0;
-      At_Block : Cursor;
-   end record;
-
-   --  Key blocks in file order.
-   package Key_Vectors is new Ada.Containers.Vectors (Positive, Key_Entry);
+   --  Key blocks found by scanning: nanosecond times and cursors positioned at their block elements.
+   package Key_Indexes is new Videolib.Internal.Indexes (Cursor);
 
    --  One laced frame waiting to be delivered.
    --  @field Storage The bytes holding the frame.
@@ -138,7 +131,7 @@ package Videolib.Internal.Containers.Matroska is
    --  @field Pending_Track The track of the pending frames.
    --  @field Pending_Key Whether the pending frames come from a key block.
    --  @field Pending_Discardable Whether they are discardable.
-   --  @field Charged The bytes charged for indexes.
+   --  @field Charged The bytes charged for cues (the key index charges its own).
    --  @field Unknown_Track_Seen Whether a block of an unknown track was reported.
    --  @field Cache The header read window.
    --  @field Account The session account.
@@ -151,7 +144,7 @@ package Videolib.Internal.Containers.Matroska is
       Tracks              : Track_State_Vectors.Vector;
       Cues                : Cue_Vectors.Vector;
       Cues_Valid          : Boolean := False;
-      Keys                : Key_Vectors.Vector;
+      Keys                : Key_Indexes.Index;
       Keys_Track          : Interfaces.Unsigned_64 := 0;
       Scan                : Cursor;
       Read                : Cursor;

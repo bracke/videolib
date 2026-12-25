@@ -64,3 +64,29 @@ output size of `Mode` (`Display_Size`, `Fit_Within` a box, enlarging only with `
 made by `Imagelib.Scale`. The report gives the size, the colour description used and the diagnostics. HDR
 transfers and interlaced pictures are refused unless `Allow_HDR` or `Interleaved_Fields` asks otherwise;
 primaries are reported, never converted.
+
+## Seeking and stepping
+
+`Videolib.Seeking.Navigator` tracks the presentation position of a reader and a decoder the caller opened
+and configured. `Seek_Frame` takes a time in nanoseconds and a mode: `Previous_Sync` and `Next_Sync` give
+the frame of a random-access point; `Exact_At_Or_After` the first frame at or after the time;
+`Nearest_Frame` the nearest frame (a tie gives the earlier, beyond the end the last frame). It moves the
+reader to the previous random-access point, resets the decoder, decodes the pre-roll in decode order and
+discards earlier frames. `Step_Forward` gives the next frame; `Step_Backward` the previous one, by seeking
+to earlier random-access points (never by decoding backwards). The result reports the requested time, the
+random-access point, the frame's time and exactness. A refusal before anything moved keeps the position;
+any later failure leaves `Unknown_Position`, from which only a new seek (or a reopen when the reader failed)
+continues. Pre-roll is bounded by `Max_Seek_Scan_Packets` and `Max_Seek_Scan_Bytes` per call and checks
+the cancellation token at every packet. Frames of an older reader or decoder generation are never
+delivered; one frame decoded ahead (after a backward step or a nearest-frame seek) is held by the
+navigator, charged to the decoder, until the next forward step or `Forget`.
+
+## Thumbnails
+
+`Videolib.Thumbnails.Extract` (over an open navigator, reader and decoder), `Extract_Memory` and
+`Extract_File` decode one frame chosen by the caller's policy (`First_Frame`, the default; `At_Time`;
+`At_Fraction` of the known duration) and seek mode, and render it with `Videolib.Rendering` (by default
+fitted within 256 x 256 without enlargement). The report gives the requested and actual times, a
+`Time_Status` of `Timestamp_Unavailable` when the frame has no time, exactness and the rendering report.
+There is no content heuristic and no separate decoding path.
+

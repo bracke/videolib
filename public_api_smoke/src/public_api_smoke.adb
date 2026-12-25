@@ -14,7 +14,9 @@ with Videolib.Packets;
 with Videolib.Pixel_Formats;
 with Videolib.Readers;
 with Videolib.Rendering;
+with Videolib.Seeking;
 with Videolib.Sources;
+with Videolib.Thumbnails;
 with Videolib.Timestamps;
 with Videolib.Tracks;
 
@@ -26,6 +28,7 @@ procedure Public_API_Smoke is
    use type Videolib.Capabilities.Support_Level;
    use type Videolib.Pixel_Formats.Pixel_Format;
    use type Videolib.Colour.Colour_Range;
+   use type Videolib.Seeking.Position_State;
    Failures : Natural := 0;
 
    procedure Expect (Condition : Boolean; What : String) is
@@ -84,6 +87,31 @@ begin
    Videolib.Decoders.Close (Decoder);
    Videolib.Readers.Close (Reader);
    Videolib.Sources.Close (Source, Status);
+
+   declare
+      Image  : Imagelib.Image;
+      Report : Videolib.Thumbnails.Thumbnail_Report;
+   begin
+      Videolib.Thumbnails.Extract_Memory (Data, Videolib.Thumbnails.Default_Request, Image, Report, Status);
+      Expect (Status = Ok and then Report.Actual.Known and then Image.Width > 0, "thumbnail");
+      Videolib.Readers.Open_Memory (Reader, Data, Videolib.Readers.Default_Options, Videolib.Limits.Default_Limits,
+                                    Status);
+      Videolib.Decoders.Configure
+        (Decoder, Videolib.Metadata.Find_Track (Videolib.Readers.Inspect (Reader), 1, Found), Y4M,
+         Videolib.Limits.Default_Limits, Status);
+      declare
+         Nav    : Videolib.Seeking.Navigator;
+         Result : Videolib.Readers.Seek_Result;
+      begin
+         Videolib.Seeking.Seek_Frame (Nav, Reader, Decoder, 0, Videolib.Readers.Exact_At_Or_After, Frame, Result,
+                                      Status);
+         Expect (Status = Ok and then Videolib.Seeking.State (Nav) = Videolib.Seeking.At_Frame
+                 and then Videolib.Seeking.Frame_Time (Frame).Known, "seek a frame");
+      end;
+      Videolib.Frames.Release (Frame);
+      Videolib.Decoders.Close (Decoder);
+      Videolib.Readers.Close (Reader);
+   end;
 
    Videolib.Timestamps.Rescale (1, Videolib.Timestamps.Make (1001, 30000), Videolib.Timestamps.Nanoseconds, Ns,
                                 Status);

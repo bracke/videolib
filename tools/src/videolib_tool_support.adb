@@ -7,6 +7,7 @@ with Videolib.Packets;
 with Imagelib;
 with Videolib.Readers;
 with Videolib.Rendering;
+with Videolib.Seeking;
 with Videolib.Tracks;
 with Videolib_Fixtures.Catalogue;
 
@@ -156,11 +157,16 @@ package body Videolib_Tool_Support is
          declare
             Result : Videolib.Readers.Seek_Result;
             Moved  : Videolib.Status_Code;
+            Nav    : Videolib.Seeking.Navigator;
          begin
-            Videolib.Readers.Seek (R, Video, 0, Videolib.Readers.Previous_Sync, Result, Moved);
+            --  Frame-level seek to the middle of the first second, a step back and a step forward.
+            Videolib.Seeking.Seek_Frame (Nav, R, D, 500_000_000, Videolib.Readers.Nearest_Frame, F, Result, Moved,
+                                         Bounds);
             if Moved = Videolib.Ok then
-               Videolib.Readers.Next_Packet (R, P, Moved);
+               Videolib.Seeking.Step_Backward (Nav, R, D, F, Moved, Bounds);
+               Videolib.Seeking.Step_Forward (Nav, R, D, F, Moved, Bounds);
             end if;
+            Videolib.Frames.Release (F);
          end;
       end if;
    end Decode_All;
