@@ -58,6 +58,10 @@ package body Videolib.Internal.Containers.Matroska is
    Block_Duration_Id : constant U32 := 16#9B#;
    Reference_Id      : constant U32 := 16#FB#;
    Encrypted_Id      : constant U32 := 16#AF#;
+   Additions_Id      : constant U32 := 16#75A1#;
+   Block_More_Id     : constant U32 := 16#A6#;
+   Add_Id_Id         : constant U32 := 16#EE#;
+   Additional_Id     : constant U32 := 16#A5#;
 
    --  The deepest element the parsers descend to (Segment, Tracks, TrackEntry, ContentEncodings,
    --  ContentEncoding, ContentCompression, leaf).
@@ -989,6 +993,12 @@ package body Videolib.Internal.Containers.Matroska is
             Track.Subtitle.Styled := Codec = Styled_Subtitle;
             if Codec not in Text_UTF8 | WebVTT then
                Track.Support := Unsupported_Codec;
+            elsif To_String (Codec_Text) /= "S_TEXT/UTF8" and then To_String (Codec_Text) /= "S_TEXT/WEBVTT" then
+               --  The WebM D_WEBVTT/* block layout differs from the Matroska S_TEXT/WEBVTT mapping and is not
+               --  verified.
+               Add (Env.Diagnostics, Subtitle_Unsupported, Warning, "WebVTT layout " & To_String (Codec_Text),
+                    Track => Track.Id);
+               Track.Support := Unsupported_Codec;
             end if;
          when Videolib.Tracks.Other_Track =>
             Track.Support := Unsupported_Codec;
@@ -1621,7 +1631,77 @@ package body Videolib.Internal.Containers.Matroska is
       Key           : Boolean := False;
       Has_Duration  : Boolean := False;
       Duration      : U64 := 0;
+      Has_Addition  : Boolean := False;
+      Add_Data      : Byte_Count := 0;
+      Add_Size      : Byte_Count := 0;
    end record;
+
+   --  The BlockAdditional with BlockAddID 1 (the default) of a BlockAdditions element (RFC 9559 §5.1.3.5.2);
+   --  other BlockMore elements are ignored.
+   procedure Parse_Additions
+     (D      : in out Matroska_Demuxer;
+      Env    : in out Environment;
+      E      : Element;
+      H      : in out Block_Header;
+      Status : out Status_Code)
+   is
+      P : Byte_Count := E.Data;
+      M : Element;
+   begin
+      Status := Ok;
+      while P < E.Stop loop
+         Read_Element (D, Env, P, E.Stop, M, Status, 5);
+         if Status = End_Of_Stream then
+            Status := Truncated;
+         end if;
+         if Status /= Ok then
+            return;
+         end if;
+         if M.Id = Block_More_Id then
+            declare
+               Q       : Byte_Count := M.Data;
+               F       : Element;
+               Id      : U64 := 1;
+               Have    : Boolean := False;
+               At_Data : Byte_Count := 0;
+               Size    : Byte_Count := 0;
+            begin
+               while Q < M.Stop loop
+                  Read_Element (D, Env, Q, M.Stop, F, Status, 6);
+                  if Status = End_Of_Stream then
+                     Status := Truncated;
+                  end if;
+                  if Status /= Ok then
+                     return;
+                  end if;
+                  if F.Id = Add_Id_Id then
+                     Unsigned_Of (Env, F, Id, Status);
+                     if Status /= Ok then
+                        return;
+                     end if;
+                  elsif F.Id = Additional_Id and then not Have then
+                     Have := True;
+                     At_Data := F.Data;
+                     Size := F.Size;
+                  end if;
+                  Q := F.Stop;
+               end loop;
+               if Have and then Id = 1 and then not H.Has_Addition then
+                  if Size > Env.Bounds.Max_Metadata_Field then
+                     Add (Env.Diagnostics, Packet_Limit, Detail => "BlockAdditional larger than Max_Metadata_Field",
+                          Offset => Long_Long_Integer (M.Start));
+                     Status := Over_Limit;
+                     return;
+                  end if;
+                  H.Has_Addition := True;
+                  H.Add_Data := At_Data;
+                  H.Add_Size := Size;
+               end if;
+            end;
+         end if;
+         P := M.Stop;
+      end loop;
+   end Parse_Additions;
 
    --  Parse the track number, relative timestamp and flags at the start of a block's data.
    procedure Parse_Block_Header
@@ -1843,6 +1923,8 @@ package body Videolib.Internal.Containers.Matroska is
                               H.Has_Duration := Status = Ok;
                            elsif F.Id = Reference_Id then
                               Referenced := True;
+                           elsif F.Id = Additions_Id then
+                              Parse_Additions (D, Env, F, H, Status);
                            end if;
                            if Status /= Ok then
                               return;
@@ -1929,6 +2011,9 @@ package body Videolib.Internal.Containers.Matroska is
          PI.Offset_Known := True;
          PI.Source_Offset := F.Offset;
          Item := Packet_Bridge.Make (PI, F.Storage, F.First, F.Last);
+         if not F.Side.Is_Null then
+            Packet_Bridge.Attach_Side (Item, 1, F.Side);
+         end if;
          D.Pending.Delete_First;
          Status := Ok;
       end Deliver;
@@ -1962,6 +2047,7 @@ package body Videolib.Internal.Containers.Matroska is
                Sizes   : array (1 .. 256) of Byte_Count := [others => 0];
                Base    : Videolib.Timestamps.Timestamp;
                Storage : Buffers.Shared_Buffer;
+               Side    : Buffers.Shared_Buffer;
 
                procedure Lace_Error (Detail : String) is
                begin
@@ -2117,6 +2203,12 @@ package body Videolib.Internal.Containers.Matroska is
                if Status /= Ok then
                   return;
                end if;
+               if H.Has_Addition and then H.Add_Size > 0 then
+                  Read_Payload (Env, H.Add_Data, H.Add_Size, Side, Status);
+                  if Status /= Ok then
+                     return;
+                  end if;
+               end if;
                declare
                   First : Byte_Offset := 1;
                begin
@@ -2127,6 +2219,7 @@ package body Videolib.Internal.Containers.Matroska is
                      begin
                         F.Offset := Pos + Byte_Count (First - 1);
                         if K = 1 then
+                           F.Side := Side;
                            F.PTS := Base;
                         elsif Base.Known and then T.Default_Duration > 0
                           and then Tick (T.Default_Duration) <= (Tick'Last - abs Base.Value) / Tick (K)

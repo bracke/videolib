@@ -2,8 +2,11 @@ with Ada.Finalization;
 with Videolib.Decoders;
 with Videolib.Frames;
 with Videolib.Limits;
+with Videolib.Packets;
 with Videolib.Readers;
 with Videolib.Timestamps;
+with Videolib.Tracks;
+private with Ada.Containers.Vectors;
 
 package Videolib.Seeking is
 
@@ -29,6 +32,13 @@ package Videolib.Seeking is
    --  the caller are owned by it. At most one decoded frame is held inside the Navigator (decoded during a
    --  backward step or a nearest-frame seek, to be delivered by the next forward step); it stays charged to the
    --  decoder's memory account until delivered, Forget or finalisation.
+   --
+   --  Side packets: packets of other selected tracks (audio, for example) are dropped unless the caller
+   --  names their tracks with Keep_Side_Packets; they are then kept in a bounded queue in container order
+   --  for Take_Side_Packet. When the queue is full, Step_Forward answers Need_Output before reading another
+   --  packet (the position is kept). During a seek or a backward step the queue is emptied first, its oldest
+   --  packets give way when it is full, and afterwards packets ending at or before the frame found are
+   --  dropped.
 
 
    --  Where a Navigator is.
@@ -53,7 +63,7 @@ package Videolib.Seeking is
    function Time (Item : Navigator) return Videolib.Timestamps.Timestamp;
 
    --  Release the held frame and return to Not_Started (after the caller opened or positioned the reader and
-   --  reset the decoder itself).
+   --  reset the decoder itself). Queued side packets stay.
    --  @param Item The navigator.
    procedure Forget (Item : in out Navigator);
 
@@ -91,7 +101,8 @@ package Videolib.Seeking is
    --  @param Reader The reader.
    --  @param Decoder The decoder.
    --  @param Frame The frame, when Status is Ok.
-   --  @param Status Ok, End_Of_Stream (then At_End), Invalid_State, Over_Limit, Cancelled or a failure.
+   --  @param Status Ok, End_Of_Stream (then At_End), Need_Output (the side queue is full; nothing moved),
+   --  Invalid_State, Over_Limit, Cancelled or a failure.
    --  @param Bounds The limits on packets and bytes read to produce the frame.
    --  @param Token Cooperative cancellation.
    procedure Step_Forward
@@ -123,12 +134,46 @@ package Videolib.Seeking is
       Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
       Token   : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token);
 
+   --  Keep the packets of Tracks (other than the decoder's) for Take_Side_Packet. Replaces the previous set
+   --  and empties the queue.
+   --  @param Item The navigator.
+   --  @param Tracks The tracks; empty to drop every other packet (the default).
+   --  @param Capacity The most packets queued (at least 1 when Tracks is not empty).
+   --  @param Max_Bytes The most payload bytes queued.
+   procedure Keep_Side_Packets
+     (Item      : in out Navigator;
+      Tracks    : Videolib.Tracks.Track_Id_Vectors.Vector;
+      Capacity  : Positive;
+      Max_Bytes : Byte_Count);
+
+   --  The number of queued side packets.
+   --  @param Item The navigator.
+   --  @return The count.
+   function Side_Count (Item : Navigator) return Natural;
+
+   --  Take the oldest side packet.
+   --  @param Item The navigator.
+   --  @param Packet The packet when Got.
+   --  @param Got False when the queue is empty.
+   procedure Take_Side_Packet (Item : in out Navigator; Packet : out Videolib.Packets.Packet; Got : out Boolean);
+
+   --  Empty the side queue.
+   --  @param Item The navigator.
+   procedure Clear_Side_Packets (Item : in out Navigator);
+
+   --  Whether the reader reported the end of its packets since the last seek.
+   --  @param Item The navigator.
+   --  @return True after End_Of_Stream from the reader.
+   function Input_Ended (Item : Navigator) return Boolean;
+
    --  A frame's presentation time on the nanosecond timeline.
    --  @param Frame The frame.
    --  @return Nanoseconds, floored; unknown when the frame has no time or it does not fit.
    function Frame_Time (Frame : Videolib.Frames.Frame) return Videolib.Timestamps.Timestamp;
 
 private
+
+   package Packet_Vectors is new Ada.Containers.Vectors (Positive, Videolib.Packets.Packet, Videolib.Packets."=");
 
    type Navigator is new Ada.Finalization.Limited_Controlled with record
       Current     : Position_State := Not_Started;
@@ -138,6 +183,13 @@ private
       Reader_Gen  : Generation_Number := 0;
       Decoder_Gen : Generation_Number := 0;
       Bound       : Boolean := False;
+      Side_Tracks : Videolib.Tracks.Track_Id_Vectors.Vector;
+      Side        : Packet_Vectors.Vector;
+      Side_Bytes  : Byte_Count := 0;
+      Side_Limit  : Positive := 1;
+      Side_Max    : Byte_Count := 0;
+      In_Seek     : Boolean := False;
+      Ended       : Boolean := False;
    end record;
 
    --  Releases the held frame.

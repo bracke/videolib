@@ -2,6 +2,15 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Subtitles and audio packets (M16)
+
+- `Videolib.Subtitles`: bounded SRT and WebVTT parsing and Matroska/WebM `S_TEXT/UTF8` and `S_TEXT/WEBVTT`
+  tracks into cue tracks, UTF-8 validation, markup and error policies, overlap-ordered lookup; playback
+  follows the active cues (`Set_Subtitles`, `Cue_Change`). `Packets.Side_Data` exposes BlockAdditional 1.
+- Playback audio boundary: a selected audio track's packets through a bounded queue with flush and timing
+  generations, `Report_Audio_Clock` with stall and fallback policies, `Select_Audio`; new limits
+  `Max_Subtitle_Bytes`, `Max_Cues`, `Max_Cue_Bytes`; the fuzz run parses subtitles; `play_video --subtitles`.
+
 ### Playback engine (M10)
 
 - `Videolib.Playback`: sessions with a synchronous reference mode and a one-worker asynchronous mode sharing

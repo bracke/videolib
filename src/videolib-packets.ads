@@ -103,6 +103,21 @@ package Videolib.Packets is
    function Payload (Item : Packet) return Byte_Array
      with Pre => not Is_Null (Item);
 
+   --  Whether the container attached side data to the packet (a Matroska BlockAdditional with BlockAddID 1).
+   --  @param Item The packet.
+   --  @return True when Side_Data has content.
+   function Has_Side_Data (Item : Packet) return Boolean;
+
+   --  The identifier of the side data (Matroska BlockAddID).
+   --  @param Item The packet.
+   --  @return The identifier, 0 without side data.
+   function Side_Data_Id (Item : Packet) return Natural_64;
+
+   --  A copy of the side data, at most Max_Metadata_Field bytes (the reader refuses larger ones).
+   --  @param Item The packet.
+   --  @return The bytes, indexed from 1; empty without side data.
+   function Side_Data (Item : Packet) return Byte_Array;
+
    --  Drop this handle.
    --  @param Item The handle; becomes null.
    procedure Release (Item : in out Packet);
@@ -113,5 +128,7 @@ private
       Storage : Videolib.Internal.Buffers.Shared_Buffer;
       First   : Byte_Offset := 1;
       Last    : Byte_Offset := 0;
+      Side    : Videolib.Internal.Buffers.Shared_Buffer;
+      Side_Id : Natural_64 := 0;
    end record;
 end Videolib.Packets;

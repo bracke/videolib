@@ -104,3 +104,30 @@ only when the options ask. In `Asynchronous` mode one worker task decodes up to 
 frames and their order are those of the synchronous mode. `Close` cancels and joins the worker; frames the
 caller kept stay valid. `Accounting` reports the memory still charged.
 
+Audio is a packet boundary, not a decoder (M16). `Session_Options.Audio` (or `Select_Audio` later, on
+seekable input) names an audio track; its compressed packets, with exact times and the track's
+`Codec_Private`, come from `Next_Audio` together with an audio generation. `Audio_Flush` events (seek, Stop,
+track change, loop) start a new generation: the consumer drops what it holds of the old one. `Audio_Timing`
+events (Play, Pause, a rate change) carry the current generation too. A bounded queue
+(`Max_Packet_Queue`, `Max_Compressed_Queue_Bytes`) holds the packets the consumer has not taken; while it is
+full, video production stops and `Poll` answers `Need_Output`. With `Audio_Clock` set to
+`Audio_Master_Pause` or `Audio_Master_Fallback` the consumer drives the presentation by
+`Report_Audio_Clock (Generation, Position)`: frames are due by the reported media position. Without a report
+for `Audio_Stall`, the first policy holds the presentation in Buffering until the next report; the second
+continues on the session's clock and reports `Audio_Clock_Lost`. A report going back is a clock
+discontinuity. `Video_Clock` (the default) ignores the consumer's clock and refuses reports. Without
+`Audio`, playback is video-only and the audio tracks are reported (`Audio_Not_Decoded`).
+
+## Subtitles
+
+`Videolib.Subtitles` parses SRT and WebVTT text (`Parse`, `Parse_File`) and loads the text subtitle tracks of
+Matroska and WebM files (`Load_Memory`, `Load_File`, `Load_Track` over an open reader) into a `Cue_Track`:
+cues with identifier, start and end in nanoseconds, text and settings, sorted by start and then by source
+order. Text is validated UTF-8; NUL becomes U+FFFD. `Parse_Options` choose the markup policy (strip tags and
+decode character references, the default; keep the text as written; refuse markup with
+`Unsupported_Feature`) and the error policy (refuse the input, the default; or skip a bad cue and count it in
+`Skipped`). Markup and settings are never interpreted: nothing they name is opened or fetched. `Active`
+returns the cues active at a time in that order, `Next_Change` the next start or end. A playback session with
+`Set_Subtitles` follows the presentation: `Active_Cues`, `Cue_Generation` and coalesced `Cue_Change` events
+(at cue boundaries, which `Next_Due` includes, and after a seek, a track change or a discontinuity).
+

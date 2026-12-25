@@ -1,3 +1,4 @@
+with Ada.Containers.Vectors;
 with Ada.Exceptions;
 with Ada.Real_Time;
 with Ada.Unchecked_Deallocation;
@@ -23,11 +24,12 @@ package body Videolib.Playback is
    type Item_Array is array (1 .. Max_Ahead) of Queue_Item;
 
    --  Commands carried out by the worker.
-   type Command_Kind is (No_Command, Seek_Command, Step_Back_Command, Select_Command,
+   type Command_Kind is (No_Command, Seek_Command, Step_Back_Command, Select_Command, Audio_Command,
                          Shutdown_Command);
 
    --  A command. Resume_To is the presented position: where a track switch continues and, with Resume (the
    --  asynchronous mode), where production continues after a refusal. To_Start seeks to the first frame.
+   --  Audio is the delivered audio track (kept by a video switch; the new one for Audio_Command).
    type Command is record
       Kind      : Command_Kind := No_Command;
       Target    : Tick := 0;
@@ -37,6 +39,7 @@ package body Videolib.Playback is
       Resume    : Boolean := False;
       Resume_To : Videolib.Timestamps.Timestamp;
       To_Start  : Boolean := False;
+      Audio     : Track_Id := No_Track;
    end record;
 
    type Reply is record
@@ -44,10 +47,23 @@ package body Videolib.Playback is
       Frame  : Videolib.Frames.Frame;
    end record;
 
+   --  A side (audio) packet in the exchange, with the generation it was produced for.
+   type Side_Item is record
+      Packet : Videolib.Packets.Packet;
+      Gen    : Generation_Number := 0;
+   end record;
+
+   package Side_Vectors is new Ada.Containers.Vectors (Positive, Side_Item);
+
+   --  What became of a side packet offered to the exchange.
+   type Side_Result is (Side_Accepted, Side_Full, Side_Stale);
+
    --  Everything the caller and the worker share.
    protected type Exchange is
       --  Caller side.
-      procedure Start (Capacity : Positive);
+      procedure Start (Capacity : Positive; Side_Capacity : Positive; Side_Bytes : Byte_Count);
+      procedure Take_Side (Packet : out Videolib.Packets.Packet; Got : out Boolean; Ended : out Boolean);
+      function Side_Is_Full return Boolean;
       procedure Reposition (New_Gen : Generation_Number; Item : Command);
       entry Wait_Reply (Result : out Reply);
       procedure Take (Item : out Queue_Item; Got : out Boolean);
@@ -60,6 +76,9 @@ package body Videolib.Playback is
       --  Worker side.
       entry Next_Work (Item : out Command);
       procedure Put (Item : Queue_Item; Accepted : out Boolean);
+      procedure Put_Side (Packet : Videolib.Packets.Packet; For_Gen : Generation_Number; Result : out Side_Result);
+      procedure Mark_Side_End (For_Gen : Generation_Number);
+      entry Wait_Side_Space (Command_Waiting : out Boolean);
       procedure Answer (Result : Reply);
       procedure Exited;
       procedure Crash (Occurrence : Ada.Exceptions.Exception_Occurrence);
@@ -79,6 +98,12 @@ package body Videolib.Playback is
       Gone        : Boolean := False;
       Crashed     : Boolean := False;
       Saved       : Ada.Exceptions.Exception_Occurrence;
+      Side        : Side_Vectors.Vector;
+      Side_Count  : Natural := 0;
+      Side_Size   : Byte_Count := 0;
+      Side_Limit  : Positive := 64;
+      Side_Max    : Byte_Count := 0;
+      Side_Ended  : Boolean := False;
    end Exchange;
 
    type Session_Access is access all Session;
@@ -117,8 +142,14 @@ package body Videolib.Playback is
 
    protected body Exchange is
 
-      procedure Start (Capacity : Positive) is
+      procedure Start (Capacity : Positive; Side_Capacity : Positive; Side_Bytes : Byte_Count) is
       begin
+         Side.Clear;
+         Side_Count := 0;
+         Side_Size := 0;
+         Side_Limit := Side_Capacity;
+         Side_Max := Side_Bytes;
+         Side_Ended := False;
          for I in Items'Range loop
             Items (I) := (others => <>);
          end loop;
@@ -177,7 +208,10 @@ package body Videolib.Playback is
          Pop (Item, Got);
       end Take;
 
-      entry Wait_Item (Item : out Queue_Item; Got : out Boolean) when Count > 0 or else not Producing or else Gone is
+      entry Wait_Item (Item : out Queue_Item; Got : out Boolean)
+        when Count > 0 or else not Producing or else Gone or else Side_Count >= Side_Limit
+          or else Side_Size >= Side_Max
+      is
       begin
          Pop (Item, Got);
       end Wait_Item;
@@ -191,7 +225,58 @@ package body Videolib.Playback is
          Count := 0;
          Gen := New_Gen;
          Producing := True;
+         Side.Clear;
+         Side_Count := 0;
+         Side_Size := 0;
+         Side_Ended := False;
       end Flush;
+
+      function Full return Boolean is (Side_Count >= Side_Limit or else Side_Size >= Side_Max);
+
+      function Side_Is_Full return Boolean is (Full);
+
+      procedure Take_Side (Packet : out Videolib.Packets.Packet; Got : out Boolean; Ended : out Boolean) is
+      begin
+         Got := Side_Count > 0;
+         if Got then
+            Packet := Side.First_Element.Packet;
+            Side_Size := Side_Size - Videolib.Packets.Size (Packet);
+            Side.Delete_First;
+            Side_Count := Side_Count - 1;
+         else
+            Packet := Videolib.Packets.Null_Packet;
+         end if;
+         Ended := Side_Ended and then Side_Count = 0;
+      end Take_Side;
+
+      procedure Put_Side (Packet : Videolib.Packets.Packet; For_Gen : Generation_Number; Result : out Side_Result)
+      is
+      begin
+         if Stopping or else For_Gen /= Gen then
+            Result := Side_Stale;
+         elsif Full then
+            Result := Side_Full;
+         else
+            Side.Append (Side_Item'(Packet => Packet, Gen => For_Gen));
+            Side_Count := Side_Count + 1;
+            Side_Size := Side_Size + Videolib.Packets.Size (Packet);
+            Result := Side_Accepted;
+         end if;
+      end Put_Side;
+
+      procedure Mark_Side_End (For_Gen : Generation_Number) is
+      begin
+         if For_Gen = Gen then
+            Side_Ended := True;
+         end if;
+      end Mark_Side_End;
+
+      entry Wait_Side_Space (Command_Waiting : out Boolean)
+        when Stopping or else Has_Command or else (Side_Count < Side_Limit and then Side_Size < Side_Max)
+      is
+      begin
+         Command_Waiting := Stopping or else Has_Command;
+      end Wait_Side_Space;
 
       function Depth return Natural is (Count);
 
@@ -215,7 +300,9 @@ package body Videolib.Playback is
       end Check_Crash;
 
       entry Next_Work (Item : out Command)
-        when Stopping or else Has_Command or else (Producing and then Count < Capacity) is
+        when Stopping or else Has_Command
+          or else (Producing and then Count < Capacity and then Side_Count < Side_Limit and then Side_Size < Side_Max)
+      is
       begin
          if Stopping then
             Item := (Kind => Shutdown_Command, others => <>);
@@ -334,6 +421,10 @@ package body Videolib.Playback is
          Item := (Kind => Frame_Item, Frame => F, Status => Ok, Restart => P.Restart, others => <>);
          P.Restart := False;
          return;
+      elsif S = Need_Output then
+         --  The side queue is full: nothing was read.
+         Item := (Kind => Blocked_Item, Status => Need_Output, others => <>);
+         return;
       elsif S /= End_Of_Stream then
          Item := (Kind => Failure_Item, Status => S, others => <>);
          return;
@@ -392,6 +483,9 @@ package body Videolib.Playback is
                Found     : Boolean;
             begin
                Selection.Append (Cmd.Track);
+               if Cmd.Audio /= No_Track then
+                  Selection.Append (Cmd.Audio);
+               end if;
                Videolib.Readers.Select_Tracks (P.Reader, Selection, S);
                if S = Ok then
                   Videolib.Decoders.Close (P.Decoder);
@@ -413,12 +507,42 @@ package body Videolib.Playback is
                   end if;
                end if;
             end;
+         when Audio_Command =>
+            declare
+               Selection : Videolib.Tracks.Track_Id_Vectors.Vector;
+               Side      : Videolib.Tracks.Track_Id_Vectors.Vector;
+            begin
+               Selection.Append (P.Track);
+               if Cmd.Audio /= No_Track then
+                  Selection.Append (Cmd.Audio);
+                  Side.Append (Cmd.Audio);
+               end if;
+               Videolib.Readers.Select_Tracks (P.Reader, Selection, S);
+               if S = Ok then
+                  Nav.Keep_Side_Packets (P.Navigator, Side, Bounds.Max_Packet_Queue,
+                                         Bounds.Max_Compressed_Queue_Bytes);
+                  --  Continue at the presented frame, or at the first one when frames were produced but none
+                  --  presented; before any frame the reader has not moved.
+                  if Cmd.Resume_To.Known then
+                     Nav.Seek_Frame (P.Navigator, P.Reader, P.Decoder, Cmd.Resume_To.Value,
+                                     Videolib.Readers.Exact_At_Or_After, F, Placed, S, Bounds, Token);
+                  elsif P.Produced > 0 then
+                     Nav.Seek_Frame
+                       (P.Navigator, P.Reader, P.Decoder, (if P.First_Time.Known then P.First_Time.Value else 0),
+                        (if P.First_Time.Known then Videolib.Readers.Exact_At_Or_After
+                         else Videolib.Readers.Previous_Sync),
+                        F, Placed, S, Bounds, Token);
+                  end if;
+               end if;
+            end;
          when No_Command | Shutdown_Command =>
             S := Invalid_State;
       end case;
-      if S = Ok then
+      if S = Ok and then not Frames.Is_Null (F) then
          Note (P, F);
-      elsif Cmd.Kind /= Select_Command and then Cmd.Resume
+      elsif S = Ok then
+         null;
+      elsif Cmd.Kind not in Select_Command | Audio_Command and then Cmd.Resume
         and then S in Invalid_Argument | Timestamp_Unavailable | Not_Seekable | Invalid_State
       then
          --  Refused before the position moved; frames queued ahead were dropped by the caller, so production
@@ -442,6 +566,7 @@ package body Videolib.Playback is
    procedure Close_Producer (P : in out Producer) is
    begin
       Nav.Forget (P.Navigator);
+      Nav.Keep_Side_Packets (P.Navigator, Videolib.Tracks.Track_Id_Vectors.Empty_Vector, 1, 0);
       Videolib.Decoders.Close (P.Decoder);
       Videolib.Readers.Close (P.Reader);
       P.Track := No_Track;
@@ -462,22 +587,59 @@ package body Videolib.Playback is
       Item    : Queue_Item;
       Result  : Reply;
       Taken   : Boolean;
+      Carry   : Videolib.Packets.Packet;
+      Made    : Generation_Number := 0;
+      Waiting : Boolean;
+
+      --  Move side packets from the navigator to the exchange, tagged with the generation they were read
+      --  for; one that does not fit is carried until there is room.
+      procedure Transfer is
+         Got    : Boolean;
+         Placed : Side_Result;
+      begin
+         loop
+            if Videolib.Packets.Is_Null (Carry) then
+               Nav.Take_Side_Packet (S.Make.Navigator, Carry, Got);
+               exit when not Got;
+            end if;
+            S.Shared.Put_Side (Carry, Made, Placed);
+            exit when Placed = Side_Full;
+            Videolib.Packets.Release (Carry);
+         end loop;
+         if Videolib.Packets.Is_Null (Carry) and then Nav.Input_Ended (S.Make.Navigator) then
+            S.Shared.Mark_Side_End (Made);
+         end if;
+      end Transfer;
    begin
       loop
-         S.Shared.Next_Work (Work);
-         exit when Work.Kind = Shutdown_Command;
-         if Work.Kind = No_Command then
-            Produce (S.Make, S.Options, S.Info, S.Bounds, S.Token, Item);
-            Item.Gen := Work.Gen;
-            S.Shared.Put (Item, Taken);
-            --  A rejected item belonged to an older generation: it is released here and never shown.
-            Item := (others => <>);
-         else
-            Execute (S.Make, Work, S.Bounds, S.Token, Result);
-            S.Shared.Answer (Result);
-            Result := (others => <>);
+         Transfer;
+         Waiting := True;
+         if not Videolib.Packets.Is_Null (Carry) then
+            S.Shared.Wait_Side_Space (Waiting);
+         end if;
+         if Waiting then
+            S.Shared.Next_Work (Work);
+            exit when Work.Kind = Shutdown_Command;
+            if Work.Kind = No_Command then
+               Made := Work.Gen;
+               Produce (S.Make, S.Options, S.Info, S.Bounds, S.Token, Item);
+               if Item.Kind /= Blocked_Item then
+                  Item.Gen := Work.Gen;
+                  S.Shared.Put (Item, Taken);
+               end if;
+               --  A rejected item belonged to an older generation: it is released here and never shown.
+               Item := (others => <>);
+            else
+               --  Side packets read before the command are of the old position.
+               Videolib.Packets.Release (Carry);
+               Made := Work.Gen;
+               Execute (S.Make, Work, S.Bounds, S.Token, Result);
+               S.Shared.Answer (Result);
+               Result := (others => <>);
+            end if;
          end if;
       end loop;
+      Videolib.Packets.Release (Carry);
       S.Shared.Exited;
    exception
       when Error : others =>
@@ -506,7 +668,9 @@ package body Videolib.Playback is
         (if Item.Event_Count = 0 then Item.Event_First
          else (Item.Event_First - 2 + Item.Event_Count) mod Item.Events'Length + 1);
    begin
-      if Kind in Progress | Frame_Dropped and then Item.Event_Count > 0 and then Item.Events (Last).Kind = Kind then
+      if Kind in Progress | Frame_Dropped | Cue_Change and then Item.Event_Count > 0
+        and then Item.Events (Last).Kind = Kind
+      then
          --  Replaceable: the newest one stands for both.
          Item.Events (Last) := E;
          return;
@@ -620,14 +784,21 @@ package body Videolib.Playback is
             Item.Shared.Take (Q, Got);
          end if;
          Item.Shared.Check_Crash;
-         if not Got and then Wait then
+         if not Got and then Item.Shared.Side_Is_Full then
+            --  Production waits for the audio consumer.
+            Item.Audio_Blocked := True;
+         elsif not Got and then Wait then
             --  The worker is gone without an item: report it as a failure rather than waiting.
             Q := (Kind => Failure_Item, Status => Invalid_State, others => <>);
             Got := True;
          end if;
       else
          Produce (Item.Make, Item.Options, Item.Info, Item.Bounds, Item.Token, Q);
-         Got := True;
+         Got := Q.Kind /= Blocked_Item;
+         Item.Audio_Blocked := not Got;
+         if not Got then
+            Q := (others => <>);
+         end if;
       end if;
       if Got and then Q.Kind = Frame_Item then
          if Q.Restart then
@@ -704,11 +875,67 @@ package body Videolib.Playback is
       Push (Item, Progress);
    end Show;
 
+   ------------------------------------------------------------------------------------------------------------
+   --  Audio and subtitles
+
+   function Master_Policy (Item : Session) return Boolean is
+     (Item.Audio_Sel /= No_Track and then Item.Options.Audio_Clock /= Video_Clock);
+
+   --  A new audio generation: Flush voids the queued audio, otherwise only its timing changed.
+   procedure Audio_Event (Item : in out Session; Flush : Boolean) is
+   begin
+      if Item.Audio_Sel = No_Track then
+         return;
+      end if;
+      Item.Audio_Gen := Item.Audio_Gen + 1;
+      Item.Audio_Acked := False;
+      Item.Audio_Stalled := False;
+      Push (Item, (if Flush then Audio_Flush else Audio_Timing), Count => Natural_64 (Item.Audio_Gen));
+   end Audio_Event;
+
+   --  The media time the subtitles follow.
+   function Cue_Time (Item : Session) return Tick is
+     (if Item.Audio_Stalled then Item.Audio_Pos
+      elsif Item.Current_State in Playing | Buffering and then Item.Anchored then Media_Now (Item, Clock_Now (Item))
+      elsif Item.Current_State = Paused then Item.Paused_Media
+      elsif Item.Shown_Time.Known then Item.Shown_Time.Value
+      else 0);
+
+   function Same_Cues (A, B : Videolib.Subtitles.Cue_Vectors.Vector) return Boolean is
+     (Natural (A.Length) = Natural (B.Length)
+      and then (for all I in 1 .. Natural (A.Length) => A (I).Sequence = B (I).Sequence));
+
+   --  Report the active cues when they changed (or always, with Force).
+   procedure Follow_Cues (Item : in out Session; Force : Boolean := False) is
+      Now_Active : Videolib.Subtitles.Cue_Vectors.Vector;
+   begin
+      if not Item.Has_Cues then
+         return;
+      end if;
+      Now_Active := Videolib.Subtitles.Active (Item.Cues, Cue_Time (Item));
+      if Force or else not Same_Cues (Now_Active, Item.Cue_Active) then
+         Item.Cue_Active := Now_Active;
+         Push (Item, Cue_Change, Count => Natural_64 (Item.Cue_Gen));
+      end if;
+   end Follow_Cues;
+
+   --  The position or the timeline changed: a new cue generation with the active set re-evaluated.
+   procedure Cue_Reposition (Item : in out Session) is
+   begin
+      if Item.Has_Cues then
+         Item.Cue_Gen := Item.Cue_Gen + 1;
+         Follow_Cues (Item, Force => True);
+      end if;
+   end Cue_Reposition;
+
    --  A command that repositions: carried out inline (synchronous) or by the worker after a new generation.
    procedure Run_Command (Item : in out Session; Cmd : Command; Result : out Reply) is
       Work : Command := Cmd;
    begin
       Work.Resume_To := Item.Shown_Time;
+      if Work.Kind /= Audio_Command then
+         Work.Audio := Item.Audio_Sel;
+      end if;
       if Async (Item) then
          --  Refusals must put production back after the presented frame, since the queue is dropped.
          Work.Resume := True;
@@ -716,6 +943,8 @@ package body Videolib.Playback is
          Work.Gen := Item.Gen;
          Drop_Lookahead (Item);
          Item.Shared.Reposition (Item.Gen, Work);
+         Item.Audio_Blocked := False;
+         Audio_Event (Item, Flush => True);
          Item.Shared.Wait_Reply (Result);
          Item.Shared.Check_Crash;
       else
@@ -725,6 +954,8 @@ package body Videolib.Playback is
             --  The position moved: what was decoded ahead is of the old position.
             Item.Gen := Item.Gen + 1;
             Drop_Lookahead (Item);
+            Item.Audio_Blocked := False;
+            Audio_Event (Item, Flush => True);
          end if;
       end if;
       Item.Fallback_Index := 0;
@@ -816,6 +1047,40 @@ package body Videolib.Playback is
             Item.Audio_Track := T.Id;
          end if;
       end loop;
+      Item.Audio_Sel := No_Track;
+      Item.Audio_Gen := 0;
+      Item.Audio_Acked := False;
+      Item.Audio_Stalled := False;
+      Item.Audio_Lost := False;
+      Item.Audio_Blocked := False;
+      Item.Has_Cues := False;
+      Item.Cues := Videolib.Subtitles.Empty;
+      Item.Cue_Gen := 0;
+      Item.Cue_Active.Clear;
+      if Options.Audio /= No_Track then
+         declare
+            T         : constant Videolib.Tracks.Track_Info :=
+              Videolib.Metadata.Find_Track (Item.Info, Options.Audio, Found);
+            Selection : Videolib.Tracks.Track_Id_Vectors.Vector;
+         begin
+            if not Found or else T.Kind /= Videolib.Tracks.Audio_Track then
+               Close_Producer (Item.Make);
+               Status := Invalid_Argument;
+               return;
+            end if;
+            Selection.Append (Video);
+            Selection.Append (Options.Audio);
+            Videolib.Readers.Select_Tracks (Item.Make.Reader, Selection, Status);
+            if Status /= Ok then
+               Close_Producer (Item.Make);
+               return;
+            end if;
+            Selection.Delete_First;
+            Nav.Keep_Side_Packets (Item.Make.Navigator, Selection, Bounds.Max_Packet_Queue,
+                                   Bounds.Max_Compressed_Queue_Bytes);
+            Item.Audio_Sel := Options.Audio;
+         end;
+      end if;
       Item.Current_State := Ready;
       Push (Item, Opened, Track => Video);
       if Item.Has_Audio then
@@ -825,7 +1090,7 @@ package body Videolib.Playback is
          if Item.Shared = null then
             Item.Shared := new Exchange;
          end if;
-         Item.Shared.Start (Options.Ahead_Frames);
+         Item.Shared.Start (Options.Ahead_Frames, Bounds.Max_Packet_Queue, Bounds.Max_Compressed_Queue_Bytes);
          Item.Work := new Worker (Item'Unchecked_Access);
       end if;
       Status := Ok;
@@ -926,6 +1191,7 @@ package body Videolib.Playback is
             return;
       end case;
       Enter (Item, Playing);
+      Audio_Event (Item, Flush => False);
       Status := Ok;
    end Play;
 
@@ -946,6 +1212,8 @@ package body Videolib.Playback is
            (if Item.Shown_Time.Known and then Media < Item.Shown_Time.Value then Item.Shown_Time.Value else Media);
       end;
       Enter (Item, Paused);
+      Audio_Event (Item, Flush => False);
+      Follow_Cues (Item);
       Status := Ok;
    end Pause;
 
@@ -969,6 +1237,7 @@ package body Videolib.Playback is
       else
          Enter (Item, Paused);
       end if;
+      Cue_Reposition (Item);
    end Settle;
 
    procedure Seek
@@ -1009,6 +1278,7 @@ package body Videolib.Playback is
             Item.Shown_Time := TS.Unknown;
             Push (Item, Stream_Ended);
             Enter (Item, Ended);
+            Cue_Reposition (Item);
          when Not_Seekable | Invalid_Argument | Timestamp_Unavailable | Invalid_State =>
             Item.Current_State := Before;
             Push (Item, Seek_Done, Status);
@@ -1053,6 +1323,7 @@ package body Videolib.Playback is
       Item.Shown_Time := TS.Unknown;
       Item.Have_Shown_Layout := False;
       Enter (Item, Stopped);
+      Cue_Reposition (Item);
    end Stop;
 
    procedure Set_Rate (Item : in out Session; Numerator, Denominator : Positive; Status : out Status_Code) is
@@ -1071,8 +1342,11 @@ package body Videolib.Playback is
          Now := Clock_Now (Item);
          Anchor (Item, Media_Now (Item, Now), Now);
       end if;
-      Item.Rate_N := Numerator;
-      Item.Rate_D := Denominator;
+      if Numerator * Item.Rate_D /= Item.Rate_N * Denominator then
+         Item.Rate_N := Numerator;
+         Item.Rate_D := Denominator;
+         Audio_Event (Item, Flush => False);
+      end if;
       Status := Ok;
    end Set_Rate;
 
@@ -1081,7 +1355,15 @@ package body Videolib.Playback is
       T : TS.Timestamp;
    begin
       Fill_Next (Item, Wait => True);
+      if not Item.Has_Next then
+         --  Production waits for the audio consumer.
+         Frame := Frames.Null_Frame;
+         Status := Need_Output;
+         return;
+      end if;
       case Item.Next.Kind is
+         when Blocked_Item =>
+            raise Program_Error with "blocked item queued";
          when End_Item =>
             Status := End_Of_Stream;
             return;
@@ -1093,19 +1375,22 @@ package body Videolib.Playback is
          when Frame_Item =>
             null;
       end case;
-      if Item.Next.Restart then
-         Item.Gen := Item.Gen + 1;
-         Item.Stats.Loops := Item.Stats.Loops + 1;
-         Push (Item, Loop_Restart, Count => Item.Stats.Loops);
-      end if;
       T := Item_Time (Item, Item.Next);
       Show (Item, Item.Next.Frame, T, Clock_Now (Item));
       if T.Known then
          Item.Paused_Media := T.Value;
       end if;
+      if Item.Next.Restart then
+         Item.Gen := Item.Gen + 1;
+         Item.Stats.Loops := Item.Stats.Loops + 1;
+         Push (Item, Loop_Restart, Count => Item.Stats.Loops);
+         Audio_Event (Item, Flush => False);
+         Cue_Reposition (Item);
+      end if;
       Frame := Item.Next.Frame;
       Item.Next := (others => <>);
       Item.Has_Next := False;
+      Follow_Cues (Item);
       Status := Ok;
    end Present_Step;
 
@@ -1195,7 +1480,7 @@ package body Videolib.Playback is
    ------------------------------------------------------------------------------------------------------------
    --  Poll
 
-   procedure Poll (Item : in out Session; Frame : out Videolib.Frames.Frame; Status : out Status_Code) is
+   procedure Poll_Frame (Item : in out Session; Frame : out Videolib.Frames.Frame; Status : out Status_Code) is
       Now : Tick;
       T   : TS.Timestamp;
    begin
@@ -1230,16 +1515,40 @@ package body Videolib.Playback is
             Anchor (Item, Media_Now (Item, Item.Last_Now), Now);
          end if;
          Push (Item, Clock_Discontinuity);
+         Cue_Reposition (Item);
       end if;
       Item.Last_Now := Now;
 
+      if Master_Policy (Item) and then Item.Audio_Acked and then not Item.Audio_Lost and then not Item.Audio_Stalled
+        and then Now - Item.Audio_Report > Item.Options.Audio_Stall
+      then
+         --  The audio consumer stopped reporting.
+         if Item.Options.Audio_Clock = Audio_Master_Pause then
+            Item.Audio_Stalled := True;
+         else
+            Item.Audio_Lost := True;
+            Push (Item, Audio_Clock_Lost);
+         end if;
+      end if;
+      if Item.Audio_Stalled then
+         Enter (Item, Buffering);
+         Status := Would_Block;
+         return;
+      end if;
+
       Fill_Next (Item, Wait => False);
       if not Item.Has_Next then
+         if Item.Audio_Blocked then
+            Status := Need_Output;
+            return;
+         end if;
          Enter (Item, Buffering);
          Status := Would_Block;
          return;
       end if;
       case Item.Next.Kind is
+         when Blocked_Item =>
+            raise Program_Error with "blocked item queued";
          when End_Item =>
             if Item.Shown_End_Known and then Now < Item.Shown_End then
                --  The last frame is shown for its whole duration.
@@ -1282,6 +1591,8 @@ package body Videolib.Playback is
          Anchor (Item, T.Value, (if Item.Shown_End_Known and then Item.Shown_End > Now then Item.Shown_End else Now));
          Item.Next.Restart := False;
          Item.Next_Anchored := True;
+         Audio_Event (Item, Flush => False);
+         Cue_Reposition (Item);
       elsif not Item.Anchored then
          Anchor (Item, T.Value, Now);
       elsif not Item.Next_Anchored and then Item.Shown_Time.Known and then T.Value < Item.Shown_Time.Value then
@@ -1289,6 +1600,7 @@ package body Videolib.Playback is
          Push (Item, Clock_Discontinuity);
          Anchor (Item, T.Value, Now);
          Item.Next_Anchored := True;
+         Cue_Reposition (Item);
       end if;
       if Now < Due (Item, T.Value) then
          Status := Would_Block;
@@ -1319,7 +1631,161 @@ package body Videolib.Playback is
       Item.Next := (others => <>);
       Item.Has_Next := False;
       Status := Ok;
+   end Poll_Frame;
+
+   procedure Poll (Item : in out Session; Frame : out Videolib.Frames.Frame; Status : out Status_Code) is
+   begin
+      Poll_Frame (Item, Frame, Status);
+      if Item.Current_State not in Closed | Failed then
+         Follow_Cues (Item);
+      end if;
    end Poll;
+
+   procedure Select_Audio (Item : in out Session; Track : Track_Id; Status : out Status_Code) is
+      Before : constant Playback_State := Item.Current_State;
+      Found  : Boolean;
+      Result : Reply;
+   begin
+      if Event_Full (Item) then
+         Status := Need_Output;
+         return;
+      elsif Before in Closed | Failed | Seeking then
+         Status := Invalid_State;
+         return;
+      end if;
+      if Track /= No_Track then
+         declare
+            T : constant Videolib.Tracks.Track_Info := Videolib.Metadata.Find_Track (Item.Info, Track, Found);
+         begin
+            if not Found or else T.Kind /= Videolib.Tracks.Audio_Track then
+               Status := Invalid_Argument;
+               return;
+            end if;
+         end;
+      end if;
+      if Track = Item.Audio_Sel then
+         Status := Ok;
+         return;
+      elsif not Item.Info.Seekable then
+         --  Choose the audio track at Open (Session_Options.Audio) on input without random access.
+         Status := Not_Seekable;
+         return;
+      elsif Before = Stopped and then Item.Stop_Final then
+         Status := Invalid_State;
+         return;
+      end if;
+      Item.Audio_Sel := Track;
+      Run_Command (Item, (Kind => Audio_Command, Audio => Track, others => <>), Result);
+      Status := Result.Status;
+      if Status /= Ok then
+         Fail (Item, Status);
+         return;
+      end if;
+      if not Frames.Is_Null (Result.Frame) then
+         if Item.Shown_Time.Known then
+            Settle (Item, (if Before in Playing | Buffering then Playing else Paused), Result.Frame);
+         else
+            --  Nothing presented yet: the first frame waits as the next one, as after Stop.
+            Item.Next := (Kind => Frame_Item, Frame => Result.Frame, Gen => Item.Gen, Index => 0, others => <>);
+            Item.Has_Next := True;
+            Item.Fallback_Index := 1;
+            Item.Stats.Decoded := Item.Stats.Decoded + 1;
+            Cue_Reposition (Item);
+         end if;
+      end if;
+   end Select_Audio;
+
+   procedure Next_Audio
+     (Item      : in out Session;
+      Packet    : out Videolib.Packets.Packet;
+      Audio_Gen : out Generation_Number;
+      Status    : out Status_Code)
+   is
+      Got   : Boolean;
+      Ended : Boolean;
+   begin
+      Packet := Videolib.Packets.Null_Packet;
+      Audio_Gen := Item.Audio_Gen;
+      if Item.Current_State = Closed or else Item.Audio_Sel = No_Track then
+         Status := Invalid_State;
+         return;
+      end if;
+      if Async (Item) then
+         Item.Shared.Take_Side (Packet, Got, Ended);
+         Item.Shared.Check_Crash;
+      else
+         Nav.Take_Side_Packet (Item.Make.Navigator, Packet, Got);
+         Ended := not Got and then Nav.Input_Ended (Item.Make.Navigator);
+      end if;
+      if Got then
+         Item.Audio_Blocked := False;
+         Status := Ok;
+      else
+         Status := (if Ended then End_Of_Stream else Would_Block);
+      end if;
+   end Next_Audio;
+
+   procedure Report_Audio_Clock
+     (Item      : in out Session;
+      Audio_Gen : Generation_Number;
+      Position  : Tick;
+      Status    : out Status_Code)
+   is
+      Now : Tick;
+   begin
+      if Item.Current_State in Closed | Failed or else not Master_Policy (Item) then
+         Status := Invalid_State;
+         return;
+      elsif Audio_Gen /= Item.Audio_Gen then
+         Status := Invalid_Argument;
+         return;
+      end if;
+      Now := Clock_Now (Item);
+      if Item.Audio_Acked and then Position < Item.Audio_Pos then
+         Push (Item, Clock_Discontinuity);
+         Cue_Reposition (Item);
+      end if;
+      Item.Audio_Acked := True;
+      Item.Audio_Report := Now;
+      Item.Audio_Pos := Position;
+      Item.Audio_Lost := False;
+      if Item.Current_State in Playing | Buffering then
+         --  The video follows the audio consumer.
+         Anchor (Item, Position, Now);
+         Item.Last_Now := Now;
+         if Item.Audio_Stalled then
+            Item.Audio_Stalled := False;
+            Enter (Item, Playing);
+         end if;
+      end if;
+      Status := Ok;
+   end Report_Audio_Clock;
+
+   procedure Set_Subtitles (Item : in out Session; Cues : Videolib.Subtitles.Cue_Track; Status : out Status_Code) is
+   begin
+      if Item.Current_State in Closed | Failed then
+         Status := Invalid_State;
+         return;
+      end if;
+      Item.Cues := Cues;
+      Item.Has_Cues := True;
+      Item.Cue_Active.Clear;
+      Cue_Reposition (Item);
+      Status := Ok;
+   end Set_Subtitles;
+
+   procedure Clear_Subtitles (Item : in out Session) is
+   begin
+      if Item.Has_Cues then
+         Item.Cue_Gen := Item.Cue_Gen + 1;
+         Item.Cue_Active.Clear;
+         Item.Has_Cues := False;
+         Item.Cues := Videolib.Subtitles.Empty;
+         if Item.Current_State /= Closed then
+            Push (Item, Cue_Change, Count => Natural_64 (Item.Cue_Gen));
+         end if;
+      end if;
+   end Clear_Subtitles;
 
    ------------------------------------------------------------------------------------------------------------
    --  Queries
@@ -1333,17 +1799,32 @@ package body Videolib.Playback is
    function Position (Item : Session) return Videolib.Timestamps.Timestamp is (Item.Shown_Time);
 
    function Next_Due (Item : Session) return Videolib.Timestamps.Timestamp is
+      Result : TS.Timestamp := TS.Unknown;
    begin
-      if Item.Current_State /= Playing or else not Item.Has_Next or else Item.Next.Kind /= Frame_Item
-        or else not Item.Anchored
-      then
+      if Item.Current_State /= Playing or else not Item.Anchored then
          return TS.Unknown;
       end if;
-      declare
-         T : constant TS.Timestamp := Item_Time (Item, Item.Next);
-      begin
-         return (if T.Known then TS.At_Tick (Due (Item, T.Value)) else TS.Unknown);
-      end;
+      if Item.Has_Next and then Item.Next.Kind = Frame_Item then
+         declare
+            T : constant TS.Timestamp := Item_Time (Item, Item.Next);
+         begin
+            if T.Known then
+               Result := TS.At_Tick (Due (Item, T.Value));
+            end if;
+         end;
+      end if;
+      if Item.Has_Cues then
+         declare
+            Change : Tick;
+            Found  : Boolean;
+         begin
+            Videolib.Subtitles.Next_Change (Item.Cues, Cue_Time (Item), Change, Found);
+            if Found and then (not Result.Known or else Due (Item, Change) < Result.Value) then
+               Result := TS.At_Tick (Due (Item, Change));
+            end if;
+         end;
+      end if;
+      return Result;
    end Next_Due;
 
    function Buffer_Depth (Item : Session) return Natural is
@@ -1362,6 +1843,24 @@ package body Videolib.Playback is
    function Audio_Not_Decoded (Item : Session) return Boolean is (Item.Has_Audio);
 
    function Has_Worker (Item : Session) return Boolean is (Item.Work /= null);
+
+   function Delivered_Audio (Item : Session) return Track_Id is
+     (if Item.Current_State = Closed then No_Track else Item.Audio_Sel);
+
+   function Audio_Generation (Item : Session) return Generation_Number is (Item.Audio_Gen);
+
+   function Audio_Master (Item : Session) return Boolean is
+     (Master_Policy (Item) and then Item.Audio_Acked and then not Item.Audio_Lost);
+
+   procedure Rate (Item : Session; Numerator, Denominator : out Positive) is
+   begin
+      Numerator := Item.Rate_N;
+      Denominator := Item.Rate_D;
+   end Rate;
+
+   function Active_Cues (Item : Session) return Videolib.Subtitles.Cue_Vectors.Vector is (Item.Cue_Active);
+
+   function Cue_Generation (Item : Session) return Generation_Number is (Item.Cue_Gen);
 
    procedure Accounting (Item : Session; Live : out Byte_Count; Peak : out Byte_Count) is
       Reader_Live, Reader_Peak, Decoder_Live, Decoder_Peak : Byte_Count;

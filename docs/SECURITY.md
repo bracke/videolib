@@ -16,10 +16,12 @@ File content never raises a limit.
 | `Max_Frame_Pixels` | 33,177,600 | 1,048,576 | same |
 | `Max_Session_Memory` | 512 MiB | 64 MiB | the session account of every reader and decoder |
 | `Max_Packet_Bytes` | 32 MiB | 8 MiB | `Containers.Read_Payload`, `Packets.Create` |
-| `Max_Compressed_Queue_Bytes` | 32 MiB | 8 MiB | reserved: playback (M10) queues decoded frames, not packets |
+| `Max_Compressed_Queue_Bytes` | 32 MiB | 8 MiB | the audio packet queue of a playback session (M16) |
 | `Max_Output_Queue_Frames` | 4 | 4 | decoder output queue (`Need_Output`) |
 | `Max_Reference_Frames` | 16 | 16 | codecs with references (M11+) |
-| `Max_Packet_Queue` | 64 | 64 | reserved: no packet queue exists yet |
+| `Max_Packet_Queue` | 64 | 64 | the audio packet queue of a playback session (M16): full stops video production |
+| `Max_Subtitle_Bytes` | 16 MiB | 1 MiB | one subtitle file or the packets of one text track (M16) |
+| `Max_Cues`, `Max_Cue_Bytes` | 100,000, 16 KiB | 10,000, 16 KiB | cues per track; bytes of one cue text, identifier or settings (M16) |
 | `Max_Tracks` | 64 | 64 | demultiplexers |
 | `Max_Metadata_Bytes`, `Max_Metadata_Field` | 4 MiB, 64 KiB | same | `Containers.Clean_Text` and metadata parsers |
 | `Max_Parse_Depth` | 32 | 32 | nested containers (M4+) |

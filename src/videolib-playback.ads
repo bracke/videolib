@@ -1,7 +1,9 @@
 with Videolib.Frames;
 with Videolib.Limits;
 with Videolib.Metadata;
+with Videolib.Packets;
 with Videolib.Readers;
+with Videolib.Subtitles;
 with Videolib.Timestamps;
 private with Ada.Finalization;
 private with Videolib.Decoders;
@@ -53,6 +55,29 @@ package Videolib.Playback is
    --  are the same in both modes (only dropped displays may differ, by policy). Close cancels the worker,
    --  waits for it to end and releases everything except the frames the caller kept. A Session is controlled
    --  from one task; the clock must be safe to read from the worker.
+   --
+   --  Audio is never decoded or played. A session is video-only unless an audio track is chosen
+   --  (Session_Options.Audio or Select_Audio): its packets are then delivered by Next_Audio with their
+   --  container timestamps, in container order, to an external consumer (Media gives the track's descriptor
+   --  and codec configuration). The packets come from the same reading as the video: at most
+   --  Max_Packet_Queue packets and Max_Compressed_Queue_Bytes bytes wait, and while they are full video
+   --  production stops (Poll and the steps answer Need_Output) until the consumer takes some. Every seek,
+   --  stop, track change and repetition, and every pause, resume and rate change starts a new audio
+   --  generation, announced by an Audio_Flush event (discard everything queued) or an Audio_Timing event
+   --  (keep the data, re-synchronise); no packet from before a flush is delivered after it.
+   --
+   --  With Audio_Clock set to an audio-master policy, the consumer reports its media position
+   --  (Report_Audio_Clock) for the current audio generation, and the video timeline follows it: each report
+   --  re-anchors the scheduler. Until the first report of a generation, and in Video_Clock mode, the
+   --  session's own clock is used. A report earlier than the previous one is a Clock_Discontinuity. When no
+   --  report arrives for Audio_Stall nanoseconds while playing, Audio_Master_Pause holds the presentation
+   --  (Buffering) until the next report, and Audio_Master_Fallback continues on the session's clock and
+   --  reports Audio_Clock_Lost (a later report takes over again).
+   --
+   --  Subtitles: Set_Subtitles attaches a Videolib.Subtitles.Cue_Track (parsed or loaded by the caller). The
+   --  session follows the media time and reports a Cue_Change event whenever the set of active cues changes;
+   --  every seek, stop, step back, track change, repetition and discontinuity starts a new cue generation
+   --  and reports the active set again. Active_Cues gives the set, in the track's order.
 
    --  A session's state.
    --  @enum Closed Not open.
@@ -122,6 +147,13 @@ package Videolib.Playback is
    --  @enum Drop_Late A due frame is skipped when its successor is due too.
    type Drop_Policy is (Show_Late, Drop_Late);
 
+   --  Which clock drives the presentation when an audio track is delivered.
+   --  @enum Video_Clock The session's clock; audio reports are refused (the default).
+   --  @enum Audio_Master_Pause The consumer's reports; a stalled consumer holds the presentation.
+   --  @enum Audio_Master_Fallback The consumer's reports; a stalled consumer falls back to the session's
+   --  clock with an Audio_Clock_Lost event.
+   type Audio_Clock_Policy is (Video_Clock, Audio_Master_Pause, Audio_Master_Fallback);
+
    --  How a session runs.
    --  @field Mode Synchronous or asynchronous.
    --  @field Video The video track; No_Track selects the default one.
@@ -131,6 +163,9 @@ package Videolib.Playback is
    --  @field Ahead_Frames Frames decoded ahead in asynchronous mode.
    --  @field Fallback_Rate_Numerator Frames per second numerator used for frames without times; 0 for none.
    --  @field Fallback_Rate_Denominator Its denominator.
+   --  @field Audio An audio track whose packets Next_Audio delivers; No_Track for video only (the default).
+   --  @field Audio_Clock The clock policy while audio is delivered.
+   --  @field Audio_Stall Nanoseconds without a report after which an audio-master consumer counts as stalled.
    type Session_Options is record
       Mode                      : Execution_Mode := Synchronous;
       Video                     : Track_Id := No_Track;
@@ -140,6 +175,9 @@ package Videolib.Playback is
       Ahead_Frames              : Positive := 3;
       Fallback_Rate_Numerator   : Natural := 0;
       Fallback_Rate_Denominator : Positive := 1;
+      Audio                     : Track_Id := No_Track;
+      Audio_Clock               : Audio_Clock_Policy := Video_Clock;
+      Audio_Stall               : Tick := 250_000_000;
    end record;
 
    --  The default options: synchronous, default track, no loop, every frame shown.
@@ -158,9 +196,16 @@ package Videolib.Playback is
    --  @enum Frame_Dropped Late frames were skipped (Count: the total).
    --  @enum Stream_Ended The last frame was presented.
    --  @enum Loop_Restart The presentation started again (Count: repetitions so far).
+   --  @enum Cue_Change The active subtitle cues changed or were re-evaluated (Count: the cue generation;
+   --  coalesced).
+   --  @enum Audio_Flush Queued audio is void: discard it (Count: the new audio generation).
+   --  @enum Audio_Timing Pause, resume or a rate change: keep the audio, re-synchronise (Count: the new audio
+   --  generation).
+   --  @enum Audio_Clock_Lost The audio consumer stalled; the session's clock took over.
    type Event_Kind is
      (Opened, State_Change, Format_Change, Seek_Done, Decoder_Failure, Progress, Track_Change,
-      Audio_Not_Decoded, Clock_Discontinuity, Frame_Dropped, Stream_Ended, Loop_Restart);
+      Audio_Not_Decoded, Clock_Discontinuity, Frame_Dropped, Stream_Ended, Loop_Restart, Cue_Change,
+      Audio_Flush, Audio_Timing, Audio_Clock_Lost);
 
    --  An event.
    --  @field Kind What happened.
@@ -281,12 +326,56 @@ package Videolib.Playback is
    --  @param Status Ok, Invalid_Argument, Unsupported_Codec, Invalid_State, Need_Output or a failure.
    procedure Select_Video (Item : in out Session; Track : Track_Id; Status : out Status_Code);
 
+   --  Choose the audio track whose packets Next_Audio delivers, or stop the delivery. The presentation
+   --  continues at the presented frame (the input must then be seekable once a frame was produced).
+   --  @param Item The session; not Closed, Failed or Seeking.
+   --  @param Track An audio track of the media, or No_Track.
+   --  @param Status Ok, Invalid_Argument (not an audio track), Not_Seekable, Invalid_State, Need_Output (events
+   --  wait) or a failure (the session is then Failed).
+   procedure Select_Audio (Item : in out Session; Track : Track_Id; Status : out Status_Code);
+
+   --  The next packet of the delivered audio track.
+   --  @param Item The session.
+   --  @param Packet The packet when Status is Ok, with its container times.
+   --  @param Audio_Gen The audio generation the packet belongs to.
+   --  @param Status Ok, Would_Block (none decoded ahead yet), End_Of_Stream (no more packets until a
+   --  reposition) or Invalid_State (closed, or no audio track delivered).
+   procedure Next_Audio
+     (Item      : in out Session;
+      Packet    : out Videolib.Packets.Packet;
+      Audio_Gen : out Generation_Number;
+      Status    : out Status_Code);
+
+   --  Report the audio consumer's media position: it acknowledges Audio_Gen and, under an audio-master
+   --  policy, drives the presentation.
+   --  @param Item The session.
+   --  @param Audio_Gen The audio generation the consumer is playing.
+   --  @param Position Its media position in nanoseconds.
+   --  @param Status Ok; Invalid_Argument (Audio_Gen is not the current audio generation: read the events);
+   --  Invalid_State (closed, failed, no audio delivered, or the Video_Clock policy).
+   procedure Report_Audio_Clock
+     (Item      : in out Session;
+      Audio_Gen : Generation_Number;
+      Position  : Tick;
+      Status    : out Status_Code);
+
+   --  Attach subtitle cues; they replace any attached before.
+   --  @param Item The session; not Closed or Failed.
+   --  @param Cues The cues.
+   --  @param Status Ok or Invalid_State.
+   procedure Set_Subtitles (Item : in out Session; Cues : Videolib.Subtitles.Cue_Track; Status : out Status_Code);
+
+   --  Detach the subtitle cues.
+   --  @param Item The session.
+   procedure Clear_Subtitles (Item : in out Session);
+
    --  Present what has become due.
    --  @param Item The session.
    --  @param Frame The frame that became due, when Status is Ok.
    --  @param Status Ok (a new frame); Would_Block (nothing new: not playing, or the next frame is not due;
    --  see Next_Due); End_Of_Stream once Ended; Timestamp_Unavailable (paused: frames without times);
-   --  Need_Output (read events first); the failure once Failed; Invalid_State when Closed.
+   --  Need_Output (read events first, or take audio packets: the audio queue is full); the failure once Failed;
+   --  Invalid_State when Closed.
    procedure Poll (Item : in out Session; Frame : out Videolib.Frames.Frame; Status : out Status_Code);
 
    --  The next event.
@@ -366,6 +455,38 @@ package Videolib.Playback is
    --  @return True in asynchronous mode while open.
    function Has_Worker (Item : Session) return Boolean;
 
+   --  The audio track whose packets are delivered.
+   --  @param Item The session.
+   --  @return The track, or No_Track for video only.
+   function Delivered_Audio (Item : Session) return Track_Id;
+
+   --  The audio generation.
+   --  @param Item The session.
+   --  @return It.
+   function Audio_Generation (Item : Session) return Generation_Number;
+
+   --  Whether an audio consumer's reports drive the presentation now.
+   --  @param Item The session.
+   --  @return True under an audio-master policy after a report of the current generation, while not stalled
+   --  into the fallback.
+   function Audio_Master (Item : Session) return Boolean;
+
+   --  The playback rate.
+   --  @param Item The session.
+   --  @param Numerator The rate's numerator.
+   --  @param Denominator Its denominator.
+   procedure Rate (Item : Session; Numerator, Denominator : out Positive);
+
+   --  The subtitle cues active at the session's media time.
+   --  @param Item The session.
+   --  @return The cues; empty without subtitles.
+   function Active_Cues (Item : Session) return Videolib.Subtitles.Cue_Vectors.Vector;
+
+   --  The cue generation.
+   --  @param Item The session.
+   --  @return It.
+   function Cue_Generation (Item : Session) return Generation_Number;
+
 private
 
    type Manual_Clock is limited new Clock with record
@@ -373,7 +494,8 @@ private
    end record;
 
    --  What the producer put in the queue.
-   type Item_Kind is (Frame_Item, End_Item, Failure_Item);
+   --  Blocked_Item: nothing produced because the side (audio) queue is full.
+   type Item_Kind is (Frame_Item, End_Item, Failure_Item, Blocked_Item);
 
    --  One produced item: a frame (Restart when it begins a repetition), the end, or a failure.
    type Queue_Item is record
@@ -449,6 +571,18 @@ private
       Event_Limit   : Positive := 256;
       Has_Audio     : Boolean := False;
       Audio_Track   : Track_Id := No_Track;
+      Audio_Sel     : Track_Id := No_Track;
+      Audio_Gen     : Generation_Number := 0;
+      Audio_Acked   : Boolean := False;
+      Audio_Report  : Tick := 0;
+      Audio_Pos     : Tick := 0;
+      Audio_Stalled : Boolean := False;
+      Audio_Lost    : Boolean := False;
+      Audio_Blocked : Boolean := False;
+      Cues          : Videolib.Subtitles.Cue_Track;
+      Has_Cues      : Boolean := False;
+      Cue_Gen       : Generation_Number := 0;
+      Cue_Active    : Videolib.Subtitles.Cue_Vectors.Vector;
    end record;
 
    --  Closes the session.

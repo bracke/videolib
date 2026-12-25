@@ -1,6 +1,4 @@
 with Videolib.Metadata;
-with Videolib.Packets;
-with Videolib.Tracks;
 
 package body Videolib.Seeking is
 
@@ -42,8 +40,102 @@ package body Videolib.Seeking is
       return (if Status = Ok then Result else TS.Unknown);
    end Time;
 
+   procedure Keep_Side_Packets
+     (Item      : in out Navigator;
+      Tracks    : Videolib.Tracks.Track_Id_Vectors.Vector;
+      Capacity  : Positive;
+      Max_Bytes : Byte_Count) is
+   begin
+      Clear_Side_Packets (Item);
+      Item.Side_Tracks := Tracks;
+      Item.Side_Limit := Capacity;
+      Item.Side_Max := Max_Bytes;
+   end Keep_Side_Packets;
+
+   function Side_Count (Item : Navigator) return Natural is (Natural (Item.Side.Length));
+
+   procedure Take_Side_Packet (Item : in out Navigator; Packet : out Videolib.Packets.Packet; Got : out Boolean) is
+   begin
+      Got := not Item.Side.Is_Empty;
+      if Got then
+         Packet := Item.Side.First_Element;
+         Item.Side_Bytes := Item.Side_Bytes - Videolib.Packets.Size (Packet);
+         Item.Side.Delete_First;
+      else
+         Packet := Videolib.Packets.Null_Packet;
+      end if;
+   end Take_Side_Packet;
+
+   procedure Clear_Side_Packets (Item : in out Navigator) is
+   begin
+      Item.Side.Clear;
+      Item.Side_Bytes := 0;
+   end Clear_Side_Packets;
+
+   function Input_Ended (Item : Navigator) return Boolean is (Item.Ended);
+
+   function Side_Full (Item : Navigator) return Boolean is
+     (not Item.Side_Tracks.Is_Empty
+      and then (Natural (Item.Side.Length) >= Item.Side_Limit or else Item.Side_Bytes >= Item.Side_Max));
+
+   --  The end of a packet on the nanosecond timeline, or unknown.
+   function Packet_End (Packet : Videolib.Packets.Packet) return TS.Timestamp is
+      Info   : constant Videolib.Packets.Packet_Info := Videolib.Packets.Info (Packet);
+      Stop   : Tick;
+      Result : TS.Timestamp;
+      S      : Status_Code;
+   begin
+      if not Info.PTS.Known or else not Info.Duration.Known then
+         return TS.Unknown;
+      end if;
+      TS.Add (Info.PTS.Value, Info.Duration.Value, Stop, S);
+      if S /= Ok then
+         return TS.Unknown;
+      end if;
+      TS.Rescale (TS.At_Tick (Stop), Info.Time_Base, TS.Nanoseconds, Result, S);
+      return (if S = Ok then Result else TS.Unknown);
+   end Packet_End;
+
+   --  Queue a side packet; during a seek the oldest one gives way when the queue is full.
+   procedure Keep (Item : in out Navigator; Packet : Videolib.Packets.Packet) is
+   begin
+      while Item.In_Seek and then not Item.Side.Is_Empty
+        and then (Natural (Item.Side.Length) >= Item.Side_Limit
+                  or else Item.Side_Bytes + Videolib.Packets.Size (Packet) > Item.Side_Max)
+      loop
+         Item.Side_Bytes := Item.Side_Bytes - Videolib.Packets.Size (Item.Side.First_Element);
+         Item.Side.Delete_First;
+      end loop;
+      Item.Side.Append (Packet);
+      Item.Side_Bytes := Item.Side_Bytes + Videolib.Packets.Size (Packet);
+   end Keep;
+
+   --  After a seek or a backward step: drop side packets that end at or before the frame found.
+   procedure Trim_Side (Item : in out Navigator; Frame : Videolib.Frames.Frame) is
+      Start : constant TS.Timestamp := Frame_Time (Frame);
+      Kept  : Packet_Vectors.Vector;
+   begin
+      Item.In_Seek := False;
+      if not Start.Known then
+         return;
+      end if;
+      Item.Side_Bytes := 0;
+      for P of Item.Side loop
+         declare
+            Stop : constant TS.Timestamp := Packet_End (P);
+         begin
+            if not Stop.Known or else Stop.Value > Start.Value then
+               Kept.Append (P);
+               Item.Side_Bytes := Item.Side_Bytes + Videolib.Packets.Size (P);
+            end if;
+         end;
+      end loop;
+      Item.Side := Kept;
+   end Trim_Side;
+
    procedure Forget (Item : in out Navigator) is
    begin
+      Item.In_Seek := False;
       Videolib.Frames.Release (Item.Held);
       Item.Current := Not_Started;
       Item.Bound := False;
@@ -57,6 +149,7 @@ package body Videolib.Seeking is
    --  Lose the position after a failure that moved the reader or the decoder.
    procedure Lose (Item : in out Navigator) is
    begin
+      Item.In_Seek := False;
       Videolib.Frames.Release (Item.Held);
       Item.Current := Unknown_Position;
       Item.Bound := False;
@@ -130,7 +223,8 @@ package body Videolib.Seeking is
    --  The next frame of the decoder in presentation order, feeding it packets of its track from the reader
    --  and draining it at the end of the stream.
    procedure Next_Frame
-     (Reader  : in out Videolib.Readers.Reader;
+     (Item    : in out Navigator;
+      Reader  : in out Videolib.Readers.Reader;
       Decoder : in out Videolib.Decoders.Decoder;
       Frame   : out Videolib.Frames.Frame;
       Status  : out Status_Code;
@@ -150,9 +244,13 @@ package body Videolib.Seeking is
          if Videolib.Limits.Is_Cancelled (Token) then
             Status := Cancelled;
             return;
+         elsif not Item.In_Seek and then Side_Full (Item) then
+            Status := Need_Output;
+            return;
          end if;
          Videolib.Readers.Next_Packet (Reader, Packet, S);
          if S = End_Of_Stream then
+            Item.Ended := True;
             if Videolib.Decoders.State (Decoder) in Videolib.Decoders.Draining | Videolib.Decoders.Ended then
                --  Drained and empty: Receive would have said so; nothing more can come.
                Status := End_Of_Stream;
@@ -184,6 +282,8 @@ package body Videolib.Seeking is
                   Status := S;
                   return;
                end if;
+            elsif Item.Side_Tracks.Contains (Videolib.Packets.Info (Packet).Track) then
+               Keep (Item, Packet);
             end if;
          end if;
       end loop;
@@ -261,6 +361,9 @@ package body Videolib.Seeking is
          return;
       end if;
       Videolib.Frames.Release (Item.Held);
+      Clear_Side_Packets (Item);
+      Item.Ended := False;
+      Item.In_Seek := True;
       if S not in Ok | End_Of_Stream then
          Lose (Item);
          Status := S;
@@ -273,19 +376,22 @@ package body Videolib.Seeking is
       end if;
       if S = End_Of_Stream then
          Item.Current := At_End;
+         Item.In_Seek := False;
+         Item.Ended := True;
          Bind (Item, Reader, Decoder);
          Status := End_Of_Stream;
          return;
       end if;
 
       loop
-         Next_Frame (Reader, Decoder, F, S, Spent, Bounds, Token);
+         Next_Frame (Item, Reader, Decoder, F, S, Spent, Bounds, Token);
          if S = End_Of_Stream then
             if Mode = Videolib.Readers.Nearest_Frame and then not Videolib.Frames.Is_Null (Frame) then
                --  Beyond the last frame: the last frame is the nearest.
                exit;
             end if;
             Item.Current := At_End;
+            Item.In_Seek := False;
             Bind (Item, Reader, Decoder);
             Videolib.Frames.Release (Frame);
             Status := End_Of_Stream;
@@ -331,6 +437,7 @@ package body Videolib.Seeking is
       end loop;
       Videolib.Frames.Release (F);
       Deliver (Item, Reader, Decoder, Frame);
+      Trim_Side (Item, Frame);
       Result.Actual := Frame_Time (Frame);
       declare
          Info : constant Videolib.Frames.Frame_Info := Videolib.Frames.Info (Frame);
@@ -381,13 +488,16 @@ package body Videolib.Seeking is
          Status := Ok;
          return;
       end if;
-      Next_Frame (Reader, Decoder, Frame, Status, Spent, Bounds, Token);
+      Next_Frame (Item, Reader, Decoder, Frame, Status, Spent, Bounds, Token);
       case Status is
          when Ok =>
             Deliver (Item, Reader, Decoder, Frame);
          when End_Of_Stream =>
             Item.Current := At_End;
             Bind (Item, Reader, Decoder);
+         when Need_Output =>
+            --  Nothing was read: the position stands.
+            null;
          when Cancelled | Over_Limit =>
             --  Packets were consumed without a frame: the next frame is no longer the one after the position.
             Lose (Item);
@@ -445,6 +555,9 @@ package body Videolib.Seeking is
          end if;
          First := False;
          Videolib.Frames.Release (Item.Held);
+         Clear_Side_Packets (Item);
+         Item.Ended := False;
+         Item.In_Seek := True;
          if S /= Ok then
             Lose (Item);
             Status := (if S = End_Of_Stream then Malformed else S);
@@ -462,7 +575,7 @@ package body Videolib.Seeking is
             F         : Videolib.Frames.Frame;
          begin
             loop
-               Next_Frame (Reader, Decoder, F, S, Spent, Bounds, Token);
+               Next_Frame (Item, Reader, Decoder, F, S, Spent, Bounds, Token);
                exit when S = End_Of_Stream;
                if S /= Ok then
                   Lose (Item);
@@ -490,6 +603,7 @@ package body Videolib.Seeking is
                Frame := Candidate;
                Item.Held := Next;
                Deliver (Item, Reader, Decoder, Frame);
+               Trim_Side (Item, Frame);
                Status := Ok;
                return;
             end if;
@@ -513,6 +627,7 @@ package body Videolib.Seeking is
                end;
                Item.Current := At_Frame;
                Bind (Item, Reader, Decoder);
+               Trim_Side (Item, Next);
                Status := End_Of_Stream;
                return;
             end if;

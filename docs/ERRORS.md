@@ -151,6 +151,6 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `playback_audio_not_decoded` | Audio is present but not decoded (video-only playback). |
 | `playback_clock_fallback` | Timing was unavailable; the caller rate is used. |
 | `playback_frame_dropped` | A late frame was dropped by the opt-in policy. |
-| `subtitle_bad_cue` | A subtitle cue is malformed and was skipped. |
+| `subtitle_bad_cue` | A subtitle cue is malformed (timing, end not after start, UTF-8, missing duration); the input was refused, or the cue skipped under `Skip_Cue`. |
 | `subtitle_markup_removed` | Markup was removed from cue text. |
 | `subtitle_unsupported` | A subtitle format outside the supported subset. |

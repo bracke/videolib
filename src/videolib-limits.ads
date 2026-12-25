@@ -40,6 +40,9 @@ package Videolib.Limits is
    --  @field Max_Workers The most worker tasks a playback session may run.
    --  @field Max_Events The most queued playback events.
    --  @field Max_Work_Units The most work units one operation may charge.
+   --  @field Max_Subtitle_Bytes The largest subtitle file or subtitle track text parsed at once.
+   --  @field Max_Cues The most cues one subtitle track may hold.
+   --  @field Max_Cue_Bytes The longest cue text, identifier or settings list, in bytes.
    type Limit_Set is record
       Max_Side                   : Positive := 8_192;
       Max_Frame_Pixels           : Positive_64 := 33_177_600;
@@ -60,6 +63,9 @@ package Videolib.Limits is
       Max_Workers                : Positive := 2;
       Max_Events                 : Positive := 256;
       Max_Work_Units             : Natural_64 := 250_000_000;
+      Max_Subtitle_Bytes         : Byte_Count := 16 * 1024 * 1024;
+      Max_Cues                   : Positive := 100_000;
+      Max_Cue_Bytes              : Byte_Count := 16 * 1024;
    end record;
 
    --  The default policy (plan section 6).
@@ -75,7 +81,9 @@ package Videolib.Limits is
         Max_Compressed_Queue_Bytes => 8 * 1024 * 1024,
         Max_Probe_Read_Bytes => 16 * 1024 * 1024,
         Max_Seek_Scan_Bytes => 16 * 1024 * 1024,
-        Max_Work_Units     => 1_000_000);
+        Max_Work_Units     => 1_000_000,
+        Max_Subtitle_Bytes => 1024 * 1024,
+        Max_Cues           => 10_000);
 
    --  The implementation's hard maxima: no limit may be raised beyond these.
    Hard_Maxima : constant Limit_Set :=
@@ -97,7 +105,10 @@ package Videolib.Limits is
       Max_Seek_Scan_Packets      => 2 ** 24,
       Max_Workers                => 8,
       Max_Events                 => 65_536,
-      Max_Work_Units             => 2 ** 50);
+      Max_Work_Units             => 2 ** 50,
+      Max_Subtitle_Bytes         => 2 ** 30,
+      Max_Cues                   => 10_000_000,
+      Max_Cue_Bytes              => 2 ** 24);
 
    --  Whether every field of a set is within the hard maxima.
    --  @param Set The limits.

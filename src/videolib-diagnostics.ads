@@ -129,7 +129,7 @@ is
    --  @enum Playback_Audio_Not_Decoded Audio is present but not decoded (video-only playback).
    --  @enum Playback_Clock_Fallback Timing was unavailable; the caller rate is used.
    --  @enum Playback_Frame_Dropped A late frame was dropped by the opt-in policy.
-   --  @enum Subtitle_Bad_Cue A subtitle cue is malformed and was skipped.
+   --  @enum Subtitle_Bad_Cue A subtitle cue is malformed; the input was refused or the cue skipped.
    --  @enum Subtitle_Markup_Removed Markup was removed from cue text.
    --  @enum Subtitle_Unsupported A subtitle format outside the supported subset.
    type Diagnostic_Code is

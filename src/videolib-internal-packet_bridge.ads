@@ -15,6 +15,10 @@ package Videolib.Internal.Packet_Bridge is
    type Update_Procedure is access procedure
      (Item : in out Videolib.Packets.Packet; Info : Videolib.Packets.Packet_Info);
 
+   type Side_Procedure is access procedure
+     (Item : in out Videolib.Packets.Packet; Id : Natural_64; Storage : Buffers.Shared_Buffer);
+
+   Side_Hook    : Side_Procedure := null;
    Make_Hook    : Make_Function := null;
    Storage_Hook : Storage_Procedure := null;
    Update_Hook  : Update_Procedure := null;
@@ -30,5 +34,8 @@ package Videolib.Internal.Packet_Bridge is
 
    --  Replace a handle's description.
    procedure Update (Item : in out Videolib.Packets.Packet; Info : Videolib.Packets.Packet_Info);
+
+   --  Attach side data (Storage holds exactly its bytes).
+   procedure Attach_Side (Item : in out Videolib.Packets.Packet; Id : Natural_64; Storage : Buffers.Shared_Buffer);
 
 end Videolib.Internal.Packet_Bridge;

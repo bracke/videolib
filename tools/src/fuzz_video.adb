@@ -7,6 +7,9 @@ with Ada.Text_IO;
 with Interfaces;
 with Videolib;
 with Videolib.Limits;
+with Videolib.Readers;
+with Videolib.Subtitles;
+with Videolib.Tracks;
 with Videolib_Fixtures.Catalogue;
 with Videolib_Tool_Support;
 
@@ -17,7 +20,9 @@ with Videolib_Tool_Support;
 --     alr --chdir=tools exec -- ./bin/fuzz_video [--iterations N] [--seed S]
 --
 --  Mutations: bit flips, byte overwrites with boundary values, truncation, insertion, deletion, chunk
---  duplication and size-field corruption (32-bit words set to 0, 1, 2**31 and 2**32 - 1).
+--  duplication and size-field corruption (32-bit words set to 0, 1, 2**31 and 2**32 - 1). Every input is also
+--  parsed as SRT and WebVTT and its text subtitle tracks are loaded as cues; two text seeds (an SRT and a
+--  WebVTT file with markup, overlaps and every block kind) are mutated the same way.
 procedure Fuzz_Video is
    use Interfaces;
    use type Ada.Streams.Stream_Element_Offset;
@@ -52,8 +57,12 @@ procedure Fuzz_Video is
    function Mutate (Data : Byte_Array) return Byte_Array is
       Length : constant Natural := Data'Length;
       At_Pos : constant Ada.Streams.Stream_Element_Offset :=
-        Data'First + Ada.Streams.Stream_Element_Offset (Below (Length));
+        Data'First + Ada.Streams.Stream_Element_Offset (if Length = 0 then 0 else Below (Length));
    begin
+      if Length = 0 then
+         --  An earlier truncation left nothing: grow one byte.
+         return [1 => Byte (Below (256))];
+      end if;
       case Below (7) is
          when 0 =>
             declare
@@ -116,6 +125,69 @@ procedure Fuzz_Video is
       Ada.Text_IO.Put_Line ("  input saved as tests/fixtures/generated/" & Name);
    end Save;
 
+   --  Parse an input as both subtitle formats under every policy, query it, and load the text subtitle tracks
+   --  of a media input.
+   procedure Exercise_Subtitles (Input : Byte_Array) is
+      use Videolib.Subtitles;
+      use type Videolib.Tracks.Track_Kind;
+      use type Videolib.Tick;
+      use type Videolib.Status_Code;
+      Cues   : Cue_Track;
+      Status : Videolib.Status_Code;
+      Change : Videolib.Tick;
+      Found  : Boolean;
+      Reader : Videolib.Readers.Reader;
+   begin
+      for Format in Text_Format loop
+         for Markup in Markup_Policy loop
+            for Errors in Error_Policy loop
+               Parse (Input, Format, Cues, Status, (Markup, Errors), Videolib.Limits.Fuzz_Limits);
+               for Time in 0 .. 3 loop
+                  declare
+                     At_Time : constant Videolib.Tick := Videolib.Tick (Time) * 700_000_000;
+                     Active_Count : constant Natural := Natural (Active (Cues, At_Time).Length);
+                     pragma Unreferenced (Active_Count);
+                  begin
+                     Next_Change (Cues, At_Time, Change, Found);
+                  end;
+               end loop;
+            end loop;
+         end loop;
+      end loop;
+      Videolib.Readers.Open_Memory (Reader, Input, Videolib.Readers.Default_Options, Videolib.Limits.Fuzz_Limits,
+                                    Status);
+      if Status = Videolib.Ok then
+         for T of Videolib.Readers.Inspect (Reader).Tracks loop
+            if T.Kind = Videolib.Tracks.Subtitle_Track then
+               Load_Memory (Input, T.Id, Cues, Status, (Strip_Markup, Skip_Cue), Videolib.Limits.Fuzz_Limits);
+            end if;
+         end loop;
+      end if;
+      Videolib.Readers.Close (Reader);
+   end Exercise_Subtitles;
+
+   function Text_Seed (Text : String) return Byte_Array is
+      Result : Byte_Array (1 .. Text'Length);
+   begin
+      for I in Text'Range loop
+         Result (Ada.Streams.Stream_Element_Offset (I - Text'First + 1)) := Character'Pos (Text (I));
+      end loop;
+      return Result;
+   end Text_Seed;
+
+   LF : constant Character := ASCII.LF;
+
+   SRT_Seed : constant String :=
+     "1" & ASCII.CR & LF & "00:00:01,000 --> 00:00:02,500 X1:1" & ASCII.CR & LF & "<i>One</i> & two" & ASCII.CR & LF
+     & ASCII.CR & LF & "2" & LF & "00:00:01.500 --> 00:00:04,000" & LF & "Over" & LF & "lap" & LF & LF
+     & "00:00:05,000 --> 00:00:05,001" & LF & "<font color=""red"">x</font>" & LF;
+
+   VTT_Seed : constant String :=
+     "WEBVTT header" & LF & LF & "STYLE" & LF & "::cue { color: red }" & LF & LF & "REGION" & LF & "id:r" & LF & LF
+     & "NOTE n" & LF & LF & "id1" & LF & "00:01.000 --> 00:02.000 align:start" & LF
+     & "<v A>Hi</v> &amp; &#x263A; <00:01.500>later" & LF & "00:03.000 --> 00:04.000" & LF & "next" & LF & LF
+     & "100:00:00.000 --> 100:00:01.000" & LF & "<c.x><b>y</b></c>" & LF;
+
    Index : Positive := 1;
 begin
    while Index <= Ada.Command_Line.Argument_Count loop
@@ -151,6 +223,38 @@ begin
                begin
                   Videolib_Tool_Support.Decode_All
                     (Input, Videolib.Limits.Fuzz_Limits, Frames, Status, Exercise => True);
+                  Exercise_Subtitles (Input);
+                  if Ada.Real_Time.Clock - Start > Bound then
+                     Ada.Text_IO.Put_Line ("SLOW " & Name);
+                     Save (Name, Input);
+                     Failures := Failures + 1;
+                  end if;
+               exception
+                  when E : others =>
+                     Ada.Text_IO.Put_Line ("RAISED " & Name & ": " & Ada.Exceptions.Exception_Information (E));
+                     Save (Name, Input);
+                     Failures := Failures + 1;
+               end;
+            end;
+         end loop;
+      end;
+   end loop;
+   for Which in 1 .. 2 loop
+      declare
+         Original : constant Byte_Array := Text_Seed (if Which = 1 then SRT_Seed else VTT_Seed);
+      begin
+         for Iteration in 1 .. Iterations loop
+            declare
+               Case_Seed : constant Unsigned_64 := Seed;
+               Input     : constant Byte_Array := Mutate (Mutate (Original));
+               Start     : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+               Name      : constant String :=
+                 "fuzz_" & (if Which = 1 then "srt" else "webvtt") & "_" & Videolib_Tool_Support.Hex (Case_Seed)
+                 & ".txt";
+            begin
+               Runs := Runs + 1;
+               begin
+                  Exercise_Subtitles (Input);
                   if Ada.Real_Time.Clock - Start > Bound then
                      Ada.Text_IO.Put_Line ("SLOW " & Name);
                      Save (Name, Input);

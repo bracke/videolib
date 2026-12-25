@@ -7,7 +7,8 @@ package body Videolib.Packets is
    use Videolib.Internal;
 
    function Null_Packet return Packet is
-     ((Data => <>, Storage => Buffers.Null_Buffer, First => 1, Last => 0));
+     ((Data => <>, Storage => Buffers.Null_Buffer, First => 1, Last => 0, Side => Buffers.Null_Buffer,
+       Side_Id => 0));
 
    function Is_Null (Item : Packet) return Boolean is (Item.Storage.Is_Null);
 
@@ -28,7 +29,8 @@ package body Videolib.Packets is
       end if;
       Buffers.Allocate_Copy (Storage, Account, Data, Status);
       if Status = Ok then
-         Item := (Data => Info, Storage => Storage, First => 1, Last => Data'Length);
+         Item := (Data => Info, Storage => Storage, First => 1, Last => Data'Length, Side => Buffers.Null_Buffer,
+                  Side_Id => 0);
       end if;
    end Create;
 
@@ -50,8 +52,30 @@ package body Videolib.Packets is
       end return;
    end Payload;
 
+   function Has_Side_Data (Item : Packet) return Boolean is (not Item.Side.Is_Null);
+
+   function Side_Data_Id (Item : Packet) return Natural_64 is (Item.Side_Id);
+
+   function Side_Data (Item : Packet) return Byte_Array is
+      Length : constant Byte_Offset := (if Item.Side.Is_Null then 0 else Byte_Offset (Item.Side.Length));
+   begin
+      return Result : Byte_Array (1 .. Length) do
+         if Length > 0 then
+            Result := Item.Side.Data (1 .. Length);
+         end if;
+      end return;
+   end Side_Data;
+
+   procedure Attach_Side (Item : in out Packet; Id : Natural_64; Storage : Buffers.Shared_Buffer) is
+   begin
+      Item.Side := Storage;
+      Item.Side_Id := Id;
+   end Attach_Side;
+
    procedure Release (Item : in out Packet) is
    begin
+      Item.Side.Clear;
+      Item.Side_Id := 0;
       Item.Storage.Clear;
       Item.Data := (others => <>);
       Item.First := 1;
@@ -66,7 +90,8 @@ package body Videolib.Packets is
       then
          raise Program_Error with "packet range outside its storage";
       end if;
-      return (Data => Info, Storage => Storage, First => First, Last => Last);
+      return (Data => Info, Storage => Storage, First => First, Last => Last, Side => Buffers.Null_Buffer,
+              Side_Id => 0);
    end Make;
 
    procedure Storage_Of
@@ -86,4 +111,5 @@ begin
    Packet_Bridge.Make_Hook := Make'Access;
    Packet_Bridge.Storage_Hook := Storage_Of'Access;
    Packet_Bridge.Update_Hook := Update'Access;
+   Packet_Bridge.Side_Hook := Attach_Side'Access;
 end Videolib.Packets;

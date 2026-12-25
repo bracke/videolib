@@ -11,4 +11,9 @@ package body Videolib.Internal.Packet_Bridge is
       Update_Hook.all (Item, Info);
    end Update;
 
+   procedure Attach_Side (Item : in out Videolib.Packets.Packet; Id : Natural_64; Storage : Buffers.Shared_Buffer) is
+   begin
+      Side_Hook.all (Item, Id, Storage);
+   end Attach_Side;
+
 end Videolib.Internal.Packet_Bridge;

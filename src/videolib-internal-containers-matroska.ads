@@ -99,6 +99,7 @@ package Videolib.Internal.Containers.Matroska is
       PTS         : Videolib.Timestamps.Timestamp;
       Duration    : Videolib.Timestamps.Timestamp;
       Offset      : Byte_Count := 0;
+      Side        : Buffers.Shared_Buffer;
    end record;
 
    --  Laced frames in order.

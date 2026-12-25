@@ -5,6 +5,7 @@ with Videolib.Testing.Test_Matroska;
 with Videolib.Testing.Test_Rendering;
 with Videolib.Testing.Test_Seeking;
 with Videolib.Testing.Test_Playback;
+with Videolib.Testing.Test_Subtitles;
 with Videolib.Testing.Test_Core;
 with Videolib.Testing.Test_Foundation;
 with Videolib.Testing.Test_Y4M;
@@ -28,6 +29,7 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_Rendering.Test);
       Add (Result, new Videolib.Testing.Test_Seeking.Test);
       Add (Result, new Videolib.Testing.Test_Playback.Test);
+      Add (Result, new Videolib.Testing.Test_Subtitles.Test);
       return Result;
    end All_Tests;
 

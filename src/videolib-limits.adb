@@ -19,7 +19,10 @@ package body Videolib.Limits is
       and then Set.Max_Seek_Scan_Packets <= Hard_Maxima.Max_Seek_Scan_Packets
       and then Set.Max_Workers <= Hard_Maxima.Max_Workers
       and then Set.Max_Events <= Hard_Maxima.Max_Events
-      and then Set.Max_Work_Units <= Hard_Maxima.Max_Work_Units);
+      and then Set.Max_Work_Units <= Hard_Maxima.Max_Work_Units
+      and then Set.Max_Subtitle_Bytes <= Hard_Maxima.Max_Subtitle_Bytes
+      and then Set.Max_Cues <= Hard_Maxima.Max_Cues
+      and then Set.Max_Cue_Bytes <= Hard_Maxima.Max_Cue_Bytes);
 
    function Tighten (Current, Requested : Limit_Set) return Limit_Set is
      (Max_Side                   => Positive'Min (Current.Max_Side, Requested.Max_Side),
@@ -43,7 +46,10 @@ package body Videolib.Limits is
         Natural_64'Min (Current.Max_Seek_Scan_Packets, Requested.Max_Seek_Scan_Packets),
       Max_Workers                => Positive'Min (Current.Max_Workers, Requested.Max_Workers),
       Max_Events                 => Positive'Min (Current.Max_Events, Requested.Max_Events),
-      Max_Work_Units             => Natural_64'Min (Current.Max_Work_Units, Requested.Max_Work_Units));
+      Max_Work_Units             => Natural_64'Min (Current.Max_Work_Units, Requested.Max_Work_Units),
+      Max_Subtitle_Bytes         => Byte_Count'Min (Current.Max_Subtitle_Bytes, Requested.Max_Subtitle_Bytes),
+      Max_Cues                   => Positive'Min (Current.Max_Cues, Requested.Max_Cues),
+      Max_Cue_Bytes              => Byte_Count'Min (Current.Max_Cue_Bytes, Requested.Max_Cue_Bytes));
 
    function New_Token return Cancellation_Token is ((Flag => Flags.Create));
 

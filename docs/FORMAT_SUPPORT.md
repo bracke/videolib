@@ -46,8 +46,8 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | rgba_rendering | verified |
 | synchronous_playback | verified |
 | asynchronous_playback | verified |
-| subtitle_cues | planned |
-| audio_packets | planned |
+| subtitle_cues | verified |
+| audio_packets | verified |
 | fragmented_mp4 | planned |
 
 <!-- support:end -->
@@ -190,8 +190,22 @@ through `Videolib.Packets.Create`.
 - Exact rational scheduling on an injectable monotonic clock, variable frame rates, gaps, rates from 1/4 to
   4, pause, seek, paused steps in both directions, video track switching, explicit looping (also as a GIF
   signals it), optional late display drop, discontinuity handling, bounded events.
-- Video only: audio tracks are reported (Audio_Not_Decoded), not decoded or played. Frames without
-  timestamps are scheduled only with a caller-given fallback rate.
+- Video only by default: audio tracks are reported (Audio_Not_Decoded), not decoded or played. Frames
+  without timestamps are scheduled only with a caller-given fallback rate.
+
+### Subtitles and audio packets (M16)
+
+- Subtitle cues from SRT and WebVTT files (UTF-8; CR, LF and CRLF line ends; identifiers, settings kept
+  as inert text, NOTE, STYLE and REGION blocks recognised and not applied) and from Matroska and WebM
+  `S_TEXT/UTF8` and `S_TEXT/WEBVTT` tracks (BlockDuration end times; WebVTT settings and identifier from
+  BlockAdditional 1). Markup stripped, kept or refused by policy; cue lookup in overlap order; playback
+  follows the active cues through seeks, track changes and discontinuities.
+- Not supported as cues: styled (`S_TEXT/ASS`, `S_TEXT/SSA`, `S_TEXT/USF`), bitmap (`S_VOBSUB`,
+  `S_HDMV/PGS`, `S_DVBSUB`) and the WebM `D_WEBVTT/*` layout: these tracks are reported with
+  `Unsupported_Codec`. MP4 timed text joins with M7.
+- Audio packets of a selected track delivered by playback (Matroska, WebM, AVI) with exact times, the codec
+  configuration, flush and timing generations, backpressure and a caller-driven audio clock with stall and
+  fallback policies. No audio is decoded and no audio device is used.
 
 ## Detected but not supported
 

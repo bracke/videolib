@@ -23,4 +23,6 @@ available here; an inaccessible normative document is recorded as a blocker in R
 | VP9 | VP9 Bitstream & Decoding Process Specification v0.7 | to be pinned at M15 | Pending (M15) |
 | AVC | ITU-T H.264 | to be pinned at M13 | Pending (M13) |
 | MPEG-1/2 video | ISO/IEC 11172-2; ITU-T H.262 | to be pinned at M14 (11172-2 purchase required) | Pending (M14) |
-| WebVTT | W3C WebVTT | to be pinned at M16 | Pending (M16) |
+| WebVTT | W3C WebVTT: The Web Video Text Tracks Format (file structure, timestamps, cue settings as text, cue text tags and character references) | W3C Candidate Recommendation, 4 April 2019 | Used (M16) |
+| SRT | No normative standard; the SubRip convention (numbered blocks, `HH:MM:SS,mmm --> HH:MM:SS,mmm`, blank-line separated) as recorded in SPECIFICATION.md | — | Used (M16) |
+| Matroska subtitles | Matroska Media Container Codec Specifications, draft-ietf-cellar-codec-14 §5.2 (S_TEXT/UTF8) and §5.4 (S_TEXT/WEBVTT: CodecPrivate header, BlockAdditional settings and identifier); RFC 9559 BlockAdditions | draft 14, December 2024 | Used (M16) |

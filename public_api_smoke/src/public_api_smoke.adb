@@ -1,4 +1,5 @@
 with Ada.Command_Line;
+with Ada.Streams;
 with Ada.Text_IO;
 with Imagelib;
 with Videolib;
@@ -17,6 +18,7 @@ with Videolib.Readers;
 with Videolib.Rendering;
 with Videolib.Seeking;
 with Videolib.Sources;
+with Videolib.Subtitles;
 with Videolib.Thumbnails;
 with Videolib.Timestamps;
 with Videolib.Tracks;
@@ -118,11 +120,22 @@ begin
       Session : Videolib.Playback.Session;
       Clock   : aliased Videolib.Playback.Manual_Clock;
       Shown   : Videolib.Frames.Frame;
+      Cues    : Videolib.Subtitles.Cue_Track;
+      VTT     : constant String :=
+        "WEBVTT" & ASCII.LF & ASCII.LF & "00:00.000 --> 00:01.000" & ASCII.LF & "<b>Hi</b>" & ASCII.LF;
+      Text    : Byte_Array (1 .. VTT'Length);
    begin
+      for I in VTT'Range loop
+         Text (Ada.Streams.Stream_Element_Offset (I)) := Character'Pos (VTT (I));
+      end loop;
+      Videolib.Subtitles.Parse (Text, Videolib.Subtitles.WebVTT, Cues, Status);
+      Expect (Status = Ok and then Videolib.Subtitles.Length (Cues) = 1, "subtitles");
       Videolib.Playback.Open_Memory (Session, Data, Status, Time => Clock'Unchecked_Access);
+      Videolib.Playback.Set_Subtitles (Session, Cues, Status);
       Videolib.Playback.Play (Session, Status);
       Videolib.Playback.Poll (Session, Shown, Status);
       Expect (Status = Ok and then not Videolib.Frames.Is_Null (Shown), "playback");
+      Expect (Natural (Videolib.Playback.Active_Cues (Session).Length) = 1, "active cue");
       Videolib.Playback.Close (Session);
    end;
 
