@@ -1,0 +1,138 @@
+--  @summary
+--  Audio interoperability samples (M22): one file per audio binding, written by FFmpeg offline from this
+--  project's signal and frames.
+--  @description
+--  The audio of every case is the closed-form 16-bit signal of Signal, at the case's rate and channel count;
+--  its video is the YUV420P frames of Videolib_Fixtures.Interop, encoded as the container needs. FFmpeg 6.1.1
+--  encodes and multiplexes them once, by tools/bin/make_audio_samples, and the outputs are committed under
+--  Directory with their SHA-256 (the offline oracle of owner decision 2026-12-25, docs/TESTING.md).
+--
+--  A case's oracle is the signal itself for PCM and FLAC: every decoded sample equals the source sample
+--  scaled to the decoded format, which the 16 to 24-bit and 16 to 32-bit float conversions make exact. For
+--  Opus and Vorbis it is the decoded output of libopus and libvorbis through FFmpeg, committed beside the
+--  sample as 32-bit float little-endian interleaved (Oracle_Name), with the codec delay and the end padding
+--  already removed: the decoded track must match it within 2**-14 and with the same length. FFmpeg is never
+--  run by the tests.
+package Videolib_Fixtures.Audio_Interop is
+
+   --  Where the samples are committed, relative to the repository root.
+   Directory : constant String := "tests/fixtures/interop/audio";
+
+   --  The containers of the samples.
+   --  @enum Matroska_File Matroska.
+   --  @enum WebM_File WebM.
+   --  @enum AVI_File RIFF AVI.
+   --  @enum MP4_File ISO BMFF MP4.
+   --  @enum MOV_File QuickTime.
+   type Container is (Matroska_File, WebM_File, AVI_File, MP4_File, MOV_File);
+
+   --  The audio encodings, as FFmpeg's encoder names them.
+   --  @enum PCM_U8 Unsigned 8-bit PCM (FFmpeg keeps the top 8 bits of the signal: (V >> 8) + 128).
+   --  @enum PCM_S16LE Signed 16-bit little-endian PCM.
+   --  @enum PCM_S16BE Signed 16-bit big-endian PCM.
+   --  @enum PCM_S24LE Signed 24-bit little-endian PCM.
+   --  @enum PCM_S24BE Signed 24-bit big-endian PCM.
+   --  @enum PCM_S32BE Signed 32-bit big-endian PCM.
+   --  @enum PCM_F32LE IEEE 754 single precision little-endian PCM.
+   --  @enum PCM_F64BE IEEE 754 double precision big-endian PCM.
+   --  @enum FLAC_Codec FLAC, 16-bit.
+   --  @enum Opus_Codec Opus (libopus).
+   --  @enum Vorbis_Codec Vorbis (libvorbis).
+   type Encoding is
+     (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE, FLAC_Codec, Opus_Codec,
+      Vorbis_Codec);
+
+   --  How decoded samples are checked.
+   --  @enum Exact Every decoded sample equals the source signal as the encoding stores it (Stored).
+   --  @enum Decoder_Output Every decoded sample is within Tolerance of the committed decoder output.
+   type Oracle_Kind is (Exact, Decoder_Output);
+
+   --  The largest difference allowed against a decoder's output.
+   Tolerance : constant := 2.0 ** (-14);
+
+   --  The length of every signal, in milliseconds.
+   Duration_Ms : constant := 200;
+
+   type Text is not null access constant String;
+
+   --  One sample.
+   --  @field Name The file name under Directory.
+   --  @field Box The container.
+   --  @field Audio The audio encoding.
+   --  @field Rate The sample rate.
+   --  @field Channels The channel count.
+   --  @field Identifier The audiolib identifier Videolib.Audio must map the track to.
+   --  @field Oracle How decoded samples are checked.
+   --  @field Digest The SHA-256 of the file.
+   --  @field Oracle_Digest For Decoder_Output: the SHA-256 of the committed decoder output; "" otherwise.
+   --  @field First_Us The media time of the first decoded sample, in microseconds: 0, except for Vorbis in
+   --  Matroska, which states no pre-skip: its first samples come from the second packet, at that packet's
+   --  time (where FFmpeg's decoder also places them).
+   type Case_Info is record
+      Name          : Text;
+      Box           : Container;
+      Audio         : Encoding;
+      Rate          : Positive;
+      Channels      : Positive;
+      Identifier    : Text;
+      Oracle        : Oracle_Kind;
+      Digest        : Text;
+      Oracle_Digest : Text;
+      First_Us      : Natural := 0;
+   end record;
+
+   type Case_List is array (Positive range <>) of Case_Info;
+
+   --  Every sample.
+   --  @return The cases.
+   function Cases return Case_List;
+
+   --  The frames of a case's signal.
+   --  @param Item The case.
+   --  @return Rate * Duration_Ms / 1000.
+   function Frame_Count (Item : Case_Info) return Positive;
+
+   --  Sample N (from 0) of channel C (from 1) of the signal: a triangle wave whose period depends on the
+   --  channel, amplitude 12000, so every channel differs and no sample clips.
+   --  @param C The channel.
+   --  @param N The frame.
+   --  @return The 16-bit sample.
+   function Signal (C : Positive; N : Natural) return Integer
+     with Post => Signal'Result in -12_000 .. 12_000;
+
+   --  Sample N of channel C of the signal as an encoding stores it, normalised to -1.0 .. 1.0: the 16-bit
+   --  value over 2**15, which 24 and 32-bit integers and floats hold exactly; for 8-bit, its top 8 bits over 2**7.
+   --  @param Audio The encoding.
+   --  @param C The channel.
+   --  @param N The frame.
+   --  @return The value a decoder must give.
+   function Stored (Audio : Encoding; C : Positive; N : Natural) return Long_Float;
+
+   --  The signal of a case as FFmpeg raw audio (s16le, interleaved).
+   --  @param Item The case.
+   --  @return The bytes.
+   function Raw_Audio (Item : Case_Info) return Byte_Array;
+
+   --  The file of a case's decoder output under Directory.
+   --  @param Item The case.
+   --  @return Its name with ".f32" in place of the extension.
+   function Oracle_Name (Item : Case_Info) return String;
+
+   --  FFmpeg's encoder name of an encoding.
+   --  @param Audio The encoding.
+   --  @return The -c:a value.
+   function Encoder_Name (Audio : Encoding) return String;
+
+   --  The MANIFEST.md row of a case with the given file size.
+   --  @param Item The case.
+   --  @param Size The file size.
+   --  @return The row.
+   function Manifest_Row (Item : Case_Info; Size : Natural) return String;
+
+   --  The MANIFEST.md row of a Decoder_Output case's committed decoder output.
+   --  @param Item The case.
+   --  @param Size The file size.
+   --  @return The row.
+   function Oracle_Manifest_Row (Item : Case_Info; Size : Natural) return String;
+
+end Videolib_Fixtures.Audio_Interop;

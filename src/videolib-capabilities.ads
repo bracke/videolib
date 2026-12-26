@@ -25,19 +25,21 @@ package Videolib.Capabilities is
    --  @enum Asynchronous_Playback Playback with worker tasks.
    --  @enum Subtitle_Cues Plain-text subtitle cues.
    --  @enum Audio_Packets Timed audio packet delivery and the external clock interface.
+   --  @enum Audio_Decoding Decoding audio tracks through audiolib (Videolib.Audio, Next_Audio_Samples).
    --  @enum Fragmented_MP4 Local fragmented MP4.
    --  @enum Parallel_Decoding Decoder helper tasks (VP9 tile columns and loop-filter phases, the VP8 loop
    --  filter's row wavefront, FFV1 slices) with the serial decode's results.
    type Feature is
      (Packet_Reading, Packet_Seeking, Frame_Seeking, Thumbnails, RGBA_Rendering, Synchronous_Playback,
-      Asynchronous_Playback, Subtitle_Cues, Audio_Packets, Fragmented_MP4, Parallel_Decoding);
+      Asynchronous_Playback, Subtitle_Cues, Audio_Packets, Audio_Decoding, Fragmented_MP4, Parallel_Decoding);
 
    --  The support of a container's demultiplexer.
    --  @param Kind The container.
    --  @return Its level.
    function Container_Support (Kind : Container_Kind) return Support_Level;
 
-   --  The support of decoding a video codec carried in a container (the binding).
+   --  The support of decoding a codec carried in a container (the binding): video through Videolib.Decoders,
+   --  audio through Videolib.Audio.
    --  @param Kind The container.
    --  @param Codec The codec.
    --  @return Its level.
@@ -48,7 +50,7 @@ package Videolib.Capabilities is
    --  @return Its level.
    function Feature_Support (Item : Feature) return Support_Level;
 
-   --  Whether a video codec in a container is advertised as decodable.
+   --  Whether a codec in a container is advertised as decodable.
    --  @param Kind The container.
    --  @param Codec The codec.
    --  @return True only for Verified bindings.

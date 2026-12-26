@@ -22,6 +22,9 @@ jpeglib = "*"
 [[depends-on]]
 giflib = "*"
 
+[[depends-on]]
+audiolib = "*"
+
 # Local sibling development pins (docs/DEPENDENCIES.md); a release manifest replaces them with published versions.
 [[pins]]
 imagelib = { path = "../imagelib" }
@@ -31,6 +34,9 @@ jpeglib = { path = "../jpeglib" }
 
 [[pins]]
 giflib = { path = "../giflib" }
+
+[[pins]]
+audiolib = { path = "../audiolib" }
 
 [[pins]]
 zlib = { path = "../zlib" }

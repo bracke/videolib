@@ -64,7 +64,8 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Frames` | decoded frames |
 | `Videolib.Readers` | the demultiplexing facade |
 | `Videolib.Decoders` | the decoding facade |
+| `Videolib.Audio` | audio decoding through audiolib: track to identifier mapping, media timeline (M22) |
 | `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, row copies |
 
 Packages of later milestones (`Videolib.Rendering`, `Videolib.Seeking`, `Videolib.Thumbnails`,
-`Videolib.Playback`, `Videolib.Subtitles`) are listed with their milestones in ROADMAP.md.
+`Videolib.Playback`, `Videolib.Subtitles`, `Videolib.Audio`) are listed with their milestones in ROADMAP.md.

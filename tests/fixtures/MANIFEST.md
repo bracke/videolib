@@ -103,6 +103,50 @@ are this project's (MIT); the files contain no FFmpeg code, only its writers' "L
 | mov_mjpeg_32x24.mov | 1797 | 489e9f1fa5829b498623b1c0f9dfdef569321122ddc28973d128a92936126d5b | Motion JPEG in QuickTime, yuvj420p source, 32x24, 4 frames, oracle: PSNR | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
 | mov_rgb24_32x24.mov | 9909 | 8e6f944ddecefa14fad8b8f3a4dbdd8a54ed0deafabb1f2395b460badda4904b | raw video in QuickTime, rgb24 source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
 
+## Audio interoperability samples (committed, tests/fixtures/interop/audio/)
+
+M22 asks for an independent sample of every audio binding videolib advertises. By the same offline-oracle
+decision of 2026-12-25, `tools/bin/make_audio_samples` writes the closed-form 16-bit signal of
+`Videolib_Fixtures.Audio_Interop.Signal` (a triangle wave per channel, 200 ms) as raw audio and the frames of
+`Videolib_Fixtures.Interop.Raw_Frames` as raw video, and has FFmpeg 6.1.1 encode and multiplex them once
+(`-threads 1 -fflags +bitexact -flags:v +bitexact -flags:a +bitexact`; Opus `libopus -application audio`,
+96 kbit/s stereo or 192 kbit/s 5.1 with `-mapping_family 1`; Vorbis `libvorbis -q:a 4`; FLAC
+`-compression_level 8`; the exact arguments follow from each case in
+`tests/src/shared/videolib_fixtures-audio_interop.adb`). For Opus and Vorbis the tool also has libopus or
+libvorbis decode the track to 32-bit float little-endian (FFmpeg removes the codec delay and the end padding);
+that output is the oracle, within 2**-14. The oracle of PCM and FLAC is the signal itself, exactly (for 8-bit PCM, its top 8
+bits, as FFmpeg stores them). FFmpeg is
+never run by the tests; `check_all` runs only `make_audio_samples --check`. The signal and frames are this
+project's (MIT); the files contain no FFmpeg code, only its writers' "Lavf" and encoder vendor strings.
+
+| Fixture | Bytes | SHA-256 | Content | Licence |
+|---|---|---|---|---|
+| webm_vp8_opus_stereo.webm | 6072 | 4f000c1d780ef0984565b73c8eea76a77cc29a1efc920a25bce5c6156b5acec5 | Opus, 2 ch, 48000 Hz, in WebM, 200 ms, oracle: decoder output webm_vp8_opus_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| webm_vp8_opus_stereo.f32 | 76800 | 8d447da3ed91db0bbba5c8ec8979bbcb0bfce58ac4fddf0c6f6501f5ee747ad5 | libopus 1.4 decoder output of webm_vp8_opus_stereo.webm through FFmpeg 6.1.1, 32-bit float interleaved, codec delay and end padding removed | MIT (decoded offline from the videolib_fixtures signal) |
+| webm_vp8_vorbis_stereo.webm | 8432 | 197b20957048731667ed6e42a256f90aabb5aee4b69b9c355c5881d8679962e6 | Vorbis, 2 ch, 44100 Hz, in WebM, 200 ms, oracle: decoder output webm_vp8_vorbis_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| webm_vp8_vorbis_stereo.f32 | 70656 | 938ef6edaccabc097c6513c272efd06d7cdee8ec0802facf5d63049c18e80504 | libvorbis 1.3.7 decoder output of webm_vp8_vorbis_stereo.webm through FFmpeg 6.1.1, 32-bit float interleaved, codec delay and end padding removed | MIT (decoded offline from the videolib_fixtures signal) |
+| mkv_raw_opus_51.mkv | 13736 | f598539e7d1f89603eca7b008312e27a51ee63ea2251f157f39ccc1914872063 | Opus, 6 ch, 48000 Hz, in Matroska, 200 ms, oracle: decoder output mkv_raw_opus_51.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_opus_51.f32 | 230400 | 008ba5552bbcb61baede429a7b6163065f6ccd92df483fb3293d1eda80c2299d | libopus 1.4 decoder output of mkv_raw_opus_51.mkv through FFmpeg 6.1.1, 32-bit float interleaved, codec delay and end padding removed | MIT (decoded offline from the videolib_fixtures signal) |
+| mkv_raw_flac_stereo.mkv | 24044 | 26b8a3d73e0b4a6658f92059f6c78fb2f5cabb30c077d2d55ff1a30ef3e379ed | FLAC, 2 ch, 44100 Hz, in Matroska, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_pcm_s16le.mkv | 43859 | 12249f633c791f7bd4b98180b13c96b6139cd2f0eb72c47bb60db0e42ab73894 | 16-bit little-endian PCM, 2 ch, 48000 Hz, in Matroska, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_pcm_s24be.mkv | 63059 | 8050678aa8c7d26db0abcb3c4c085c041c669ec948c774bd64da54ea6029e489 | 24-bit big-endian PCM, 2 ch, 48000 Hz, in Matroska, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_pcm_f32le.mkv | 43862 | 09c11f8908c7528469e2631a8bf0357bb3191bd23e500040741c0ab64cf0bacf | 32-bit float PCM, 1 ch, 48000 Hz, in Matroska, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| avi_raw_pcm_s16le.avi | 51616 | dbb64f4e9b583063602165fa4b411bbe4c0bc25836282ca342b65ce1437e0172 | 16-bit little-endian PCM, 2 ch, 44100 Hz, in AVI, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| avi_raw_pcm_f32le.avi | 93184 | 847534d8dca1c76a88a3ebc790764e889461825b360da714cbe4667ac6b14688 | 32-bit float PCM, 2 ch, 48000 Hz, in AVI, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mp4_mjpeg_flac_stereo.mp4 | 22603 | b5ffcccb0041dff0ec6134e127254b40cf35374ff1e3ef9b241b38f2e9aceefb | FLAC, 2 ch, 48000 Hz, in MP4, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mp4_mjpeg_pcm_s16le.mp4 | 40848 | 2d4e6c40b2fc524e5e826942a2dab1967f7f1c34150e9452bcfdeedc3a89ff0d | 16-bit little-endian PCM, 2 ch, 48000 Hz, in MP4, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_pcm_s16le.mov | 48846 | 72d9db92dab70200c157bbe619c9ff6313bf44d1c6c4fbc4074f6baa1bab9f3d | 16-bit little-endian PCM, 2 ch, 48000 Hz, in QuickTime, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_pcm_s16be.mov | 28086 | 9f2b66e27b76929fc2abf824687f32dc6bb094dc17bd6b5b93727fd41bbca7f3 | 16-bit big-endian PCM, 1 ch, 44100 Hz, in QuickTime, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_pcm_s24be.mov | 68100 | a825939d3946db6ede1677548157f962513996f6c7399a3ebfe9e9a9096de290 | 24-bit big-endian PCM, 2 ch, 48000 Hz, in QuickTime, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_pcm_f32le.mov | 87300 | b43092e4b762b784670ec699b14f659a4e57c33fd785a7bd6e3b3fd007a3f943 | 32-bit float PCM, 2 ch, 48000 Hz, in QuickTime, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_pcm_s16le_51.mov | 125646 | 5f0f8b21189b24cf50b3d16ecd1eb77074315807b748c4de78a76ac18dbd1b7a | 16-bit little-endian PCM, 6 ch, 48000 Hz, in QuickTime, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_pcm_u8.mov | 19266 | 233ccc0744fd4755461fb7a9e05a71f11594bd01312d2ff0b7c76c8539b9f7b9 | unsigned 8-bit PCM, 2 ch, 22050 Hz, in QuickTime, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_pcm_s32be.mov | 87300 | e9bb2752014df432d349b8ff8478cb8e30e1a659e779f48d52d0e3ee2f2343c8 | 32-bit big-endian PCM, 2 ch, 48000 Hz, in QuickTime, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_pcm_f64be.mov | 164100 | 98beebc55b4fdca39dce0004223e953821fd3b54f5370520e210e644cc2bef88 | 64-bit float big-endian PCM, 2 ch, 48000 Hz, in QuickTime, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mp4_mjpeg_pcm_f32le.mp4 | 79248 | 77a855842ceee4eeecee6abe9380cf755afaca599177c1f225f5ce2cb06fdae4 | 32-bit float PCM, 2 ch, 48000 Hz, in MP4, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| avi_raw_pcm_s24le_51.avi | 189184 | fe9b4bb2294554e91bacf2aaccfa940eb4c12923dba8f5bda97e2d67154675b4 | 24-bit little-endian PCM, 6 ch, 48000 Hz, in AVI, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| avi_raw_pcm_u8.avi | 20650 | 33bca799f9ffa84f6a24826c481fe19e27b2096f10e849738e79a8b77185b3e0 | unsigned 8-bit PCM, 1 ch, 22050 Hz, in AVI, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+
 ## External conformance corpus (fetched at test time, never committed)
 
 `fetch_vectors` clones the WebM project's VP8 test vectors from

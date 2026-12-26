@@ -510,13 +510,22 @@ package body Videolib.Internal.Containers.AVI is
                      Track.Audio.Bits_Per_Sample := Natural (U16 (Format, 15));
                   end if;
                   if Strf_Size >= 18 then
-                     Extra_At := 18;
-                     Extra_Len := Byte_Count'Min (Byte_Count (U16 (Format, 17)), Strf_Size - 18);
-                     --  WAVE_FORMAT_EXTENSIBLE: the sub-format GUID starts with the format tag.
-                     if Tag = 16#FFFE# and then Extra_Len >= 22 and then Format'Length >= 26 then
-                        Tag := U16 (Format, 25);
-                     end if;
+                     declare
+                        Extra : constant Byte_Count :=
+                          Byte_Count'Min (Byte_Count (U16 (Format, 17)), Strf_Size - 18);
+                     begin
+                        --  WAVE_FORMAT_EXTENSIBLE: the sub-format GUID starts with the format tag.
+                        if Tag = 16#FFFE# and then Extra >= 22 and then Format'Length >= 26 then
+                           Tag := U16 (Format, 25);
+                        end if;
+                        --  The codec private data of an audio stream is the whole WAVEFORMATEX, its extension
+                        --  included (the form of a Matroska A_MS/ACM CodecPrivate).
+                        Extra_Len := 18 + Extra;
+                     end;
+                  else
+                     Extra_Len := Strf_Size;
                   end if;
+                  Extra_At := 0;
                   Track.Codec := Audio_Codec_Of (Tag);
                   Track.Codec_Tag := To_Unbounded_String ("wFormatTag" & Natural_64'Image (Tag));
                   Track.Support := Ok;

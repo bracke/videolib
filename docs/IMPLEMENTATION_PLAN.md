@@ -61,7 +61,7 @@ These observations are from repository default-branch files read during design, 
 | AUnit | Unit and integration testing | Test crate only. |
 | ada_quality | Standard cross-project measurement | Release evidence; no runtime linkage. |
 
-No dependencies on guikit, hostkit, a11y, browse, files, model_runner or a future audiolib in core. A native presentation consumer uses the RGBA or native-plane interface. If an owner's crate transitively introduces foreign codec code, cannot be audited or cannot compile for a target, block integration and propose an upstream change or an explicitly approved alternate native boundary. Do not claim compliance by inspecting only direct dependencies.
+No dependencies on guikit, hostkit, a11y, browse, files or model_runner in core. **Owner decision 2026-12-26:** the core depends on audiolib (the owner's native Ada audio crate) and decodes audio tracks through it (M22); audiolib has no dependency of its own and no foreign code. Sound output stays outside the library: the consumer owns the device. A native presentation consumer uses the RGBA or native-plane interface. If an owner's crate transitively introduces foreign codec code, cannot be audited or cannot compile for a target, block integration and propose an upstream change or an explicitly approved alternate native boundary. Do not claim compliance by inspecting only direct dependencies.
 
 ### 2.2 Standards register
 
@@ -658,7 +658,7 @@ Acceptance:
 - M16-01: overlapping cues, Unicode, invalid times, UTF-8/length bounds, markup inert and no resource accesses.
 - M16-02: active cue state at seek, track change and discontinuity; unsupported bitmap/styled tracks.
 - M16-03: selected audio packets with exact timestamps/private config, fake clock drift/discontinuity, seek flush generations and fallback modes.
-- M16-04: default video-only mode for audio-containing media explicitly reported; no audio runtime or device link.
+- M16-04: default video-only mode for audio-containing media explicitly reported; no audio runtime or device link. (Owner decision 2026-12-26: audio decoding through audiolib is added by M22; the default stays video-only and no device is linked.)
 
 ### M17 — Fragmented MP4 and compatibility closure
 
@@ -695,7 +695,7 @@ Acceptance:
 
 ### M19 — Release qualification
 
-**Depends:** M0–M18. **Entry:** tools/check_all, docs/release/quality, CI, packaging.
+**Depends:** M0–M18, M22. **Entry:** tools/check_all, docs/release/quality, CI, packaging.
 
 Tasks:
 1. Reconcile all acceptance IDs, tests and matrix; validate clean checkout without sibling-path assumptions using immutable dependencies. Prepare Alire metadata, published dependency plan, README examples, license and data notices.
@@ -706,7 +706,7 @@ Tasks:
 
 Acceptance:
 - M19-01: Linux/Windows/macOS clean checkout build/test evidence, release/validation and consumer smoke.
-- M19-02: all M0–M18 required IDs green, fixture provenance and matrix/capabilities exact, no unsupported claim.
+- M19-02: all M0–M18 and M22 required IDs green, fixture provenance and matrix/capabilities exact, no unsupported claim.
 - M19-03: coverage >=90%, proof and hygiene gates, actual ada_quality measurement and blocking findings closed.
 - M19-04: extended fuzz/stress, independent vectors, benchmark record and no unexplained regression.
 - M19-05: dependency/codec/data distribution blockers closed and owner approval; otherwise explicitly not release-ready.
@@ -741,9 +741,25 @@ Acceptance:
 
 M20/M21 are roadmap-level extension gates; each will require an expanded codec-specific implementation specification with normative clause mapping before active development. They are intentionally not blocking the first release.
 
+### M22 — Audio decoding through audiolib
+
+**Depends:** M16, M17; audiolib M0–M5 (owner decision 2026-12-26). **Entry:** Videolib.Audio, playback audio path, containers' audio configuration, tools/make_audio_samples.
+
+Tasks:
+1. Depend on audiolib in the core (path pin to the owner's crate, published version for release). Map every audio track to audiolib's container identifiers: Matroska CodecID and CodecPrivate; ISO BMFF and QuickTime sample entries with dfLa, dOps, pcmC, enda and version 2 lpcm flags; the whole AVI WAVEFORMATEX. Refuse codecs audiolib does not decode (AAC, MP3, AC-3 and others) with Unsupported_Codec.
+2. Place decoded samples on the media timeline: first sample at PTS less CodecDelay; samples before time 0 decoded but not returned; Matroska DiscardPadding (signed, front or end) parsed into the packet and applied. Report the media time of each buffer's first sample.
+3. Playback: decode the delivered audio track on request (Next_Audio_Samples), reset the decoder at Audio_Flush and keep it across Audio_Timing; the consumer reports the clock as before. Seeking starts the other tracks at the sample that covers the landing time, so the audio that plays there is delivered.
+4. Independent samples: FFmpeg-written files per audio binding (offline oracle of owner decision 2026-12-25), exact for PCM and FLAC, libopus and libvorbis output within 2**-14 for Opus and Vorbis; fuzz the audio path; advertise exactly the verified bindings.
+
+Acceptance:
+- M22-01: every audio binding's independent sample decodes to its oracle with the oracle's length, its first sample at the expected time and its packets contiguous.
+- M22-02: CodecDelay and DiscardPadding at the front and the end trim and place samples exactly; an unrepresentable DiscardPadding is Malformed.
+- M22-03: playback gives the reader path's samples in both execution modes; a seek flushes, the decoder restarts and the following samples lie at their media time.
+- M22-04: unsupported codecs and non-audio tracks refused; the capability table lists exactly the bindings with samples; the audio path fuzzed without failures.
+
 ## 10. Dependency graph and integration acceptance
 
-M0 -> M1 -> M2 -> M3; M4, M5 and M8 can develop after M3; M6 depends on metadata/index infrastructure from M4; M7 on M6 common time/index; M9 requires M4–M8, M10 requires M9. M11/M12/M13/M14 may be independently developed after their stated dependencies; M15 depends on M12, M16 on playback/containers. M17 joins all M11–M16; M18 -> M19. M20 and M21 follow M19 independently.
+M0 -> M1 -> M2 -> M3; M4, M5 and M8 can develop after M3; M6 depends on metadata/index infrastructure from M4; M7 on M6 common time/index; M9 requires M4–M8, M10 requires M9. M11/M12/M13/M14 may be independently developed after their stated dependencies; M15 depends on M12, M16 on playback/containers. M17 joins all M11–M16; M18 -> M19; M22 follows M16 and M17 (with audiolib) and precedes M19. M20 and M21 follow M19 independently.
 
 Consumer contract examples (pseudocode; public smoke shall replace these with actual compiling Ada examples):
 

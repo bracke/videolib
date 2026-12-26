@@ -33,19 +33,28 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | ivf | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| avi | pcm_audio | WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib |
 | gif | gif_animation | GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3, composed to straight RGBA_32 with centisecond timing and repetition metadata |
 | matroska | raw_video | V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY |
 | matroska | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | matroska | ffv1 | RFC 9043 version 3 (micro_version 4 and later), 8-bit: YCbCr 4:2:0, 4:2:2, 4:4:4 and gray as YUV420_8, YUV422_8, YUV444_8 and Gray_8, RGB (JPEG 2000 RCT) as GBR_8; Golomb-Rice and both range coder transition tables, coded initial states, slices with or without CRCs, key and dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' |
 | matroska | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | matroska | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
+| matroska | pcm_audio | A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and float samples |
+| matroska | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS with CodecDelay and DiscardPadding applied |
+| matroska | flac | RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; A_FLAC with its metadata blocks |
 | webm | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | webm | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
+| webm | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS with CodecDelay and DiscardPadding applied |
+| webm | vorbis | Vorbis I via audiolib: floor 0 and 1, every residue type, 1 to 8 channels; A_VORBIS with Xiph laced headers |
 | mp4 | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | mp4 | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | mp4 | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
+| mp4 | pcm_audio | ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib |
+| mp4 | flac | RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; fLaC with dfLa |
 | quicktime | raw_video | 'raw ' 24-bit RGB, rows padded to an even length |
 | quicktime | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| quicktime | pcm_audio | sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order) via audiolib, 1 to 8 channels |
 
 ### Features
 
@@ -60,6 +69,7 @@ named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.m
 | asynchronous_playback | verified |
 | subtitle_cues | verified |
 | audio_packets | verified |
+| audio_decoding | verified |
 | fragmented_mp4 | verified |
 | parallel_decoding | verified |
 
@@ -361,7 +371,7 @@ through `Videolib.Packets.Create`.
   `Unsupported_Codec`. MP4 and QuickTime timed text tracks deliver their packets, not cues (M7).
 - Audio packets of a selected track delivered by playback (Matroska, WebM, AVI) with exact times, the codec
   configuration, flush and timing generations, backpressure and a caller-driven audio clock with stall and
-  fallback policies. No audio is decoded and no audio device is used.
+  fallback policies. No audio device is used; decoding is M22's.
 
 ### Compatibility closure (M17)
 
@@ -377,6 +387,31 @@ through `Videolib.Packets.Create`.
 - Every verified binding of the table above has such a sample except VP8 in MP4, which FFmpeg cannot write and
   for which no independent sample with clear terms is known: it stays verified by this project's generated
   files and the M7-04 golden digests only.
+
+### Audio decoding through audiolib (M22)
+
+- `audio_decoding`: `Videolib.Audio` decodes an audio track's packets through audiolib (the owner's native Ada
+  audio crate; owner decision 2026-12-26), and `Playback.Next_Audio_Samples` gives a session's decoded audio
+  instead of its packets. Sound output stays the caller's.
+- Codecs, as audiolib verifies them: PCM, FLAC (RFC 9639), Vorbis I and Opus (RFC 6716 SILK, CELT and hybrid,
+  channel mapping families 0, 1 and 255). Bindings: the `pcm_audio`, `flac`, `opus` and `vorbis` rows of the
+  table above. Each has an independent sample written offline by FFmpeg 6.1.1 (22 files in
+  tests/fixtures/interop/audio/): PCM and FLAC decode exactly to the source signal, Opus and Vorbis within
+  2**-14 of libopus 1.4 and libvorbis 1.3.7, with the same length.
+- Timeline: a buffer's first sample is at the packet's time less the track's CodecDelay, or where the previous
+  samples end when the packet's (rounded) time is within 1 ms and one sample of it; samples before time 0
+  are decoded but not returned; Matroska `DiscardPadding` trims a block's end (positive) or start (negative)
+  and is delivered as `Packet_Info.Discard_Padding`. The Opus samples come out exactly as long as the signal
+  (9600 frames at 48 kHz). Vorbis in Matroska and WebM states no pre-skip: its first samples come from the
+  second packet, at that packet's time (3 ms in the WebM sample), as FFmpeg places them; its last packet is
+  not trimmed without a `DiscardPadding`.
+- Playback: the decoder restarts at every `Audio_Flush` (seek, stop, track change) and keeps its state across
+  `Audio_Timing`; after a seek the samples lie at their media time, and every container starts the audio at
+  the packet that plays at the landing time (MP4 and QuickTime included).
+- Not decoded (`Unsupported_Codec`): AAC, MP3, MP2, AC-3, E-AC-3, ALAC, Opus in MP4 (`Opus`/`dOps`), and any
+  codec not listed above; Vorbis in plain Matroska has no sample and is not advertised. Version 2 QuickTime
+  `lpcm` sound descriptions are mapped but not advertised: FFmpeg does not write them and no independent
+  sample is known.
 
 ### Parallel decoding and performance (M18)
 

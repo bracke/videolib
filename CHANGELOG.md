@@ -2,6 +2,27 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Audio decoding through audiolib (M22)
+
+- videolib depends on [audiolib](https://github.com/bracke/audiolib) (owner decision 2026-12-26) and decodes
+  audio tracks: new `Videolib.Audio` (`Audio_Decoder`: `Configure` from a `Track_Info`, `Decode` per packet,
+  `Reset`; `Decodable`, `Identifier`) and `Playback.Next_Audio_Samples`, `Audio_Format_Known`,
+  `Audio_Format`, `Audio_Diagnostics`. PCM, FLAC, Vorbis and Opus from Matroska, WebM, AVI, MP4 and
+  QuickTime; the capability `Audio_Decoding` and the audio bindings are verified. Sound output stays the
+  application's.
+- Samples are placed on the media timeline: CodecDelay removed, nothing before time 0, Matroska
+  `DiscardPadding` (new `Packet_Info.Discard_Padding`, signed) trims a block's end or start.
+- AVI audio tracks now carry the whole WAVEFORMATEX as `Codec_Private` (before: only the bytes after
+  `cbSize`). MP4 and QuickTime keep `pcmC`, `enda` and the version 2 `lpcm` flags as `Codec_Private`; `fpcm`
+  is PCM audio (it was `Other_Audio`).
+- MP4 and QuickTime seeking starts the other selected tracks at the sample that covers the landing time,
+  where it started at the first one after it: the audio that plays at the landing is no longer skipped.
+- `make_audio_samples` writes 22 audio interoperability samples and the libopus/libvorbis decoder outputs
+  offline with FFmpeg (pinned SHA-256, `--check` in `check_all`); `fuzz_video` decodes the audio tracks of
+  every mutated input and uses the samples as seeds. Tests M22-01..M22-04.
+- `play_video --audio-wav OUT.wav` decodes the first audio track while playing and writes it on the media
+  timeline as 32-bit float WAV.
+
 ### Performance, concurrency and memory (M18)
 
 - `Decoders.Configure` takes `Workers`: VP9 decodes tile columns and filters superblock phases in parallel,

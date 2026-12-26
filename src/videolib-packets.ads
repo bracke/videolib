@@ -38,6 +38,8 @@ package Videolib.Packets is
    --  @field Source_Offset The byte offset of the payload in the source.
    --  @field Index_Known Whether Sample_Index is meaningful.
    --  @field Sample_Index The packet's index in its track, from 0.
+   --  @field Discard_Padding Nanoseconds of decoded audio to discard (Matroska DiscardPadding): at the end of
+   --  the packet when positive, at its start when negative; 0 for none.
    type Packet_Info is record
       Track             : Track_Id := No_Track;
       PTS               : Videolib.Timestamps.Timestamp;
@@ -53,6 +55,7 @@ package Videolib.Packets is
       Source_Offset     : Byte_Count := 0;
       Index_Known       : Boolean := False;
       Sample_Index      : Natural_64 := 0;
+      Discard_Padding   : Tick := 0;
    end record;
 
    --  A shared immutable packet, or the null packet.

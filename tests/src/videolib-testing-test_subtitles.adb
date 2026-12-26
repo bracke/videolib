@@ -1141,11 +1141,14 @@ package body Videolib.Testing.Test_Subtitles is
       PB.Select_Audio (S, No_Track, Status);
       Check (Status = Ok and then PB.Delivered_Audio (S) = No_Track, "back to video only");
       PB.Close (S);
-      --  No audio decoder or device: the capability is the packet boundary only.
+      --  The packet boundary stays: audio is decoded only on request (Videolib.Audio, Next_Audio_Samples; M22,
+      --  owner decision 2026-12-26), and only for the bindings its samples verify.
       Check (Videolib.Capabilities.Feature_Support (Videolib.Capabilities.Audio_Packets)
              = Videolib.Capabilities.Verified, "audio packets advertised");
       for Codec in Videolib.Audio_Codec loop
-         Check (not Videolib.Capabilities.Is_Supported (Videolib.Matroska, Codec), "no audio decoding claimed");
+         Check (not Videolib.Capabilities.Is_Supported (Videolib.Matroska, Codec)
+                or else Codec in Videolib.PCM_Audio | Videolib.FLAC | Videolib.Opus,
+                "only the verified audio bindings are claimed: " & Codec'Image);
       end loop;
       PB.Open_Memory (S, Data, Status, (PB.Default_Options with delta Audio => 3));
       Check_Status (Status, Invalid_Argument, "Audio option names a subtitle track");

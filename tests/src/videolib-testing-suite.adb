@@ -3,6 +3,7 @@ with Videolib.Testing.Test_AVI;
 with Videolib.Testing.Test_FFV1;
 with Videolib.Testing.Test_GIF;
 with Videolib.Testing.Test_Interop;
+with Videolib.Testing.Test_Audio;
 with Videolib.Testing.Test_Matroska;
 with Videolib.Testing.Test_MP4;
 with Videolib.Testing.Test_Rendering;
@@ -41,6 +42,7 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_VP8.Test);
       Add (Result, new Videolib.Testing.Test_VP9.Test);
       Add (Result, new Videolib.Testing.Test_Interop.Test);
+      Add (Result, new Videolib.Testing.Test_Audio.Test);
       Add (Result, new Videolib.Testing.Test_Parallel.Test);
       return Result;
    end All_Tests;

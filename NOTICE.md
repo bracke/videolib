@@ -12,14 +12,17 @@ copied or redistributed.
 ## Runtime dependencies
 
 videolib links only the Ada runtime of GNAT and the owner's native Ada crates listed with their reviewed
-revisions and licences in docs/DEPENDENCIES.md (imagelib, jpeglib, giflib, zlib, textrender, cryptolib; all
-MIT except textrender, "MIT OR Apache-2.0 WITH LLVM-exception").
+revisions and licences in docs/DEPENDENCIES.md (imagelib, jpeglib, giflib, audiolib, zlib, textrender,
+cryptolib; all MIT except textrender, "MIT OR Apache-2.0 WITH LLVM-exception").
 
 ## Test data
 
-Every fixture is generated deterministically by Ada code in tests/src/shared (MIT, as the rest of the
-repository); tests/fixtures/MANIFEST.md records size, digest and licence of each. No third-party media file is
-committed.
+The pictures and signals of every fixture are generated deterministically by Ada code in tests/src/shared (MIT, as
+the rest of the repository). The generated fixtures are written by that code too; the FFV1, interoperability and
+audio samples (tests/fixtures/ffv1, tests/fixtures/interop) were encoded from them offline by FFmpeg 6.1.1 with the
+Ada tools in tools/, which the tests and the library never do. tests/fixtures/MANIFEST.md records size, digest and
+licence of each. No third-party media file is committed; the external conformance corpora are fetched at test time
+(docs/TESTING.md).
 
 ## Patents and codec licensing
 

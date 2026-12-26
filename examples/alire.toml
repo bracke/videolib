@@ -18,6 +18,9 @@ videolib = "*"
 videolib = { path = ".." }
 
 [[pins]]
+audiolib = { path = "../../audiolib" }
+
+[[pins]]
 imagelib = { path = "../../imagelib" }
 
 [[pins]]

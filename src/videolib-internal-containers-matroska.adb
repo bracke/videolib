@@ -56,6 +56,7 @@ package body Videolib.Internal.Containers.Matroska is
    Block_Group_Id    : constant U32 := 16#A0#;
    Block_Id          : constant U32 := 16#A1#;
    Block_Duration_Id : constant U32 := 16#9B#;
+   Discard_Padding_Id : constant U32 := 16#75A2#;
    Reference_Id      : constant U32 := 16#FB#;
    Encrypted_Id      : constant U32 := 16#AF#;
    Additions_Id      : constant U32 := 16#75A1#;
@@ -304,6 +305,33 @@ package body Videolib.Internal.Containers.Matroska is
          end if;
       end;
    end Unsigned_Of;
+
+   --  A signed integer element (two's complement, big-endian, RFC 8794 §7.1).
+   procedure Signed_Of (Env : in out Environment; E : Element; Value : out Tick; Status : out Status_Code) is
+      Raw : U64;
+   begin
+      Value := 0;
+      Unsigned_Of (Env, E, Raw, Status);
+      if Status /= Ok or else E.Size = 0 then
+         return;
+      end if;
+      declare
+         Bits : constant Natural := 8 * Natural (E.Size);
+      begin
+         if Bits = 64 and then Raw = 2 ** 63 then
+            --  -2**63 lies outside Tick, whose range is symmetric.
+            Add (Env.Diagnostics, Ebml_Bad_Size, Detail => "signed integer -2**63 out of range",
+                 Offset => Long_Long_Integer (E.Start));
+            Status := Malformed;
+         elsif Bits = 64 then
+            Value := (if Raw > 2 ** 63 then -Tick (not Raw) - 1 else Tick (Raw));
+         elsif Raw >= U64 (2) ** (Bits - 1) then
+            Value := Tick (Raw) - Tick (U64 (2) ** Bits);
+         else
+            Value := Tick (Raw);
+         end if;
+      end;
+   end Signed_Of;
 
    procedure Float_Of (Env : in out Environment; E : Element; Value : out Long_Float; Status : out Status_Code) is
       Valid : Boolean;
@@ -1654,6 +1682,7 @@ package body Videolib.Internal.Containers.Matroska is
       Has_Addition  : Boolean := False;
       Add_Data      : Byte_Count := 0;
       Add_Size      : Byte_Count := 0;
+      Discard_Padding : Tick := 0;
    end record;
 
    --  The BlockAdditional with BlockAddID 1 (the default) of a BlockAdditions element (RFC 9559 §5.1.3.5.2);
@@ -1943,6 +1972,8 @@ package body Videolib.Internal.Containers.Matroska is
                               H.Has_Duration := Status = Ok;
                            elsif F.Id = Reference_Id then
                               Referenced := True;
+                           elsif F.Id = Discard_Padding_Id then
+                              Signed_Of (Env, F, H.Discard_Padding, Status);
                            elsif F.Id = Additions_Id then
                               Parse_Additions (D, Env, F, H, Status);
                            end if;
@@ -2028,6 +2059,7 @@ package body Videolib.Internal.Containers.Matroska is
          PI.Keyframe := D.Pending_Key;
          PI.Random_Access := D.Pending_Key;
          PI.Discardable := D.Pending_Discardable;
+         PI.Discard_Padding := F.Discard_Padding;
          PI.Offset_Known := True;
          PI.Source_Offset := F.Offset;
          Item := Packet_Bridge.Make (PI, F.Storage, F.First, F.Last);
@@ -2238,6 +2270,12 @@ package body Videolib.Internal.Containers.Matroska is
                         Size : constant Byte_Count := Sizes (K);
                      begin
                         F.Offset := Pos + Byte_Count (First - 1);
+                        --  DiscardPadding (RFC 9559 §5.1.3.5.7) trims the end of the block when positive and
+                        --  its start when negative: the last or the first of its frames.
+                        if (H.Discard_Padding > 0 and then K = Count) or else (H.Discard_Padding < 0 and then K = 1)
+                        then
+                           F.Discard_Padding := H.Discard_Padding;
+                        end if;
                         if K = 1 then
                            F.Side := Side;
                            F.PTS := Base;

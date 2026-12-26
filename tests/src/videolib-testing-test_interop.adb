@@ -15,6 +15,7 @@ with Videolib.Pixel_Formats;
 with Videolib.Readers;
 with Videolib.Tracks;
 with Videolib.Testing.Support;
+with Videolib_Fixtures.Audio_Interop;
 with Videolib_Fixtures.External;
 with Videolib_Fixtures.FFV1;
 with Videolib_Fixtures.Interop;
@@ -286,10 +287,24 @@ package body Videolib.Testing.Test_Interop is
    --  in MP4, and no independent VP8-in-MP4 sample with clear terms is known (docs/FORMAT_SUPPORT.md).
    Generated_Only : constant array (Positive range <>) of Binding := [1 => (MP4, VP8)];
 
-   --  Whether an independent sample of a binding exists: an interop sample, the FFV1 oracle, or the libvpx
-   --  test vectors (IVF, fetched at test time by the VP8 and VP9 suites).
+   --  The container and codec of an audio interop sample.
+   function Audio_Binding (Item : Videolib_Fixtures.Audio_Interop.Case_Info) return Binding is
+      package A renames Videolib_Fixtures.Audio_Interop;
+   begin
+      return
+        ((case Item.Box is
+             when A.Matroska_File => Matroska, when A.WebM_File => WebM, when A.AVI_File => AVI,
+             when A.MP4_File => MP4, when A.MOV_File => QuickTime),
+         (case Item.Audio is
+             when A.PCM_U8 .. A.PCM_F64BE => PCM_Audio,
+             when A.FLAC_Codec => FLAC, when A.Opus_Codec => Opus, when A.Vorbis_Codec => Vorbis));
+   end Audio_Binding;
+
+   --  Whether an independent sample of a binding exists: an interop sample (video or audio, M22), the FFV1
+   --  oracle, or the libvpx test vectors (IVF, fetched at test time by the VP8 and VP9 suites).
    function Independent (B : Binding) return Boolean is
      ((for some Item of Interop.Cases => Kind_Of (Item.Box) = B.Kind and then Codec_Of (Item.Kind) = B.Codec)
+      or else (for some Item of Videolib_Fixtures.Audio_Interop.Cases => Audio_Binding (Item) = B)
       or else (B = (Matroska, FFV1) and then Videolib_Fixtures.FFV1.Cases'Length > 0)
       or else (B = (IVF, VP8) and then Videolib_Fixtures.External.VP8_Files'Length > 0)
       or else (B = (IVF, VP9) and then Videolib_Fixtures.External.VP9_Files'Length > 0));

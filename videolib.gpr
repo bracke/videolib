@@ -1,3 +1,4 @@
+with "audiolib";
 with "imagelib";
 with "jpeglib";
 with "giflib";

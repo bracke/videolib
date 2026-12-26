@@ -14,7 +14,10 @@ package body Videolib.Capabilities is
       (GIF, GIF_Animation, Verified), (Matroska, Raw_Video, Verified), (Matroska, MJPEG, Verified),
       (IVF, VP8, Verified), (WebM, VP8, Verified), (Matroska, VP8, Verified), (IVF, VP9, Verified),
       (WebM, VP9, Verified), (Matroska, VP9, Verified), (MP4, MJPEG, Verified), (MP4, VP8, Verified),
-      (MP4, VP9, Verified), (QuickTime, Raw_Video, Verified), (QuickTime, MJPEG, Verified), (Matroska, FFV1, Verified)];
+      (MP4, VP9, Verified), (QuickTime, Raw_Video, Verified), (QuickTime, MJPEG, Verified), (Matroska, FFV1, Verified),
+      (Matroska, PCM_Audio, Verified), (Matroska, FLAC, Verified), (Matroska, Opus, Verified),
+      (WebM, Opus, Verified), (WebM, Vorbis, Verified), (AVI, PCM_Audio, Verified), (MP4, PCM_Audio, Verified),
+      (MP4, FLAC, Verified), (QuickTime, PCM_Audio, Verified)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
@@ -34,7 +37,8 @@ package body Videolib.Capabilities is
    function Feature_Support (Item : Feature) return Support_Level is
      (case Item is
          when Packet_Reading | Packet_Seeking | Frame_Seeking | Thumbnails | RGBA_Rendering | Synchronous_Playback
-            | Asynchronous_Playback | Subtitle_Cues | Audio_Packets | Fragmented_MP4 | Parallel_Decoding => Verified);
+            | Asynchronous_Playback | Subtitle_Cues | Audio_Packets | Audio_Decoding | Fragmented_MP4
+            | Parallel_Decoding => Verified);
 
    function Verified_Profile (Kind : Container_Kind; Codec : Codec_Id) return String is
      (if Binding_Support (Kind, Codec) /= Verified then ""
@@ -67,6 +71,28 @@ package body Videolib.Capabilities is
               & " YUV420_8, YUV422_8, YUV444_8 and Gray_8, RGB (JPEG 2000 RCT) as GBR_8; Golomb-Rice and both"
               & " range coder transition tables, coded initial states, slices with or without CRCs, key and"
               & " dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1'",
+            when PCM_Audio =>
+              (case Kind is
+                  when Matroska =>
+                    "A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and"
+                    & " float samples",
+                  when AVI =>
+                    "WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, and"
+                    & " WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib",
+                  when MP4 => "ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib",
+                  when QuickTime =>
+                    "sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order)"
+                    & " via audiolib, 1 to 8 channels",
+                  when others => ""),
+            when FLAC =>
+              "RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; "
+              & (if Kind = MP4 then "fLaC with dfLa" else "A_FLAC with its metadata blocks"),
+            when Opus =>
+              "RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS"
+              & " with CodecDelay and DiscardPadding applied",
+            when Vorbis =>
+              "Vorbis I via audiolib: floor 0 and 1, every residue type, 1 to 8 channels; A_VORBIS with Xiph"
+              & " laced headers",
             when others => ""));
 
    function Level_Image (Level : Support_Level) return String is

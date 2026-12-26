@@ -1312,6 +1312,7 @@ package body Videolib.Internal.Containers.MP4 is
             V : Videolib.Tracks.Video_Description renames Track.Video;
          begin
             if Kind in "avcC" | "hvcC" | "av1C" | "vpcC" | "esds" | "dOps" | "dfLa" | "alac" | "dac3" | "dec3"
+                      | "pcmC" | "enda"
               and then Track.Codec_Private.Is_Empty
             then
                Set_Private (Track, Data, First, Last);
@@ -1534,6 +1535,11 @@ package body Videolib.Internal.Containers.MP4 is
                      A.Channels := Natural (Natural_64'Min (BE (Data, 48, 4), 255));
                      A.Bits_Known := True;
                      A.Bits_Per_Sample := Natural (Natural_64'Min (BE (Data, 56, 4), 64));
+                     --  lpcm: its formatSpecificFlags (byte order, float, signedness, packing) are the codec
+                     --  configuration (QuickTime File Format, sound sample description version 2).
+                     if Format = "lpcm" then
+                        Set_Private (Track, Data, 60, 63);
+                     end if;
                      if Rate > 0 then
                         A.Rate_Known := True;
                         A.Sample_Rate := Rate;
@@ -1563,7 +1569,8 @@ package body Videolib.Internal.Containers.MP4 is
                   Track.Codec := ALAC;
                elsif Format in ".mp3" then
                   Track.Codec := MP3;
-               elsif Format in "lpcm" | "sowt" | "twos" | "raw " | "in24" | "in32" | "fl32" | "fl64" | "ipcm" then
+               elsif Format in "lpcm" | "sowt" | "twos" | "raw " | "in24" | "in32" | "fl32" | "fl64" | "ipcm" | "fpcm"
+               then
                   Track.Codec := PCM_Audio;
                elsif Format = "enca" then
                   Track.Codec := Unknown_Codec;
@@ -2711,11 +2718,12 @@ package body Videolib.Internal.Containers.MP4 is
 
    --  The first sample of S whose decode time (with the edit shift) is at or after Target, or S.Samples.
    procedure First_At
-     (Env    : in out Environment;
-      S      : in out Track_State;
-      Target : Tick;
-      Found  : out Natural_64;
-      Status : out Status_Code)
+     (Env        : in out Environment;
+      S          : in out Track_State;
+      Target     : Tick;
+      Found      : out Natural_64;
+      Status     : out Status_Code;
+      Containing : Boolean := False)
    is
       C : Cursor;
    begin
@@ -2733,7 +2741,12 @@ package body Videolib.Internal.Containers.MP4 is
                Found := C.Sample;
                return;
             elsif C.Stts_Delta > 0 and then Run_End > Target then
-               Found := C.Sample + Natural_64 ((Target - Run_Start + Tick (C.Stts_Delta) - 1) / Tick (C.Stts_Delta));
+               --  The sample that covers the target, or the first one that starts at or after it.
+               declare
+                  Round : constant Tick := (if Containing then 0 else Tick (C.Stts_Delta) - 1);
+               begin
+                  Found := C.Sample + Natural_64 ((Target - Run_Start + Round) / Tick (C.Stts_Delta));
+               end;
                return;
             end if;
             Advance_Time (Env, S, C, C.Sample + C.Stts_Left, Status);
@@ -2896,7 +2909,8 @@ package body Videolib.Internal.Containers.MP4 is
          end if;
          Landed := Videolib.Timestamps.At_Tick (Best.Time);
       end;
-      --  The other tracks continue from the first sample decoded at or after the landing time.
+      --  The other tracks continue from the sample that covers the landing time (an audio packet that is
+      --  playing at it), or from the first one after it.
       for I in 1 .. Natural (D.Tracks.Length) loop
          if I /= Natural (Track) and then D.Tracks (I).Usable then
             declare
@@ -2909,7 +2923,7 @@ package body Videolib.Internal.Containers.MP4 is
                   Local := 0;
                end if;
                if O.Samples > 0 then
-                  First_At (Env, O, Local, Found, Status);
+                  First_At (Env, O, Local, Found, Status, Containing => True);
                   if Status /= Ok then
                      return;
                   end if;
@@ -2940,7 +2954,9 @@ package body Videolib.Internal.Containers.MP4 is
                         end if;
                         for K in 1 .. Natural (O.Loaded.Length) loop
                            if O.Loaded (K).Decode + O.Shift >= Local then
-                              O.Loaded_Next := K;
+                              --  The sample before it covers the landing time when it starts earlier.
+                              O.Loaded_Next :=
+                                (if K > 1 and then O.Loaded (K).Decode + O.Shift > Local then K - 1 else K);
                               exit;
                            end if;
                         end loop;

@@ -1,6 +1,7 @@
 --  GNATdoc project for the public API. It sees all of src/ so that private parts resolve; gnatdoc
 --  --generate public publishes only the public packages (the private Videolib.Internal hierarchy is not
 --  documented), and the dependency projects are withed for resolution but not documented.
+with "audiolib.gpr";
 with "imagelib.gpr";
 with "jpeglib.gpr";
 with "giflib.gpr";
@@ -14,7 +15,8 @@ project Public_Docs is
    for Object_Dir use "../obj/docs";
    package Documentation is
       for Excluded_Project_Files use
-        (Imagelib'Project_Dir & "imagelib.gpr",
+        (Audiolib'Project_Dir & "audiolib.gpr",
+         Imagelib'Project_Dir & "imagelib.gpr",
          Jpeglib'Project_Dir & "jpeglib.gpr",
          Giflib'Project_Dir & "giflib.gpr",
          Zlib'Project_Dir & "zlib.gpr",

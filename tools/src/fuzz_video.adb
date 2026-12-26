@@ -7,13 +7,17 @@ with Ada.Streams.Stream_IO;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Interfaces;
+with Audiolib.Buffers;
 with Videolib;
+with Videolib.Audio;
 with Videolib.Limits;
+with Videolib.Metadata;
 with Videolib.Packets;
 with Videolib.Readers;
 with Videolib.Sources;
 with Videolib.Subtitles;
 with Videolib.Tracks;
+with Videolib_Fixtures.Audio_Interop;
 with Videolib_Fixtures.Catalogue;
 with Videolib_Fixtures.External;
 with Videolib_Fixtures.FFV1;
@@ -39,7 +43,9 @@ with Videolib_Tool_Support;
 --  duplication and size-field corruption (32-bit words set to 0, 1, 2**31 and 2**32 - 1). Every input is also
 --  parsed as SRT and WebVTT and its text subtitle tracks are loaded as cues; two text seeds (an SRT and a
 --  WebVTT file with markup, overlaps and every block kind) are mutated the same way. Every input is also read
---  packet by packet from a forward-only source (movie fragments and forward-only container paths).
+--  packet by packet from a forward-only source (movie fragments and forward-only container paths), and its
+--  first two audio tracks are decoded through Videolib.Audio (audiolib); the audio interoperability samples
+--  (tests/fixtures/interop/audio/) are seeds too.
 procedure Fuzz_Video is
    use Interfaces;
    use type Ada.Streams.Stream_Element_Offset;
@@ -267,6 +273,65 @@ procedure Fuzz_Video is
       Videolib.Sources.Close (Src, Status);
    end Exercise_Forward;
 
+   --  Decode the first two audio tracks through Videolib.Audio: configuration bytes, packets, codec delay and
+   --  discard padding as the mutated container gives them.
+   procedure Exercise_Audio (Input : Byte_Array) is
+      use type Videolib.Status_Code;
+      use type Videolib.Tracks.Track_Kind;
+      Done : Natural := 0;
+   begin
+      declare
+         Probe  : Videolib.Readers.Reader;
+         Status : Videolib.Status_Code;
+         Info   : Videolib.Metadata.Media_Info;
+      begin
+         Videolib.Readers.Open_Memory
+           (Probe, Input, (Videolib.Readers.Default_Options with delta Include_Audio => True),
+            Videolib.Limits.Fuzz_Limits, Status);
+         if Status /= Videolib.Ok then
+            return;
+         end if;
+         Info := Videolib.Readers.Inspect (Probe);
+         Videolib.Readers.Close (Probe);
+         for T of Info.Tracks loop
+            exit when Done = 2;
+            if T.Kind = Videolib.Tracks.Audio_Track then
+               Done := Done + 1;
+               declare
+                  Reader  : Videolib.Readers.Reader;
+                  Decoder : Videolib.Audio.Audio_Decoder;
+                  Ids     : Videolib.Tracks.Track_Id_Vectors.Vector;
+                  Packet  : Videolib.Packets.Packet;
+                  Buffer  : Audiolib.Buffers.Buffer;
+                  Start   : Videolib.Tick;
+                  Decoded : Videolib.Status_Code;
+               begin
+                  Videolib.Readers.Open_Memory
+                    (Reader, Input, (Videolib.Readers.Default_Options with delta Include_Audio => True),
+                     Videolib.Limits.Fuzz_Limits, Status);
+                  if Status = Videolib.Ok then
+                     Ids.Append (T.Id);
+                     Videolib.Readers.Select_Tracks (Reader, Ids, Status);
+                  end if;
+                  if Status = Videolib.Ok then
+                     Decoder.Configure (T, Status);
+                  end if;
+                  while Status = Videolib.Ok loop
+                     Videolib.Readers.Next_Packet (Reader, Packet, Status);
+                     exit when Status /= Videolib.Ok;
+                     Decoder.Decode (Packet, Buffer, Start, Decoded);
+                     --  A damaged packet is skipped; the next one decodes on.
+                     if Decoded not in Videolib.Ok | Videolib.Damage_Status then
+                        exit;
+                     end if;
+                  end loop;
+                  Videolib.Readers.Close (Reader);
+               end;
+            end if;
+         end loop;
+      end;
+   end Exercise_Audio;
+
    --  Mutate one seed Iterations times; every input must end without an exception within the time bound.
    procedure Fuzz_Seed (Label : String; Original : Byte_Array) is
    begin
@@ -285,6 +350,7 @@ procedure Fuzz_Video is
                  (Input, Videolib.Limits.Fuzz_Limits, Frames, Status, Exercise => True, Workers => Workers);
                Exercise_Subtitles (Input);
                Exercise_Forward (Input);
+               Exercise_Audio (Input);
                if Ada.Real_Time.Clock - Start > Bound then
                   Ada.Text_IO.Put_Line ("SLOW " & Name);
                   Save (Name, Input);
@@ -365,6 +431,20 @@ begin
       declare
          Path : constant String :=
            Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.Interop.Directory & "/" & Item.Name.all;
+      begin
+         if Ada.Directories.Exists (Path) then
+            Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));
+         else
+            Ada.Text_IO.Put_Line ("MISSING " & Path);
+            Failures := Failures + 1;
+         end if;
+      end;
+   end loop;
+   --  The audio interoperability samples: Opus, Vorbis, FLAC and PCM tracks and their configuration bytes.
+   for Item of Videolib_Fixtures.Audio_Interop.Cases loop
+      declare
+         Path : constant String :=
+           Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.Audio_Interop.Directory & "/" & Item.Name.all;
       begin
          if Ada.Directories.Exists (Path) then
             Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));

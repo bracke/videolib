@@ -30,7 +30,7 @@ procedure Check_All is
    Pending  : Natural := 0;
 
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
-   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M15 M16 M17 M18";
+   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M15 M16 M17 M18 M22";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks; M13 and M14 are dropped by
    --  the owner, see docs/ROADMAP.md).
@@ -159,6 +159,8 @@ procedure Check_All is
               Run ("FFV1 oracle", Root, Tool ("make_ffv1_oracle"), [A ("--check")]));
       Report ("M17-04 interoperability samples match their pinned SHA-256",
               Run ("interoperability samples", Root, Tool ("make_interop_samples"), [A ("--check")]));
+      Report ("M22-01 audio interoperability samples and decoder outputs match their pinned SHA-256",
+              Run ("audio samples", Root, Tool ("make_audio_samples"), [A ("--check")]));
    end Check_Tooling;
 
    --  M0-03: GNATdoc generates the public documentation with no warning in a public specification.
@@ -352,7 +354,7 @@ procedure Check_All is
    --  M1-04: mutated inputs never raise and stay within the fuzz limits.
    procedure Check_Fuzz is
    begin
-      Report ("M1-04 fuzz smoke: mutated fixtures never raise",
+      Report ("M1-04 and M22-04 fuzz smoke: mutated fixtures and audio samples never raise, audio decoded",
               Run ("fuzz", Root, Tool ("fuzz_video"),
                    [A ("--iterations"), A ((if Release then "400" else "40"))]));
       Report ("M15-04 VP9 fuzz: mutated conformance streams never raise",

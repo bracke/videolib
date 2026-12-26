@@ -888,6 +888,9 @@ package body Videolib.Playback is
          return;
       end if;
       Item.Audio_Gen := Item.Audio_Gen + 1;
+      if Flush then
+         Item.Audio_Flushed := Item.Audio_Gen;
+      end if;
       Item.Audio_Acked := False;
       Item.Audio_Stalled := False;
       Push (Item, (if Flush then Audio_Flush else Audio_Timing), Count => Natural_64 (Item.Audio_Gen));
@@ -1053,6 +1056,9 @@ package body Videolib.Playback is
       end loop;
       Item.Audio_Sel := No_Track;
       Item.Audio_Gen := 0;
+      Item.Audio_Flushed := 0;
+      Item.Audio_Dec_Gen := 0;
+      Item.Audio_Dec_On := False;
       Item.Audio_Acked := False;
       Item.Audio_Stalled := False;
       Item.Audio_Lost := False;
@@ -1728,6 +1734,61 @@ package body Videolib.Playback is
          Status := (if Ended then End_Of_Stream else Would_Block);
       end if;
    end Next_Audio;
+
+   procedure Next_Audio_Samples
+     (Item      : in out Session;
+      Samples   : in out Audiolib.Buffers.Buffer;
+      Start     : out Tick;
+      Audio_Gen : out Generation_Number;
+      Status    : out Status_Code)
+   is
+      Packet : Videolib.Packets.Packet;
+   begin
+      Start := 0;
+      loop
+         Next_Audio (Item, Packet, Audio_Gen, Status);
+         if Status /= Ok then
+            return;
+         end if;
+         --  A decoder for the delivered track, configured from its descriptor.
+         if not Item.Audio_Dec_On or else Item.Audio_Dec.Track /= Item.Audio_Sel then
+            declare
+               Found : Boolean;
+               T     : constant Videolib.Tracks.Track_Info :=
+                 Videolib.Metadata.Find_Track (Item.Info, Item.Audio_Sel, Found);
+            begin
+               Item.Audio_Dec_On := False;
+               if not Found then
+                  Status := Invalid_State;
+                  return;
+               end if;
+               Item.Audio_Dec.Configure (T, Status);
+               if Status /= Ok then
+                  return;
+               end if;
+               Item.Audio_Dec_On := True;
+               Item.Audio_Dec_Gen := Item.Audio_Flushed;
+            end;
+         end if;
+         --  A flush voids the decoding history: the first packet of the new generation starts afresh.
+         if Item.Audio_Dec_Gen /= Item.Audio_Flushed then
+            Item.Audio_Dec.Reset;
+            Item.Audio_Dec_Gen := Item.Audio_Flushed;
+         end if;
+         Item.Audio_Dec.Decode (Packet, Samples, Start, Status);
+         if Status /= Ok or else Samples.Frames > 0 then
+            return;
+         end if;
+      end loop;
+   end Next_Audio_Samples;
+
+   function Audio_Format_Known (Item : Session) return Boolean is (Item.Audio_Dec_On);
+
+   function Audio_Format (Item : Session) return Audiolib.Descriptions.Description is
+     (Item.Audio_Dec.Description);
+
+   function Audio_Diagnostics (Item : Session) return Audiolib.Diagnostics.Diagnostic_List is
+     (Item.Audio_Dec.Diagnostics);
 
    procedure Report_Audio_Clock
      (Item      : in out Session;

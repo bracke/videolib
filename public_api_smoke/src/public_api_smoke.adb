@@ -1,8 +1,11 @@
 with Ada.Command_Line;
 with Ada.Streams;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with Audiolib.Buffers;
 with Imagelib;
 with Videolib;
+with Videolib.Audio;
 with Videolib.Capabilities;
 with Videolib.Colour;
 with Videolib.Decoders;
@@ -149,6 +152,35 @@ begin
    Expect (Videolib.Limits.Is_Valid (Videolib.Limits.Default_Limits), "limits");
    Expect (Colour.Sample_Range = Videolib.Colour.Unknown_Range, "colour");
    Expect (Videolib.Tracks.Kind_Image (Videolib.Tracks.Video_Track) = "video_track", "tracks");
+
+   --  Audio decoding through audiolib: a 1 kHz mono 16-bit PCM track and one packet of four samples at 2 ms.
+   declare
+      Track   : constant Videolib.Tracks.Track_Info :=
+        (Videolib.Tracks.Track_Info'(others => <>) with delta
+           Id => 2, Kind => Videolib.Tracks.Audio_Track, Codec => PCM_Audio,
+           Codec_Tag => Ada.Strings.Unbounded.To_Unbounded_String ("A_PCM/INT/LIT"),
+           Audio => (Rate_Known => True, Sample_Rate => 1_000, Channels_Known => True, Channels => 1,
+                     Bits_Known => True, Bits_Per_Sample => 16, others => <>));
+      Audio   : Videolib.Audio.Audio_Decoder;
+      Samples : Audiolib.Buffers.Buffer;
+      Start   : Tick;
+   begin
+      Expect (Videolib.Audio.Decodable (Track) = Ok, "audio track decodable");
+      Audio.Configure (Track, Status);
+      Expect (Status = Ok, "audio configure");
+      Videolib.Packets.Create
+        (Packet, (Track => 2, PTS => Videolib.Timestamps.At_Tick (2_000_000), others => <>),
+         [16#00#, 16#40#, 16#00#, 16#C0#, 16#00#, 16#00#, 16#FF#, 16#7F#], 64, Status);
+      Expect (Status = Ok, "audio packet");
+      if Status = Ok and then Audio.Is_Configured then
+         Audio.Decode (Packet, Samples, Start, Status);
+         Expect (Status = Ok and then Samples.Frames = 4 and then Start = 2_000_000
+                 and then Samples.Normalised_Sample (1, 0) = 0.5 and then Samples.Normalised_Sample (1, 1) = -0.5,
+                 "audio decode on the timeline");
+      end if;
+      Expect (Videolib.Capabilities.Feature_Support (Videolib.Capabilities.Audio_Decoding)
+              = Videolib.Capabilities.Verified, "audio decoding capability");
+   end;
    if Failures > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    else

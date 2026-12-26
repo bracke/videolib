@@ -50,7 +50,11 @@ and MPEG-1/2 video will not be decoded.
   rates, pause, seek, steps, track switching, explicit looping and events (`examples/play_video`).
 - Parses SRT and WebVTT subtitles and Matroska/WebM text tracks into bounded cue tracks that playback follows
   (`Videolib.Subtitles`), and hands the packets of a selected audio track, with a caller-driven audio clock,
-  to an external audio consumer; nothing is decoded as audio.
+  to an external audio consumer.
+- Decodes audio tracks through [audiolib](https://github.com/bracke/audiolib) (`Videolib.Audio`,
+  `Playback.Next_Audio_Samples`): PCM, FLAC, Vorbis and Opus from Matroska, WebM, AVI, MP4 and QuickTime, on
+  the media timeline (codec delay and discard padding applied). Sound output is the application's;
+  `play_video FILE --audio-wav OUT.wav` decodes while playing and writes the audio as WAV.
 - Seeks frame-exactly (or to the nearest frame, or a sync point), steps forward and backward, and makes
   thumbnails by time or fraction of the duration (`Videolib.Seeking`, `Videolib.Thumbnails`).
 - Renders any decoded frame to straight RGBA as an `Imagelib.Image` or into a caller buffer: exact integer

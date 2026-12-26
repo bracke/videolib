@@ -1,0 +1,730 @@
+with Ada.Containers.Vectors;
+with Ada.Directories;
+with Ada.Real_Time;
+with Ada.Streams.Stream_IO;
+with Ada.Strings.Unbounded;
+with Ada.Unchecked_Conversion;
+with Ada.Unchecked_Deallocation;
+with Interfaces;
+with GNAT.SHA256;
+with Audiolib;
+with Audiolib.Buffers;
+with Audiolib.Descriptions;
+with Videolib.Audio;
+with Videolib.Capabilities;
+with Videolib.Frames;
+with Videolib.Limits;
+with Videolib.Metadata;
+with Videolib.Packets;
+with Videolib.Playback;
+with Videolib.Readers;
+with Videolib.Tracks;
+with Videolib.Testing.Support;
+with Videolib_Fixtures;
+with Videolib_Fixtures.Audio_Interop;
+with Videolib_Fixtures.Matroska;
+with Videolib_Fixtures.Matroska_Set;
+
+package body Videolib.Testing.Test_Audio is
+
+   use Videolib.Testing.Support;
+   use type Ada.Streams.Stream_Element_Offset;
+   use type Audiolib.Descriptions.Speaker_Position;
+   use type Videolib.Capabilities.Support_Level;
+   use type Videolib.Tracks.Track_Kind;
+   use type Interfaces.Integer_64;
+   use type Interfaces.Unsigned_64;
+   use type Videolib.Playback.Event_Kind;
+
+   package Readers renames Videolib.Readers;
+   package PB renames Videolib.Playback;
+   package Caps renames Videolib.Capabilities;
+   package Desc renames Audiolib.Descriptions;
+   package Audio renames Videolib_Fixtures.Audio_Interop;
+   package MKV renames Videolib_Fixtures.Matroska;
+
+   use type Audio.Oracle_Kind;
+   use type Audio.Encoding;
+
+   function Name (T : Test) return AUnit.Message_String is
+     (AUnit.Format ("M22 audio decoding through audiolib"));
+
+   Ms : constant := 1_000_000;
+
+   Defaults : constant Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+
+   type Bytes_Access is access Byte_Array;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Byte_Array, Bytes_Access);
+
+   function Path (Name : String) return String is ("fixtures/interop/audio/" & Name);
+
+   function Load (File_Path : String) return Bytes_Access is
+      File : Ada.Streams.Stream_IO.File_Type;
+   begin
+      Ada.Streams.Stream_IO.Open (File, Ada.Streams.Stream_IO.In_File, File_Path);
+      declare
+         Result : constant Bytes_Access := new Byte_Array (1 .. Byte_Offset (Ada.Streams.Stream_IO.Size (File)));
+         Last   : Byte_Offset;
+      begin
+         Ada.Streams.Stream_IO.Read (File, Result.all, Last);
+         Ada.Streams.Stream_IO.Close (File);
+         pragma Assert (Last = Result'Last);
+         return Result;
+      end;
+   end Load;
+
+   function Kind_Of (Box : Audio.Container) return Container_Kind is
+     (case Box is
+         when Audio.Matroska_File => Matroska,
+         when Audio.WebM_File => WebM,
+         when Audio.AVI_File => AVI,
+         when Audio.MP4_File => MP4,
+         when Audio.MOV_File => QuickTime);
+
+   function Codec_Of (Encoding : Audio.Encoding) return Codec_Id is
+     (case Encoding is
+         when Audio.PCM_U8 .. Audio.PCM_F64BE => PCM_Audio,
+         when Audio.FLAC_Codec => FLAC,
+         when Audio.Opus_Codec => Opus,
+         when Audio.Vorbis_Codec => Vorbis);
+
+   --  Decoded samples, channel-major, with the timeline of the packets that gave them.
+   package Sample_Vectors is new Ada.Containers.Vectors (Natural, Long_Float);
+   type Channel_Samples is array (1 .. 8) of Sample_Vectors.Vector;
+
+   type Decoded is record
+      Samples   : Channel_Samples;
+      Format    : Desc.Description;
+      First     : Tick := 0;
+      Has_First : Boolean := False;
+      Worst_Gap : Tick := 0;
+      Packets   : Natural := 0;
+      Failure   : Ada.Strings.Unbounded.Unbounded_String;
+   end record;
+
+   function Frame_Total (D : Decoded) return Natural is (Natural (D.Samples (1).Length));
+
+   --  Append the samples of a buffer that start at Start, checking that they follow the previous ones.
+   procedure Append
+     (D     : in out Decoded;
+      From  : Audiolib.Buffers.Buffer;
+      Start : Tick)
+   is
+      Expected : constant Tick :=
+        D.First + Tick ((Long_Long_Integer (Frame_Total (D)) * 1_000_000_000) / Long_Long_Integer'Max
+                        (1, Long_Long_Integer (D.Format.Sample_Rate)));
+   begin
+      if not D.Has_First then
+         D.First := Start;
+         D.Has_First := True;
+      else
+         D.Worst_Gap := Tick'Max (D.Worst_Gap, abs (Start - Expected));
+      end if;
+      for C in 1 .. From.Channels loop
+         for N in 0 .. From.Frames - 1 loop
+            D.Samples (Positive (C)).Append (From.Normalised_Sample (C, N));
+         end loop;
+      end loop;
+   end Append;
+
+   function Audio_Track_Of (Info : Videolib.Metadata.Media_Info) return Videolib.Tracks.Track_Info is
+   begin
+      for T of Info.Tracks loop
+         if T.Kind = Videolib.Tracks.Audio_Track then
+            return T;
+         end if;
+      end loop;
+      return (others => <>);
+   end Audio_Track_Of;
+
+   --  Decode the audio track of a file with a reader and a Videolib.Audio decoder.
+   procedure Decode_File (Data : Byte_Array; Result : out Decoded; Track_Out : out Videolib.Tracks.Track_Info) is
+      R       : Readers.Reader;
+      D       : Videolib.Audio.Audio_Decoder;
+      P       : Videolib.Packets.Packet;
+      S       : Status_Code;
+      Buffer  : Audiolib.Buffers.Buffer;
+      Start   : Tick;
+      Ids     : Videolib.Tracks.Track_Id_Vectors.Vector;
+   begin
+      Result := (others => <>);
+      Readers.Open_Memory (R, Data, (Readers.Default_Options with delta Include_Audio => True), Defaults, S);
+      if S /= Ok then
+         Result.Failure := Ada.Strings.Unbounded.To_Unbounded_String ("open " & S'Image);
+         return;
+      end if;
+      Track_Out := Audio_Track_Of (Readers.Inspect (R));
+      Ids.Append (Track_Out.Id);
+      Readers.Select_Tracks (R, Ids, S);
+      if S = Ok then
+         D.Configure (Track_Out, S);
+      end if;
+      if S /= Ok then
+         Result.Failure := Ada.Strings.Unbounded.To_Unbounded_String ("configure " & S'Image);
+         Readers.Close (R);
+         return;
+      end if;
+      Result.Format := D.Description;
+      loop
+         Readers.Next_Packet (R, P, S);
+         exit when S /= Ok;
+         Result.Packets := Result.Packets + 1;
+         D.Decode (P, Buffer, Start, S);
+         if S /= Ok then
+            Result.Failure := Ada.Strings.Unbounded.To_Unbounded_String
+              ("decode packet" & Result.Packets'Image & ": " & S'Image);
+            exit;
+         end if;
+         if Buffer.Frames > 0 then
+            Append (Result, Buffer, Start);
+         end if;
+      end loop;
+      if S /= End_Of_Stream and then Ada.Strings.Unbounded.Length (Result.Failure) = 0 then
+         Result.Failure := Ada.Strings.Unbounded.To_Unbounded_String ("read " & S'Image);
+      end if;
+      Readers.Close (R);
+   end Decode_File;
+
+   --  The channel of the description written K-th in channel mask order (FFmpeg's order), or K.
+   function Mask_Order (Info : Desc.Description; K : Positive) return Positive is
+      Seen : Natural := 0;
+   begin
+      if (for some C in 1 .. Info.Channels => Info.Positions (C) in Desc.Mono | Desc.Unassigned) then
+         return K;
+      end if;
+      for Position in Desc.Speaker_Position range Desc.Front_Left .. Desc.Top_Back_Right loop
+         for C in 1 .. Info.Channels loop
+            if Info.Positions (C) = Position then
+               Seen := Seen + 1;
+               if Seen = K then
+                  return Positive (C);
+               end if;
+            end if;
+         end loop;
+      end loop;
+      return K;
+   end Mask_Order;
+
+   --  Sample N of channel K (in FFmpeg's order) of an interleaved 32-bit float file.
+   function F32 (Data : Byte_Array; Channels, K, N : Positive) return Long_Float is
+      use Interfaces;
+      At_Byte : constant Byte_Offset := Data'First + Byte_Offset (((N - 1) * Channels + K - 1) * 4);
+      Bits    : constant Unsigned_32 :=
+        Unsigned_32 (Data (At_Byte)) or Shift_Left (Unsigned_32 (Data (At_Byte + 1)), 8)
+        or Shift_Left (Unsigned_32 (Data (At_Byte + 2)), 16) or Shift_Left (Unsigned_32 (Data (At_Byte + 3)), 24);
+      function To_Float is new Ada.Unchecked_Conversion (Unsigned_32, Interfaces.IEEE_Float_32);
+   begin
+      return Long_Float (To_Float (Bits));
+   end F32;
+
+   --  How far the decoded samples are from a case's oracle; Long_Float'Last when the lengths differ.
+   function Distance (Item : Audio.Case_Info; Got : Decoded; Oracle : Bytes_Access) return Long_Float is
+      Worst : Long_Float := 0.0;
+      Total : constant Natural :=
+        (if Item.Oracle = Audio.Exact then Audio.Frame_Count (Item) else Oracle'Length / (4 * Item.Channels));
+   begin
+      if Frame_Total (Got) /= Total then
+         return Long_Float'Last;
+      end if;
+      for K in 1 .. Item.Channels loop
+         declare
+            C : constant Positive := Mask_Order (Got.Format, K);
+         begin
+            for N in 0 .. Total - 1 loop
+               Worst := Long_Float'Max
+                 (Worst, abs (Got.Samples (C).Element (N)
+                              - (if Item.Oracle = Audio.Exact then Audio.Stored (Item.Audio, K, N)
+                                 else F32 (Oracle.all, Item.Channels, K, N + 1))));
+            end loop;
+         end;
+      end loop;
+      return Worst;
+   end Distance;
+
+   ------------------------------------------------------------------------------------------------------------
+   --  M22-01
+
+   procedure Samples_Decode (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      for Item of Audio.Cases loop
+         declare
+            Tag    : constant String := Item.Name.all;
+            Data   : Bytes_Access;
+            Oracle : Bytes_Access;
+         begin
+            if not Ada.Directories.Exists (Path (Item.Name.all)) then
+               Check (False, Tag & " missing");
+            else
+               Data := Load (Path (Item.Name.all));
+               if Item.Oracle = Audio.Decoder_Output then
+                  Oracle := Load (Path (Audio.Oracle_Name (Item)));
+                  Check (GNAT.SHA256.Digest (Oracle.all) = Item.Oracle_Digest.all,
+                         Tag & ": the decoder output matches its pinned SHA-256");
+               end if;
+               if GNAT.SHA256.Digest (Data.all) /= Item.Digest.all then
+                  Check (False, Tag & " differs from its pinned SHA-256");
+               else
+                  declare
+                     Got   : Decoded;
+                     Track : Videolib.Tracks.Track_Info;
+                     Worst : Long_Float;
+                  begin
+                     Decode_File (Data.all, Got, Track);
+                     Check (Ada.Strings.Unbounded.Length (Got.Failure) = 0,
+                            Tag & ": " & Ada.Strings.Unbounded.To_String (Got.Failure));
+                     Check (Track.Codec = Codec_Of (Item.Audio), Tag & ": codec " & Track.Codec'Image);
+                     Check (Videolib.Audio.Identifier (Track) = Item.Identifier.all,
+                            Tag & ": identifier " & Videolib.Audio.Identifier (Track));
+                     Check (Videolib.Audio.Decodable (Track) = Ok, Tag & ": decodable");
+                     Check (Caps.Binding_Support (Kind_Of (Item.Box), Track.Codec) = Caps.Verified,
+                            Tag & ": the binding is verified");
+                     Check (Got.Format.Sample_Rate = Item.Rate and then Got.Format.Channels = Item.Channels,
+                            Tag & ": format" & Got.Format.Sample_Rate'Image & Got.Format.Channels'Image);
+                     if Ada.Strings.Unbounded.Length (Got.Failure) = 0 then
+                        Worst := Distance (Item, Got, Oracle);
+                        Check (Worst <= (if Item.Oracle = Audio.Exact then 0.0 else Audio.Tolerance),
+                               Tag & ": decoded" & Frame_Total (Got)'Image & " frames, worst difference"
+                               & Worst'Image);
+                        --  The timeline: the first returned sample is at its case's time and every packet
+                        --  follows the previous one to the nanosecond (rounded Matroska times continue).
+                        Check (Got.Has_First and then Got.First = Tick (Item.First_Us) * 1_000,
+                               Tag & ": first sample at" & Got.First'Image);
+                        Check (Got.Worst_Gap <= 1, Tag & ": packets contiguous within" & Got.Worst_Gap'Image);
+                     end if;
+                  end;
+               end if;
+               Free (Data);
+               if Oracle /= null then
+                  Free (Oracle);
+               end if;
+            end if;
+         end;
+      end loop;
+   end Samples_Decode;
+
+   ------------------------------------------------------------------------------------------------------------
+   --  M22-02
+
+   --  A Matroska file with a raw video track (1) and a 1000 Hz mono 16-bit PCM track (2) whose CodecDelay is
+   --  3 ms: one sample per millisecond. Blocks of 10 samples, whose sample K of block B is 100 * B + K, at
+   --  0, 10, 20 and 30 ms; Padding gives each block's DiscardPadding (0 for a SimpleBlock).
+   type Padding_List is array (0 .. 3) of Interfaces.Integer_64;
+   type Time_List is array (0 .. 3) of Natural;
+
+   function Padded_File (Padding : Padding_List; Times : Time_List := [0, 10, 20, 30]) return Byte_Array is
+      use MKV;
+      use Videolib_Fixtures.Matroska_Set;
+      subtype Builder is Videolib_Fixtures.Builder;
+      Audio_Track : constant Builder :=
+        Element (Track_Entry_Id,
+                 UInt (Track_Number_Id, 2) & UInt (Track_UID_Id, 2) & UInt (Track_Type_Id, 2)
+                 & Str (Codec_Id_Id, "A_PCM/INT/LIT") & UInt (Codec_Delay_Id, 3 * Ms)
+                 & Element (Audio_Id, Float_64 (Sampling_Id, 1_000.0) & UInt (Channels_Id, 1)
+                                      & UInt (Bit_Depth_Id, 16)));
+      Tracks : constant Builder :=
+        Element (Tracks_Id,
+                 Element (Track_Entry_Id,
+                          UInt (Track_Number_Id, 1) & UInt (Track_UID_Id, 1) & UInt (Track_Type_Id, 1)
+                          & Str (Codec_Id_Id, "V_UNCOMPRESSED")
+                          & Element (Video_Id,
+                                     UInt (Pixel_Width_Id, Videolib_Fixtures.Matroska_Set.Raw_Width)
+                                     & UInt (Pixel_Height_Id, Videolib_Fixtures.Matroska_Set.Raw_Height)
+                                     & Bin (Colour_Space_Id, [16#49#, 16#34#, 16#32#, 16#30#])))
+                 & Audio_Track);
+      Blocks : Builder := UInt (Timestamp_Id, 0) & Simple (1, 0, Videolib_Fixtures.Matroska_Set.Raw_Picture (0));
+   begin
+      for B in Padding'Range loop
+         declare
+            Frame : Builder;
+         begin
+            for K in 0 .. 9 loop
+               Frame.U8 ((100 * B + K) mod 256);
+               Frame.U8 ((100 * B + K) / 256);
+            end loop;
+            if Padding (B) = 0 then
+               Blocks := Blocks & Simple (2, Times (B), Frame);
+            else
+               Blocks := Blocks
+                 & Element (Block_Group_Id,
+                            Element (Block_Id, Block_Data (2, Times (B), One (Frame), No_Lacing))
+                            & SInt (16#75A2#, Padding (B)));
+            end if;
+         end;
+      end loop;
+      return Videolib_Fixtures.To_Array (Wrap ("matroska", Basic_Info & Tracks & Element (Cluster_Id, Blocks)));
+   end Padded_File;
+
+   --  Decode the PCM track of a padded file: its samples (as their original 16-bit values) and the media
+   --  time of each block's first returned sample (-1 for a block that returns none).
+   type Start_List is array (0 .. 3) of Tick;
+
+   procedure Decode_Padded
+     (Data    : Byte_Array;
+      Values  : out Sample_Vectors.Vector;
+      Starts  : out Start_List;
+      Status  : out Status_Code)
+   is
+      R      : Readers.Reader;
+      D      : Videolib.Audio.Audio_Decoder;
+      P      : Videolib.Packets.Packet;
+      Buffer : Audiolib.Buffers.Buffer;
+      Start  : Tick;
+      Ids    : Videolib.Tracks.Track_Id_Vectors.Vector;
+      Block  : Natural := 0;
+   begin
+      Values.Clear;
+      Starts := [others => -1];
+      Readers.Open_Memory (R, Data, (Readers.Default_Options with delta Include_Audio => True), Defaults, Status);
+      if Status /= Ok then
+         return;
+      end if;
+      Ids.Append (2);
+      Readers.Select_Tracks (R, Ids, Status);
+      if Status = Ok then
+         D.Configure (Audio_Track_Of (Readers.Inspect (R)), Status);
+      end if;
+      while Status = Ok loop
+         Readers.Next_Packet (R, P, Status);
+         exit when Status /= Ok;
+         D.Decode (P, Buffer, Start, Status);
+         exit when Status /= Ok;
+         if Buffer.Frames > 0 and then Block <= 3 then
+            Starts (Block) := Start;
+         end if;
+         for N in 0 .. Buffer.Frames - 1 loop
+            Values.Append (Long_Float'Rounding (Buffer.Normalised_Sample (1, N) * 32_768.0));
+         end loop;
+         Block := Block + 1;
+      end loop;
+      if Status = End_Of_Stream then
+         Status := Ok;
+      end if;
+      Readers.Close (R);
+   end Decode_Padded;
+
+   procedure Timeline_Trimming (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+
+      function Values_Of (Blocks : String) return Sample_Vectors.Vector is
+         --  "B:K..L" groups: samples K .. L of block B, in order.
+         Result : Sample_Vectors.Vector;
+         I      : Positive := Blocks'First;
+      begin
+         while I <= Blocks'Last loop
+            declare
+               B     : constant Natural := Character'Pos (Blocks (I)) - Character'Pos ('0');
+               From  : constant Natural := Character'Pos (Blocks (I + 2)) - Character'Pos ('0');
+               To    : constant Natural := Character'Pos (Blocks (I + 5)) - Character'Pos ('0');
+            begin
+               for K in From .. To loop
+                  Result.Append (Long_Float (100 * B + K));
+               end loop;
+               I := I + 7;
+            end;
+         end loop;
+         return Result;
+      end Values_Of;
+
+      Values : Sample_Vectors.Vector;
+      Starts : Start_List;
+      Status : Status_Code;
+      use type Sample_Vectors.Vector;
+   begin
+      --  Without padding: the 3 ms codec delay drops the first three samples of block 0 (time -3 .. -1 ms).
+      Decode_Padded (Padded_File ([others => 0]), Values, Starts, Status);
+      Check_Status (Status, Ok, "no padding");
+      Check (Values = Values_Of ("0:3..9 1:0..9 2:0..9 3:0..9"), "no padding: the delay is removed");
+      Check (Starts = [0, 7 * Ms, 17 * Ms, 27 * Ms], "no padding: block times less the delay");
+
+      --  Negative padding trims a block's start: on block 0 the larger of it and the delay wins; on block 1 it
+      --  removes two samples and moves the block's first sample two milliseconds later.
+      Decode_Padded (Padded_File ([-5 * Ms, -2 * Ms, 0, 0]), Values, Starts, Status);
+      Check_Status (Status, Ok, "front padding");
+      Check (Values = Values_Of ("0:5..9 1:2..9 2:0..9 3:0..9"), "front padding: samples trimmed at the start");
+      Check (Starts = [2 * Ms, 9 * Ms, 17 * Ms, 27 * Ms], "front padding: first sample times");
+
+      --  Positive padding trims a block's end; a padding covering the whole block returns nothing.
+      Decode_Padded (Padded_File ([0, 4 * Ms, 0, 10 * Ms]), Values, Starts, Status);
+      Check_Status (Status, Ok, "end padding");
+      Check (Values = Values_Of ("0:3..9 1:0..5 2:0..9"), "end padding: samples trimmed at the end");
+      Check (Starts = [0, 7 * Ms, 17 * Ms, -1], "end padding: the last block gives nothing");
+
+      --  A block 1 ms late (a rounded timestamp) continues the samples; one 10 ms late starts at its own time.
+      Decode_Padded (Padded_File ([others => 0], [0, 10, 21, 40]), Values, Starts, Status);
+      Check_Status (Status, Ok, "late blocks");
+      Check (Values = Values_Of ("0:3..9 1:0..9 2:0..9 3:0..9"), "late blocks: every sample");
+      Check (Starts = [0, 7 * Ms, 17 * Ms, 37 * Ms], "late blocks: 1 ms continues, 10 ms re-anchors"
+             & Starts (2)'Image & Starts (3)'Image);
+
+      --  DiscardPadding is a signed integer: -2**63 has no Tick and is refused as damage.
+      Decode_Padded (Padded_File ([0, Interfaces.Integer_64'First, 0, 0]), Values, Starts, Status);
+      Check_Status (Status, Malformed, "DiscardPadding -2**63");
+
+      --  The packet carries the padding.
+      declare
+         R   : Readers.Reader;
+         P   : Videolib.Packets.Packet;
+         Ids : Videolib.Tracks.Track_Id_Vectors.Vector;
+         Pad : Tick := 0;
+      begin
+         Readers.Open_Memory (R, Padded_File ([0, -2 * Ms, 0, 7 * Ms]),
+                              (Readers.Default_Options with delta Include_Audio => True), Defaults, Status);
+         Ids.Append (2);
+         Readers.Select_Tracks (R, Ids, Status);
+         for K in 0 .. 3 loop
+            Readers.Next_Packet (R, P, Status);
+            exit when Status /= Ok;
+            Pad := Pad * 1_000 + Videolib.Packets.Info (P).Discard_Padding / Ms;
+         end loop;
+         Check (Pad = ((0 * 1_000 - 2) * 1_000 + 0) * 1_000 + 7, "Packet_Info.Discard_Padding" & Pad'Image);
+         Readers.Close (R);
+      end;
+   end Timeline_Trimming;
+
+   ------------------------------------------------------------------------------------------------------------
+   --  M22-03
+
+   procedure Wait_Worker (S : PB.Session) is
+      use Ada.Real_Time;
+      Limit : constant Time := Clock + Milliseconds (500);
+   begin
+      if PB.Has_Worker (S) then
+         while PB.Buffer_Depth (S) = 0 and then Clock < Limit loop
+            delay 0.000_2;
+         end loop;
+      end if;
+   end Wait_Worker;
+
+   --  Play a file to its end on a manual clock, taking every decoded audio buffer.
+   procedure Play_Audio
+     (S      : in out PB.Session;
+      C      : in out PB.Manual_Clock;
+      Got    : in out Decoded;
+      Status : out Status_Code)
+   is
+      F      : Videolib.Frames.Frame;
+      St     : Status_Code;
+      E      : PB.Event;
+      X      : Status_Code;
+      G      : Generation_Number;
+      Start  : Tick;
+      Buffer : Audiolib.Buffers.Buffer;
+   begin
+      Status := Ok;
+      for Step in 1 .. 20_000 loop
+         Wait_Worker (S);
+         PB.Poll (S, F, St);
+         loop
+            PB.Next_Event (S, E, X);
+            exit when X /= Ok;
+         end loop;
+         loop
+            PB.Next_Audio_Samples (S, Buffer, Start, G, X);
+            exit when X /= Ok;
+            if not Got.Has_First then
+               Got.Format := PB.Audio_Format (S);
+            end if;
+            Append (Got, Buffer, Start);
+            Got.Packets := Got.Packets + 1;
+         end loop;
+         if X not in Would_Block | End_Of_Stream then
+            Status := X;
+            return;
+         end if;
+         exit when St = End_Of_Stream and then X = End_Of_Stream;
+         C.Advance (Ms);
+      end loop;
+   end Play_Audio;
+
+   procedure Playback_Samples (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      for Item of Audio.Cases loop
+         for Mode in PB.Execution_Mode loop
+            declare
+               Tag    : constant String := Item.Name.all & " " & Mode'Image;
+               Data   : Bytes_Access := Load (Path (Item.Name.all));
+               Ref    : Decoded;
+               Got    : Decoded;
+               Track  : Videolib.Tracks.Track_Info;
+               S      : PB.Session;
+               C      : aliased PB.Manual_Clock;
+               Status : Status_Code;
+            begin
+               Decode_File (Data.all, Ref, Track);
+               PB.Open_Memory (S, Data.all, Status, (PB.Default_Options with delta Mode => Mode, Audio => Track.Id),
+                               Time => C'Unchecked_Access);
+               Check_Status (Status, Ok, Tag & ": open");
+               Check (not PB.Audio_Format_Known (S), Tag & ": no format before the first samples");
+               PB.Play (S, Status);
+               Play_Audio (S, C, Got, Status);
+               Check_Status (Status, Ok, Tag & ": play");
+               Check (PB.Audio_Format_Known (S), Tag & ": format known");
+               --  The session gives the samples the reader path gives, on the same timeline.
+               Check (Frame_Total (Got) = Frame_Total (Ref) and then Got.First = Ref.First
+                      and then (for all Ch in 1 .. Item.Channels =>
+                                  (for all N in 0 .. Frame_Total (Ref) - 1 =>
+                                     Got.Samples (Ch).Element (N) = Ref.Samples (Ch).Element (N))),
+                      Tag & ": the samples of the reader path," & Frame_Total (Got)'Image & " frames");
+               PB.Close (S);
+               Free (Data);
+            end;
+         end loop;
+      end loop;
+   end Playback_Samples;
+
+   --  A seek flushes the audio: the decoder restarts and the samples that follow lie at their media time.
+   procedure Playback_Seek (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      for Item of Audio.Cases loop
+         for Mode in PB.Execution_Mode loop
+            declare
+               Tag    : constant String := Item.Name.all & " " & Mode'Image;
+               Data   : Bytes_Access := Load (Path (Item.Name.all));
+               Ref    : Decoded;
+               Track  : Videolib.Tracks.Track_Info;
+               S      : PB.Session;
+               C      : aliased PB.Manual_Clock;
+               Status : Status_Code;
+               F      : Videolib.Frames.Frame;
+               Buffer : Audiolib.Buffers.Buffer;
+               Start  : Tick := 0;
+               G      : Generation_Number := 0;
+               E      : PB.Event;
+               Flush  : Boolean := False;
+               Target : constant Tick := 100 * Ms;
+            begin
+               Decode_File (Data.all, Ref, Track);
+               PB.Open_Memory (S, Data.all, Status,
+                               (PB.Default_Options with delta Mode => Mode, Audio => Track.Id,
+                                Audio_Clock => PB.Audio_Master_Fallback),
+                               Time => C'Unchecked_Access);
+               Check_Status (Status, Ok, Tag & ": open");
+               PB.Play (S, Status);
+               --  Some samples of the first generation.
+               for Tries in 1 .. 200 loop
+                  Wait_Worker (S);
+                  PB.Poll (S, F, Status);
+                  PB.Next_Audio_Samples (S, Buffer, Start, G, Status);
+                  exit when Status = Ok;
+                  C.Advance (Ms);
+               end loop;
+               Check_Status (Status, Ok, Tag & ": samples before the seek");
+               PB.Seek (S, Target, Readers.Exact_At_Or_After, F, Status);
+               Check_Status (Status, Ok, Tag & ": seek");
+               loop
+                  PB.Next_Event (S, E, Status);
+                  exit when Status /= Ok;
+                  Flush := Flush or else E.Kind = PB.Audio_Flush;
+               end loop;
+               Check (Flush, Tag & ": the seek flushes the audio");
+               for Tries in 1 .. 2_000 loop
+                  PB.Next_Audio_Samples (S, Buffer, Start, G, Status);
+                  exit when Status /= Would_Block;
+                  Wait_Worker (S);
+                  PB.Poll (S, F, Status);
+                  C.Advance (Ms);
+               end loop;
+               Check_Status (Status, Ok, Tag & ": samples after the seek");
+               if Status = Ok then
+                  Check (G = PB.Audio_Generation (S), Tag & ": of the new generation");
+                  --  The first packet delivered after a seek starts at or before the target and within the
+                  --  80 ms an Opus pre-roll needs.
+                  Check (Start <= Target + 25 * Ms and then Start >= Target - 100 * Ms,
+                         Tag & ": first sample after the seek at" & Start'Image);
+                  --  Lossless samples equal the reader path's at their media time, within the 1 ms resolution
+                  --  of Matroska timestamps.
+                  if Item.Oracle = Audio.Exact then
+                     declare
+                        At_Time : constant Integer :=
+                          Integer ((Long_Long_Integer (Start - Ref.First) * Long_Long_Integer (Item.Rate)
+                                    + 500_000_000) / 1_000_000_000);
+                        Slack   : constant Integer := Item.Rate / 1_000 + 1;
+                        Found   : Boolean := False;
+
+                        function Same (First : Integer) return Boolean is
+                          (First >= 0 and then First + Buffer.Frames <= Frame_Total (Ref)
+                           and then (for all N in 0 .. Buffer.Frames - 1 =>
+                                       (for all Ch in 1 .. Item.Channels =>
+                                          Buffer.Normalised_Sample (Audiolib.Channel_Index (Ch), N)
+                                          = Ref.Samples (Ch).Element (First + N))));
+                     begin
+                        for Offset in -Slack .. Slack loop
+                           Found := Found or else Same (At_Time + Offset);
+                        end loop;
+                        Check (Found, Tag & ": the samples after the seek are those at their time");
+                     end;
+                  end if;
+                  --  The consumer reports what it plays; the clock follows it.
+                  PB.Report_Audio_Clock (S, G, Start, Status);
+                  Check_Status (Status, Ok, Tag & ": report");
+                  Check (PB.Audio_Master (S), Tag & ": the audio drives the clock");
+               end if;
+               PB.Close (S);
+               Free (Data);
+            end;
+         end loop;
+      end loop;
+   end Playback_Seek;
+
+   ------------------------------------------------------------------------------------------------------------
+   --  M22-04
+
+   procedure Refusals (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Video : constant Videolib.Tracks.Track_Info :=
+        (Videolib.Tracks.Track_Info'(others => <>) with delta Id => 1, Kind => Videolib.Tracks.Video_Track,
+         Codec => VP8, Codec_Tag => Ada.Strings.Unbounded.To_Unbounded_String ("V_VP8"));
+
+      function Audio_Of (Tag : String; Codec : Codec_Id) return Videolib.Tracks.Track_Info is
+        ((Videolib.Tracks.Track_Info'(others => <>) with delta Id => 2, Kind => Videolib.Tracks.Audio_Track,
+          Codec => Codec, Codec_Tag => Ada.Strings.Unbounded.To_Unbounded_String (Tag),
+          Audio => (Rate_Known => True, Sample_Rate => 48_000, Channels_Known => True, Channels => 2,
+                    others => <>)));
+
+      D      : Videolib.Audio.Audio_Decoder;
+      Status : Status_Code;
+   begin
+      Check (Videolib.Audio.Decodable (Video) = Invalid_Argument, "a video track is not audio");
+      D.Configure (Video, Status);
+      Check_Status (Status, Invalid_Argument, "configure with a video track");
+      Check (not D.Is_Configured, "not configured");
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_AAC", AAC)) = Unsupported_Codec, "AAC is refused");
+      Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", AAC)) = Unsupported_Codec, "MP4 AAC is refused");
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_AC3", AC3)) = Unsupported_Codec, "AC-3 is refused");
+      Check (Videolib.Audio.Decodable (Audio_Of ("", Other_Audio)) = Unsupported_Codec, "no identifier");
+      --  An Opus track without its identification header is damaged.
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_OPUS", Opus)) = Malformed, "A_OPUS without OpusHead");
+      Check (Videolib.Audio.Identifier (Audio_Of ("wFormatTag 1", PCM_Audio)) = "A_MS/ACM", "AVI identifier");
+      Check (Videolib.Audio.Identifier (Audio_Of ("raw ", PCM_Audio)) = "raw ", "a four-character code keeps spaces");
+      --  The capability table advertises exactly the bindings the samples verify, and the feature.
+      for Kind in Container_Kind loop
+         for Codec in Codec_Id range PCM_Audio .. Other_Audio loop
+            Check ((Caps.Binding_Support (Kind, Codec) = Caps.Verified)
+                   = (for some Item of Audio.Cases =>
+                        Kind_Of (Item.Box) = Kind and then Codec_Of (Item.Audio) = Codec),
+                   Kind'Image & "/" & Codec'Image & ": advertised exactly when a sample verifies it");
+         end loop;
+      end loop;
+      Check (Caps.Feature_Support (Caps.Audio_Decoding) = Caps.Verified, "audio decoding verified");
+   end Refusals;
+
+   overriding procedure Register_Tests (T : in out Test) is
+      use AUnit.Test_Cases.Registration;
+   begin
+      Register_Routine (T, Samples_Decode'Access,
+                        "M22-01 independent samples of each audio binding decode to their oracles on the timeline");
+      Register_Routine (T, Timeline_Trimming'Access,
+                        "M22-02 codec delay and discard padding place and trim the decoded samples");
+      Register_Routine (T, Playback_Samples'Access,
+                        "M22-03 playback delivers the decoded samples of the reader path in both modes");
+      Register_Routine (T, Playback_Seek'Access,
+                        "M22-03 a seek flushes the audio and the samples after it lie at their media time");
+      Register_Routine (T, Refusals'Access,
+                        "M22-04 unsupported tracks are refused and the capability table matches the samples");
+   end Register_Tests;
+
+end Videolib.Testing.Test_Audio;

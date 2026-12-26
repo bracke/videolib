@@ -107,7 +107,7 @@ frames and their order are those of the synchronous mode. `Decode_Workers` gives
 the worker and the helpers together are at most `Max_Workers` (`Tasks`). `Close` cancels and joins the worker; frames the
 caller kept stay valid. `Accounting` reports the memory still charged.
 
-Audio is a packet boundary, not a decoder (M16). `Session_Options.Audio` (or `Select_Audio` later, on
+Audio is a packet boundary (M16) with an optional decoder (M22). `Session_Options.Audio` (or `Select_Audio` later, on
 seekable input) names an audio track; its compressed packets, with exact times and the track's
 `Codec_Private`, come from `Next_Audio` together with an audio generation. `Audio_Flush` events (seek, Stop,
 track change, loop) start a new generation: the consumer drops what it holds of the old one. `Audio_Timing`
@@ -120,6 +120,15 @@ for `Audio_Stall`, the first policy holds the presentation in Buffering until th
 continues on the session's clock and reports `Audio_Clock_Lost`. A report going back is a clock
 discontinuity. `Video_Clock` (the default) ignores the consumer's clock and refuses reports. Without
 `Audio`, playback is video-only and the audio tracks are reported (`Audio_Not_Decoded`).
+
+`Next_Audio_Samples` takes the same packets and decodes them (`Videolib.Audio`, through audiolib) into an
+`Audiolib.Buffers.Buffer`, with the media time of its first sample and the audio generation; `Audio_Format`
+describes the samples once known (rate, channels, sample kind, speaker positions). The decoder restarts at
+each `Audio_Flush` generation. A consumer uses `Next_Audio` or `Next_Audio_Samples`, not both. Outside
+playback, `Videolib.Audio.Audio_Decoder` decodes a track's packets from a `Reader`: `Configure` with the
+track's `Track_Info`, then `Decode` each packet; `Decodable` tells beforehand whether a track is accepted. The
+samples lie on the media timeline: the track's CodecDelay and the packets' `Discard_Padding` are removed and
+nothing before time 0 is returned. Sound output is the application's.
 
 ## Subtitles
 

@@ -1,3 +1,6 @@
+with Audiolib.Buffers;
+with Audiolib.Descriptions;
+with Audiolib.Diagnostics;
 with Videolib.Frames;
 with Videolib.Limits;
 with Videolib.Metadata;
@@ -6,6 +9,7 @@ with Videolib.Readers;
 with Videolib.Subtitles;
 with Videolib.Timestamps;
 private with Ada.Finalization;
+private with Videolib.Audio;
 private with Videolib.Decoders;
 private with Videolib.Seeking;
 
@@ -56,10 +60,12 @@ package Videolib.Playback is
    --  waits for it to end and releases everything except the frames the caller kept. A Session is controlled
    --  from one task; the clock must be safe to read from the worker.
    --
-   --  Audio is never decoded or played. A session is video-only unless an audio track is chosen
-   --  (Session_Options.Audio or Select_Audio): its packets are then delivered by Next_Audio with their
-   --  container timestamps, in container order, to an external consumer (Media gives the track's descriptor
-   --  and codec configuration). The packets come from the same reading as the video: at most
+   --  Audio is never played: the consumer owns the sound device. A session is video-only unless an audio
+   --  track is chosen (Session_Options.Audio or Select_Audio): its packets are then delivered by Next_Audio
+   --  with their container timestamps, in container order, to an external consumer (Media gives the track's
+   --  descriptor and codec configuration), or decoded by Next_Audio_Samples (Videolib.Audio, through
+   --  audiolib) into samples placed on the media timeline. A consumer uses one of the two, never both: each
+   --  takes packets from the same queue. The packets come from the same reading as the video: at most
    --  Max_Packet_Queue packets and Max_Compressed_Queue_Bytes bytes wait, and while they are full video
    --  production stops (Poll and the steps answer Need_Output) until the consumer takes some. Every seek,
    --  stop, track change and repetition, and every pause, resume and rate change starts a new audio
@@ -196,7 +202,8 @@ package Videolib.Playback is
    --  @enum Decoder_Failure Reading or decoding failed (Status).
    --  @enum Progress The presented position (coalesced).
    --  @enum Track_Change The video track changed (Track).
-   --  @enum Audio_Not_Decoded The input has audio, which is not decoded (Track: the first audio track).
+   --  @enum Audio_Not_Decoded The input has audio, which the session neither delivers nor decodes until an audio
+   --  track is chosen (Track: the first audio track).
    --  @enum Clock_Discontinuity The clock went backwards or the presentation times jumped back; re-anchored.
    --  @enum Frame_Dropped Late frames were skipped (Count: the total).
    --  @enum Stream_Ended The last frame was presented.
@@ -351,6 +358,40 @@ package Videolib.Playback is
       Audio_Gen : out Generation_Number;
       Status    : out Status_Code);
 
+   --  The next decoded samples of the delivered audio track, instead of its packets: the session decodes
+   --  them with a Videolib.Audio decoder configured for the track, resets it at every Audio_Flush (the
+   --  samples of a new generation start afresh) and keeps it across Audio_Timing. Packets that give no
+   --  samples (a Vorbis priming packet, samples before time 0) are passed over.
+   --  @param Item The session.
+   --  @param Samples The decoded samples when Status is Ok (at least one frame).
+   --  @param Start The media time in nanoseconds of their first frame.
+   --  @param Audio_Gen The audio generation they belong to.
+   --  @param Status Ok; Would_Block, End_Of_Stream or Invalid_State as for Next_Audio; Unsupported_Codec,
+   --  Unsupported_Feature or Malformed when the track cannot be decoded (Audio_Diagnostics says why);
+   --  Malformed, Truncated or Integrity_Error for a damaged packet, which is skipped (call again).
+   procedure Next_Audio_Samples
+     (Item      : in out Session;
+      Samples   : in out Audiolib.Buffers.Buffer;
+      Start     : out Tick;
+      Audio_Gen : out Generation_Number;
+      Status    : out Status_Code);
+
+   --  Whether Audio_Format is known: Next_Audio_Samples configured a decoder for the delivered track.
+   --  @param Item The session.
+   --  @return True once configured.
+   function Audio_Format_Known (Item : Session) return Boolean;
+
+   --  The format of the samples Next_Audio_Samples gives: rate, channels, sample kind and positions.
+   --  @param Item The session.
+   --  @return The description.
+   function Audio_Format (Item : Session) return Audiolib.Descriptions.Description
+     with Pre => Audio_Format_Known (Item);
+
+   --  The audio decoder's diagnostics of the last Next_Audio_Samples.
+   --  @param Item The session.
+   --  @return audiolib's diagnostics.
+   function Audio_Diagnostics (Item : Session) return Audiolib.Diagnostics.Diagnostic_List;
+
    --  Report the audio consumer's media position: it acknowledges Audio_Gen and, under an audio-master
    --  policy, drives the presentation.
    --  @param Item The session.
@@ -443,7 +484,8 @@ package Videolib.Playback is
    --  @return The track, or No_Track.
    function Video_Track (Item : Session) return Track_Id;
 
-   --  Whether the input has audio that the session does not decode.
+   --  Whether the input has audio, which the session decodes only through Next_Audio_Samples for a chosen
+   --  track.
    --  @param Item The session.
    --  @return True when an audio track is present.
    function Audio_Not_Decoded (Item : Session) return Boolean;
@@ -590,6 +632,10 @@ private
       Audio_Stalled : Boolean := False;
       Audio_Lost    : Boolean := False;
       Audio_Blocked : Boolean := False;
+      Audio_Flushed : Generation_Number := 0;
+      Audio_Dec     : Videolib.Audio.Audio_Decoder;
+      Audio_Dec_Gen : Generation_Number := 0;
+      Audio_Dec_On  : Boolean := False;
       Cues          : Videolib.Subtitles.Cue_Track;
       Has_Cues      : Boolean := False;
       Cue_Gen       : Generation_Number := 0;

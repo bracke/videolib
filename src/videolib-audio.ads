@@ -1,0 +1,117 @@
+with Audiolib.Buffers;
+with Audiolib.Descriptions;
+with Audiolib.Diagnostics;
+with Videolib.Packets;
+with Videolib.Tracks;
+private with Audiolib.Decoders;
+
+package Videolib.Audio is
+
+   --  @summary
+   --  Audio decoding of videolib's audio tracks through audiolib.
+   --  @description
+   --  An Audio_Decoder is configured from an audio track's Track_Info (its CodecID or sample entry, its codec
+   --  configuration bytes, rate, channels and bit depth) and decodes the track's packets, as Readers or
+   --  Playback deliver them, into audiolib buffers. audiolib (a separate crate, owner decision 2026-12-26)
+   --  does the decoding; this package maps the track to it and places the samples on the media timeline.
+   --
+   --  Timeline: the first sample of a packet is at its PTS less the track's Codec_Delay (RFC 9559 §11.2). A
+   --  packet without a PTS follows the previous one, and so does a packet whose time lies within 1 ms and one
+   --  sample of where the previous samples end: container timestamps are rounded (Matroska's to 1 ms), and a
+   --  continuous stream stays sample-exact; a larger difference places the packet at its own time. Samples
+   --  before time 0 are decoded but not returned (RFC 9559: a negative timestamp is decoded, not played), and
+   --  a packet's Discard_Padding removes samples from its end (positive) or its start (negative). Decode
+   --  reports the media time of the first sample it returns.
+   --
+   --  Identifiers: a Matroska CodecID (A_OPUS, A_VORBIS, A_FLAC, A_PCM/INT/LIT, A_PCM/INT/BIG,
+   --  A_PCM/FLOAT/IEEE, A_MS/ACM), an ISO BMFF or QuickTime sample entry (fLaC, sowt, twos, raw, in24, in32,
+   --  fl32, fl64, lpcm, ipcm, fpcm) or an AVI WAVEFORMATEX, as audiolib's From_Container takes them; other
+   --  codecs are refused (Unsupported_Codec). Videolib.Capabilities lists the verified bindings.
+   --
+   --  An Audio_Decoder belongs to one task.
+
+   --  Whether Configure would accept the track.
+   --  @param Track An audio track.
+   --  @return Ok, or the status Configure would give (Invalid_Argument for a track that is not audio,
+   --  Unsupported_Codec, Unsupported_Feature, Malformed for damaged configuration bytes).
+   function Decodable (Track : Videolib.Tracks.Track_Info) return Status_Code;
+
+   --  The audiolib codec identifier a track maps to: its Matroska CodecID or ISO BMFF sample entry, or
+   --  A_MS/ACM for an AVI WAVEFORMATEX.
+   --  @param Track An audio track.
+   --  @return The identifier, or "" when the track's container gives none.
+   function Identifier (Track : Videolib.Tracks.Track_Info) return String;
+
+   --  A decoder of one audio track.
+   type Audio_Decoder is tagged limited private;
+
+   --  Configure the decoder for a track; any previous configuration is replaced.
+   --  @param Item The decoder.
+   --  @param Track An audio track of the media.
+   --  @param Status Ok, Invalid_Argument (not an audio track), Unsupported_Codec, Unsupported_Feature,
+   --  Malformed (damaged configuration bytes), Over_Limit or Out_Of_Memory; Diagnostics says why.
+   procedure Configure
+     (Item   : in out Audio_Decoder;
+      Track  : Videolib.Tracks.Track_Info;
+      Status : out Status_Code);
+
+   --  Whether Configure succeeded.
+   --  @param Item The decoder.
+   --  @return True when configured.
+   function Is_Configured (Item : Audio_Decoder) return Boolean;
+
+   --  The track the decoder was configured for.
+   --  @param Item The decoder.
+   --  @return Its identifier, or No_Track.
+   function Track (Item : Audio_Decoder) return Track_Id;
+
+   --  The decoded format: sample rate, channels, sample kind and bits, and speaker positions.
+   --  @param Item The decoder; configured.
+   --  @return The description of the decoded samples.
+   function Description (Item : Audio_Decoder) return Audiolib.Descriptions.Description
+     with Pre => Is_Configured (Item);
+
+   --  Decode one packet of the track.
+   --  @param Item The decoder; configured.
+   --  @param Packet A packet of the configured track.
+   --  @param Samples The decoded samples that lie on the media timeline (0 frames when the packet gives
+   --  none: a Vorbis priming packet, or samples wholly before time 0 or discarded).
+   --  @param Start The media time in nanoseconds of the first sample in Samples.
+   --  @param Status Ok; Malformed, Truncated or Integrity_Error for a damaged packet (no samples; the next
+   --  packet decodes on); Invalid_Argument for a packet of another track; Over_Limit or Out_Of_Memory.
+   procedure Decode
+     (Item    : in out Audio_Decoder;
+      Packet  : Videolib.Packets.Packet;
+      Samples : in out Audiolib.Buffers.Buffer;
+      Start   : out Tick;
+      Status  : out Status_Code)
+     with Pre => Is_Configured (Item) and then not Videolib.Packets.Is_Null (Packet);
+
+   --  Forget the decoding history, after a seek or a flush: the next packet starts afresh (a Vorbis decoder
+   --  primes again).
+   --  @param Item The decoder.
+   procedure Reset (Item : in out Audio_Decoder);
+
+   --  The diagnostics of the last Configure or Decode.
+   --  @param Item The decoder.
+   --  @return audiolib's diagnostics.
+   function Diagnostics (Item : Audio_Decoder) return Audiolib.Diagnostics.Diagnostic_List;
+
+private
+
+   --  128-bit intermediates: nanoseconds times a sample rate do not fit 64 bits for long media.
+   type Wide is range -(2 ** 126) .. 2 ** 126;
+
+   type Audio_Decoder is tagged limited record
+      Core       : Audiolib.Decoders.Decoder;
+      Configured : Boolean := False;
+      Track      : Track_Id := No_Track;
+      Rate       : Natural := 0;
+      Delay_Ns   : Tick := 0;
+      Anchor_Ns     : Tick := 0;
+      Anchor_Frames : Wide := 0;
+      Continuing    : Boolean := False;
+      Diags      : Audiolib.Diagnostics.Diagnostic_List;
+   end record;
+
+end Videolib.Audio;
