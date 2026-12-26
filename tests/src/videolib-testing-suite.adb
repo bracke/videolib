@@ -14,6 +14,8 @@ with Videolib.Testing.Test_VP8;
 with Videolib.Testing.Test_VP9;
 with Videolib.Testing.Test_Parallel;
 with Videolib.Testing.Test_Core;
+with Videolib.Testing.Test_Recognition;
+with Videolib.Testing.Test_Robustness;
 with Videolib.Testing.Test_Foundation;
 with Videolib.Testing.Test_Y4M;
 
@@ -29,6 +31,8 @@ package body Videolib.Testing.Suite is
    begin
       Add (Result, new Videolib.Testing.Test_Foundation.Test);
       Add (Result, new Videolib.Testing.Test_Core.Test);
+      Add (Result, new Videolib.Testing.Test_Recognition.Test);
+      Add (Result, new Videolib.Testing.Test_Robustness.Test);
       Add (Result, new Videolib.Testing.Test_Y4M.Test);
       Add (Result, new Videolib.Testing.Test_AVI.Test);
       Add (Result, new Videolib.Testing.Test_GIF.Test);

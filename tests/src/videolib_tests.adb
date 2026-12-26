@@ -13,6 +13,7 @@ with Videolib.Testing.Suite;
 --  Arguments select test routines: a routine runs when its name ("case : routine", as the report prints it)
 --  contains one of them, ignoring case, for example `videolib_tests M3-02 M1-`. With no arguments the whole
 --  suite runs. Arguments that select nothing are a failure, so that a mistyped name cannot pass.
+--  `videolib_tests --part K/N` runs the K-th of N parts, for processes that share the suite between them.
 procedure Videolib_Tests is
    use type AUnit.Status;
 

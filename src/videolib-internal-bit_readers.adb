@@ -53,43 +53,6 @@ package body Videolib.Internal.Bit_Readers is
       return Value;
    end Read_Bits;
 
-   function Read_Bits_64 (R : in out Reader; Count : Natural) return Unsigned_64 is
-   begin
-      if Count <= 32 then
-         return Unsigned_64 (Read_Bits (R, Count));
-      elsif R.Order = MSB_First then
-         declare
-            High : constant Unsigned_64 := Unsigned_64 (Read_Bits (R, Count - 32));
-            Low  : constant Unsigned_64 := Unsigned_64 (Read_Bits (R, 32));
-         begin
-            return Shift_Left (High, 32) or Low;
-         end;
-      else
-         declare
-            Low  : constant Unsigned_64 := Unsigned_64 (Read_Bits (R, 32));
-            High : constant Unsigned_64 := Unsigned_64 (Read_Bits (R, Count - 32));
-         begin
-            return Shift_Left (High, 32) or Low;
-         end;
-      end if;
-   end Read_Bits_64;
-
-   function Peek_Bits (R : Reader; Count : Natural) return Unsigned_32 is
-      Value : Unsigned_32 := 0;
-      Bit   : Unsigned_32;
-   begin
-      for I in 0 .. Count - 1 loop
-         Bit := (if R.Position + Natural_64 (I) < R.Bit_Limit and then not R.Failed
-                 then Bit_At (R, R.Position + Natural_64 (I)) else 0);
-         if R.Order = MSB_First then
-            Value := Shift_Left (Value, 1) or Bit;
-         else
-            Value := Value or Shift_Left (Bit, I);
-         end if;
-      end loop;
-      return Value;
-   end Peek_Bits;
-
    function Read_Flag (R : in out Reader) return Boolean is (Read_Bits (R, 1) = 1);
 
    function Read_Signed (R : in out Reader; Count : Natural) return Integer_32 is
@@ -103,21 +66,6 @@ package body Videolib.Internal.Bit_Readers is
          return Integer_32 (Value);
       end if;
    end Read_Signed;
-
-   procedure Skip_Bits (R : in out Reader; Count : Natural_64) is
-   begin
-      if R.Failed or else Bits_Left (R) < Count then
-         Fail (R);
-      else
-         R.Position := R.Position + Count;
-      end if;
-   end Skip_Bits;
-
-   procedure Align (R : in out Reader) is
-      Extra : constant Natural_64 := (8 - R.Position mod 8) mod 8;
-   begin
-      Skip_Bits (R, Extra);
-   end Align;
 
    function Read_UE (R : in out Reader) return Unsigned_32 is
       Zeros : Natural := 0;
@@ -154,18 +102,6 @@ package body Videolib.Internal.Bit_Readers is
          return -Integer_32 (Code / 2);
       end if;
    end Read_SE;
-
-   function Read_TE (R : in out Reader; Max : Unsigned_32) return Unsigned_32 is
-   begin
-      if Max = 1 then
-         return 1 - Read_Bits (R, 1);
-      else
-         return Read_UE (R);
-      end if;
-   end Read_TE;
-
-   function Byte_Position (R : Reader) return Byte_Offset is
-     (R.Data'First + Byte_Offset (R.Position / 8));
 
    function Read_VLC (R : in out Reader; Table : VLC_Table; Max_Length : Positive) return Integer is
       Code : Unsigned_32 := 0;

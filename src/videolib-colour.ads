@@ -185,7 +185,8 @@ package Videolib.Colour is
    --  @param Bit_Depth The sample depth (8 .. 16).
    --  @param Allow_HDR Whether an HDR transfer may be converted without tone mapping (False refuses it).
    --  @param Result The conversion when Status is Ok.
-   --  @param Status Ok, or Unsupported_Feature for an unconverted matrix or a refused HDR transfer.
+   --  @param Status Ok, Invalid_Argument for another depth, or Unsupported_Feature for an unconverted matrix or
+   --  a refused HDR transfer.
    procedure Prepare
      (Item      : Colour_Description;
       Bit_Depth : Positive;

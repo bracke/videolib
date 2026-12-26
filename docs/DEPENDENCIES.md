@@ -18,7 +18,7 @@ reviewed ones. Publication needs released versions or pinned Git revisions in pl
 | `audiolib` | 0.1.0-dev | 8818962ab000cd451b08f777db1036e64f2504ce | MIT | audio decoding: PCM, FLAC, Vorbis, Opus (M22; owner decision 2026-12-26) | Ada only, no dependency but the toolchain; its tools run FFmpeg only offline to make test oracles, never from the library |
 | `zlib` | 0.1.0 | c6cee13f1ee50335819f40b6e2936dfaaa3d07c3 | MIT | transitive (imagelib); Matroska zlib content compression if implemented | Ada only; imports the C library calls `utimes` and `rename` of the operating system in `src/platform/posix` (no foreign source) |
 | `textrender` | 1.1.0 | 3db6a70dff43a1fabcf95c437deeb0f76f0e1dc7 | MIT OR Apache-2.0 WITH LLVM-exception | transitive (imagelib); not used directly | Ada only; `tests/make_collection.py` is a development script of that repository |
-| `cryptolib` | 0.1.0-dev | 20d172cf4a0b1df77d8e945731e512eb4c475f2c | MIT | transitive (zlib) | Ada only; imports `getrandom` of the operating system |
+| `cryptolib` | 0.1.0-dev | b37c4c1426e9c5726b75984ff495727e96bab895 | MIT | transitive (zlib) | Ada only; imports `getrandom` of the operating system |
 
 No crate of the closure contains or links foreign source code. The only foreign symbols are operating-system
 library calls of zlib and cryptolib named above.

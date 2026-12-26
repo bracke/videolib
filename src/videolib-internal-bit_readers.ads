@@ -33,36 +33,17 @@ package Videolib.Internal.Bit_Readers is
    function Read_Bits (R : in out Reader; Count : Natural) return Unsigned_32
      with Pre => Count <= 32;
 
-   --  Read Count (0 .. 64) bits.
-   function Read_Bits_64 (R : in out Reader; Count : Natural) return Unsigned_64
-     with Pre => Count <= 64;
-
-   --  Look at Count (0 .. 32) bits without consuming them; bits past the limit read as zero (no failure).
-   function Peek_Bits (R : Reader; Count : Natural) return Unsigned_32
-     with Pre => Count <= 32;
-
    function Read_Flag (R : in out Reader) return Boolean;
 
    --  Read Count bits as a two's complement signed number.
    function Read_Signed (R : in out Reader; Count : Natural) return Integer_32
      with Pre => Count in 1 .. 32;
 
-   procedure Skip_Bits (R : in out Reader; Count : Natural_64);
-
-   --  Skip to the next byte boundary.
-   procedure Align (R : in out Reader);
-
    --  ue(v): unsigned Exp-Golomb.
    function Read_UE (R : in out Reader) return Unsigned_32;
 
    --  se(v): signed Exp-Golomb.
    function Read_SE (R : in out Reader) return Integer_32;
-
-   --  te(v) with range Max: one inverted bit when Max = 1, ue(v) otherwise.
-   function Read_TE (R : in out Reader; Max : Unsigned_32) return Unsigned_32;
-
-   --  The byte offset (in Data) of the byte holding the next bit.
-   function Byte_Position (R : Reader) return Byte_Offset;
 
    procedure Fail (R : in out Reader);
 

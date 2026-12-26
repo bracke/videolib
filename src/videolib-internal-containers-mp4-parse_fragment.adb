@@ -411,7 +411,13 @@ is
             T := I;
          end if;
       end loop;
-      if T = 0 then
+      if T = 0 and then Videolib.Diagnostics.Contains (Env.Diagnostics, Track_Limit) then
+         --  Perhaps a track ignored at open. Later fragments may take their base from this one: it is not skipped.
+         Bad ("track fragment of a track beyond Max_Tracks" & Natural_64'Image (Track_No), Over_Limit,
+              Code => Track_Limit);
+         R := Over_Limit;
+         return;
+      elsif T = 0 then
          Bad ("track fragment of an unknown track" & Natural_64'Image (Track_No));
          R := Malformed;
          return;

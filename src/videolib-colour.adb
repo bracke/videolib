@@ -177,9 +177,11 @@ package body Videolib.Colour is
       Result    : out Conversion;
       Status    : out Status_Code)
    is
-      Scale    : constant Long_Long_Integer := 2 ** (Bit_Depth - 8);
+      --  A depth outside the range is refused below; the constants are computed from the nearest one in it.
+      Depth    : constant Positive := Integer'Max (8, Integer'Min (Bit_Depth, 16));
+      Scale    : constant Long_Long_Integer := 2 ** (Depth - 8);
       Full     : constant Boolean := Item.Sample_Range = Full_Range;
-      Max_Code : constant Long_Long_Integer := 2 ** Bit_Depth - 1;
+      Max_Code : constant Long_Long_Integer := 2 ** Depth - 1;
       --  Denominators of Y' and of the colour differences.
       Y_Den    : constant Long_Long_Integer := (if Full then Max_Code else 219 * Scale);
       C_Den    : constant Long_Long_Integer := (if Full then Max_Code else 224 * Scale);
@@ -189,7 +191,7 @@ package body Videolib.Colour is
       Result.Depth := Bit_Depth;
       Result.Full := Full;
       Result.Y_Offset := (if Full then 0 else Integer (16 * Scale));
-      Result.C_Offset := Integer (2 ** (Bit_Depth - 1));
+      Result.C_Offset := 2 ** (Depth - 1);
       if Bit_Depth not in 8 .. 16 then
          Status := Invalid_Argument;
          return;

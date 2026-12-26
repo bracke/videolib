@@ -2,6 +2,19 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Robustness and coverage
+
+- A track fragment of a track ignored beyond `Max_Tracks` ends an MP4 with `Over_Limit` and a `Track_Limit`
+  diagnostic; it was reported as `Malformed`.
+- `Colour.Prepare` refuses a bit depth below 8 with `Invalid_Argument`, as it does one above 16; it raised
+  `Constraint_Error`.
+- New sweeps over every container (M1-02, M1-03, M1-04): read failures and cancellation throughout the calls,
+  every bound at 42 sizes, truncation throughout the file and damage to the header and index fields; damaged packets for the
+  MJPEG, raw and GIF decoders (M4-03, M5-03). New tests of signatures, extensions, AVI codec tags, colour codes
+  and conversions, and source states.
+- `check_coverage` runs the suite in parallel parts (`videolib_tests --part K/N`) and requires 90 %.
+- Unused internal bit and byte reader operations are removed.
+
 ### Library kinds
 
 - The `static-pic` and `relocatable` kinds of `VIDEOLIB_LIBRARY_KIND` build, now that jpeglib and giflib select
