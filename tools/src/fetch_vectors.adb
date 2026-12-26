@@ -10,9 +10,10 @@ with Videolib_Tool_Support;
 --
 --     alr --chdir=tools exec -- ./bin/fetch_vectors [--verify]
 --
---  Clones the VP8 corpus with git into tests/fixtures/external (a directory git ignores) and checks out the pinned
---  commit; downloads each VP9 and MP4 conformance file that is missing or differs with curl. Every file is then
---  verified against the digests in Videolib_Fixtures.External. A git corpus already present is only verified.
+--  Clones the VP8 corpus with git into tests/fixtures/external (a directory git ignores), without line-end
+--  conversion (the digests are of the committed bytes), and checks out the pinned commit; downloads each VP9 and
+--  MP4 conformance file that is missing or differs with curl. Every file is then verified against the digests in
+--  Videolib_Fixtures.External. A git corpus already present is only verified.
 --  --verify never fetches. The exit status is nonzero when a corpus cannot be fetched or a file is missing or differs.
 procedure Fetch_Vectors is
    use Ada.Strings.Unbounded;
@@ -41,7 +42,8 @@ procedure Fetch_Vectors is
          begin
             if Processes.Run_Status
                  ("clone " & Name, Base, Git,
-                  Processes.Arguments ([A ("clone"), A ("--quiet"), A (Repository), A (Name)])) /= 0
+                  Processes.Arguments ([A ("clone"), A ("--quiet"), A ("--config"), A ("core.autocrlf=false"),
+                                        A (Repository), A (Name)])) /= 0
               or else Processes.Run_Status
                 ("check out " & Commit, Target, Git,
                  Processes.Arguments ([A ("-c"), A ("advice.detachedHead=false"), A ("checkout"), A ("--quiet"),

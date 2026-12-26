@@ -80,6 +80,17 @@ jobs:
         shell: bash
         run: alr build
 
+      - name: Build the tools
+        working-directory: videolib/tools
+        shell: bash
+        run: alr build
+
+      - name: Fetch the conformance corpora
+        # The suite fails without them (docs/TESTING.md); they are never committed.
+        working-directory: videolib/tools
+        shell: bash
+        run: alr exec -- ./bin/fetch_vectors${{ runner.os == 'Windows' && '.exe' || '' }}
+
       - name: Build the test suite
         working-directory: videolib/tests
         shell: bash
@@ -89,11 +100,6 @@ jobs:
         working-directory: videolib/tests
         shell: bash
         run: alr exec -- ./bin/videolib_tests${{ runner.os == 'Windows' && '.exe' || '' }}
-
-      - name: Build the tools
-        working-directory: videolib/tools
-        shell: bash
-        run: alr build
 
       - name: Run the gate
         working-directory: videolib/tools
