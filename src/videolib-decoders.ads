@@ -36,7 +36,7 @@ package Videolib.Decoders is
    --
    --  Workers: with Workers = 1 every picture is decoded on the calling task, the serial reference path. With
    --  more (4 by default), a codec that can split a picture along boundaries its specification makes
-   --  independent (VP9 tile columns and loop filter superblock phases, VP8 loop filter rows, FFV1 slices) runs
+   --  independent (VP9 tile columns and loop filter rows, VP8 macroblock rows, FFV1 slices) runs
    --  the parts on Workers - 1 helper tasks started at Configure and on the caller, and stops them at Close; no
    --  task is created per frame or block. Decoded samples, times, statuses and diagnostics are the same for
    --  every worker count.

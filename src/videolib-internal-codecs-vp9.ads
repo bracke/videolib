@@ -41,7 +41,7 @@ package Videolib.Internal.Codecs.VP9 is
 
    overriding procedure Close (Codec : in out VP9_Decoder);
 
-   --  Tile columns and loop filter superblock phases are decoded in parallel when a pool is given.
+   --  Tile columns are decoded, and superblock rows filtered behind them, in parallel when a pool is given.
    --  @param Codec The decoder.
    --  @return True.
    overriding function Uses_Workers (Codec : VP9_Decoder) return Boolean is (True);

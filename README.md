@@ -62,7 +62,7 @@ and MPEG-1/2 video will not be decoded.
   session's limits (`examples/render_frame`).
 - Decodes raw video into reference-counted native frames for every pixel format of
   `Videolib.Pixel_Formats` (planar and packed, 8- and 16-bit, bottom-up and padded rows).
-- Decodes VP9 tile columns and loop-filter phases, the VP8 loop filter, FFV1 slices and MJPEG pictures on a
+- Decodes VP9 tile columns and loop-filter rows, VP8 macroblock rows, FFV1 slices and MJPEG pictures on a
   bounded set of helper tasks (`Workers`, `Decode_Workers`) with exactly the serial decode's results; measured per codec and
   resolution in [BENCHMARKS.md](docs/BENCHMARKS.md), where the targets not reached are marked.
 - Charges every allocation and every unit of work to a per-session budget, including the working storage of

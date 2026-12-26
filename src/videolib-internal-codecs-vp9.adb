@@ -1377,25 +1377,52 @@ package body Videolib.Internal.Codecs.VP9 is
    --  Decode one tile (section 6.4.2 decode_tile, with the prediction and reconstruction of sections 8.5 and
    --  8.6) with the left contexts and counts of Tile. It writes only the tile's columns of the above contexts,
    --  the mode grid and the current picture, and reads other shared state only.
+   --  Row_Done is called after every superblock row with the number of the frame's rows then decoded there.
    procedure Decode_Tile
-     (Codec  : in out VP9_Decoder;
-      Tile   : in out Tile_Context;
-      Data   : Buffers.Byte_Array_Access;
-      First  : Byte_Offset;
-      Size   : Byte_Count;
-      Area   : Tile_Area;
-      Result : out Tile_Result) is separate;
+     (Codec    : in out VP9_Decoder;
+      Tile     : in out Tile_Context;
+      Data     : Buffers.Byte_Array_Access;
+      First    : Byte_Offset;
+      Size     : Byte_Count;
+      Area     : Tile_Area;
+      Row_Done : not null access procedure (Rows : Natural);
+      Result   : out Tile_Result) is separate;
 
    function Tile_Offset (Tile : Natural; MIs : Natural; Log2 : Natural) return Natural is
      (Natural'Min (((Tile * ((MIs + 7) / 8)) / 2 ** Log2) * 8, MIs));
 
-   --  Decode tiles syntax (section 6.4). The tile sizes are read and the work of every tile charged first, in
-   --  raster order; a tile whose size or charge fails ends the frame there. The tiles before it are then
-   --  decoded: in raster order on the serial path, or by tile column on the pool, since a tile reads only the
-   --  above contexts and blocks of its own column range (clear_above_context is per frame, is_inside and the
-   --  intra edges stop at the tile's columns) and earlier tile rows of its column, and the counts are sums.
-   --  Either way the frame fails with the first failing tile in raster order, else with the size or charge
-   --  failure, so statuses and diagnostics do not depend on the worker count.
+   --  The loop filter (section 8.8).
+   package Loop_Filter is
+
+      Max_Loop_Filter : constant := 63;
+
+      --  The filter level by segment, reference frame and mode type.
+      type Level_Table is array (0 .. 7, 0 .. 3, 0 .. 1) of Natural range 0 .. Max_Loop_Filter;
+
+      --  The levels of the current frame (section 8.8.1).
+      --  @param Codec The decoder, with the frame's headers read.
+      --  @return The table.
+      function Levels (Codec : VP9_Decoder) return Level_Table;
+
+      --  Filter one superblock of the current picture. It reads and writes samples of its own area and of the eight
+      --  before its left and top edges only, and reads the modes of its own area.
+      --  @param Codec The decoder.
+      --  @param Levels The frame's levels.
+      --  @param SB_Row The superblock's row.
+      --  @param SB_Col The superblock's column.
+      procedure Filter_Superblock (Codec : in out VP9_Decoder; Levels : Level_Table; SB_Row, SB_Col : Natural);
+   end Loop_Filter;
+
+   package body Loop_Filter is separate;
+
+   --  Decode tiles syntax (section 6.4) and the loop filter of the frame. The tile sizes are read and the work of
+   --  every tile charged first, in raster order; a tile whose size or charge fails ends the frame there. The tiles
+   --  before it are then decoded: in raster order on the serial path, or by tile column on the pool, since a tile
+   --  reads only the above contexts and blocks of its own column range (clear_above_context is per frame,
+   --  is_inside and the intra edges stop at the tile's columns) and earlier tile rows of its column, and the
+   --  counts are sums. Either way the frame fails with the first failing tile in raster order, else with the size
+   --  or charge failure, else with a refused filter charge, so statuses and diagnostics do not depend on the
+   --  worker count.
    procedure Decode_Tiles
      (Codec  : in out VP9_Decoder;
       Env    : in out Environment;
@@ -1424,6 +1451,15 @@ package body Videolib.Internal.Codecs.VP9 is
       Stop_Detail : Tile_Result;
       Position    : Byte_Offset := First;
       Remaining   : Byte_Count := Size;
+
+      SB_Rows       : constant Positive := (H.MI_Rows + 7) / 8;
+      SB_Cols       : constant Positive := (H.MI_Cols + 7) / 8;
+      Levels        : constant Loop_Filter.Level_Table := Loop_Filter.Levels (Codec);
+      Filter_Status : Status_Code := Ok;
+
+      --  Whether the frame is filtered, known once the filter is charged.
+      function Filtering return Boolean is
+        (H.Filter_Level > 0 and then Decodable = Count and then Filter_Status = Ok);
 
       procedure Stop_At (Index : Natural; Detail : String) is
       begin
@@ -1489,47 +1525,132 @@ package body Videolib.Internal.Codecs.VP9 is
             end if;
          end;
       end loop;
+      if Decodable = Count and then H.Filter_Level > 0 then
+         --  Charged on every path before anything is decoded; a refusal is reported only once the tiles are good.
+         Work_Budget.Charge (Env.Work, Natural_64 (SB_Rows) * Natural_64 (SB_Cols) * 4_096, Filter_Status);
+      end if;
       for K in 0 .. Codec.Contexts - 1 loop
          Codec.Tiles (K).Counts := (others => <>);
       end loop;
-      if Codec.Workers = null or else Codec.Contexts = 1 or else Tile_Cols = 1 then
-         --  The serial reference path, in the raster order of the specification.
-         for Index in 0 .. Decodable - 1 loop
-            Decode_Tile (Codec, Codec.Tiles (0), Data, Tiles (Index).Position, Tiles (Index).Size,
-                         Tiles (Index).Area, Tiles (Index).Result);
-            exit when Tiles (Index).Result.Failed;
-         end loop;
-      else
+      if Codec.Workers = null or else Codec.Contexts = 1 or else (Tile_Cols = 1 and then SB_Rows < 2) then
+         --  The serial reference path: tiles in the raster order of the specification, then superblocks in raster
+         --  order (section 8.8).
          declare
-            Parts : constant Positive := Natural'Min (Codec.Contexts, Tile_Cols);
+            procedure Row_Done (Rows : Natural) is null;
+         begin
+            for Index in 0 .. Decodable - 1 loop
+               Decode_Tile (Codec, Codec.Tiles (0), Data, Tiles (Index).Position, Tiles (Index).Size,
+                            Tiles (Index).Area, Row_Done'Access, Tiles (Index).Result);
+               exit when Tiles (Index).Result.Failed;
+            end loop;
+         end;
+         if Filtering and then (for all T of Tiles => not T.Result.Failed) then
+            for SB_Row in 0 .. SB_Rows - 1 loop
+               for SB_Col in 0 .. SB_Cols - 1 loop
+                  Loop_Filter.Filter_Superblock (Codec, Levels, SB_Row, SB_Col);
+               end loop;
+            end loop;
+         end if;
+      else
+         --  Parts 0 .. Columns - 1 decode the tile columns; the parts after them filter one superblock row each,
+         --  while later rows are still being decoded.
+         --
+         --  Intra prediction reads unfiltered samples of the current picture: of its own superblock row and of the
+         --  last sample row of the one above. Filtering superblock row r changes sample rows 64r - 8 .. 64r + 63
+         --  at most (chroma likewise at 32), so it may start once every tile column has decoded row r + 1; what is
+         --  decoded after that reads from row 64 (r + 2) - 1 on. It reads the modes of row r only, which are final.
+         --
+         --  Two superblocks touch common samples only if their rows and their columns each differ by at most 1.
+         --  (r, c) is filtered once (r - 1, c + 1) is, or that whole row: all that touch its samples and precede it
+         --  in raster order are then done, and those of row r - 1 still to come are at c + 2 or beyond and touch
+         --  none. The samples are therefore those of the serial path.
+         declare
+            Columns     : constant Positive := Natural'Min (Codec.Contexts, Tile_Cols);
+            Filter_Rows : constant Natural := (if Filtering then SB_Rows else 0);
 
-            --  Part K decodes tile columns K, K + Parts, ... each from its first tile row down, with context K.
-            type Column_Job is new Worker_Pools.Job with null record;
+            --  The superblock rows decoded of each tile column, and the superblocks filtered of each row.
+            Decoded  : Worker_Pools.Progress (Last_Part => Tile_Cols - 1);
+            Filtered : Worker_Pools.Progress (Last_Part => SB_Rows - 1);
 
-            overriding procedure Run (Item : in out Column_Job; Part : Natural);
+            --  Set before the progress of a tile column that failed is published: the frame is lost, so the rows
+            --  not filtered yet, which may hold no valid modes, are left alone.
+            Abandoned : Boolean := False with Atomic;
 
-            overriding procedure Run (Item : in out Column_Job; Part : Natural) is
+            type Frame_Job is new Worker_Pools.Job with null record;
+
+            overriding procedure Run (Item : in out Frame_Job; Part : Natural);
+
+            --  Decode tile column Col from its first tile row down, with context Context.
+            procedure Decode_Column (Context, Col : Natural) is
+               procedure Row_Done (Rows : Natural) is
+               begin
+                  Worker_Pools.Publish (Decoded, Col, Rows);
+               end Row_Done;
+            begin
+               for Row in 0 .. Tile_Rows - 1 loop
+                  declare
+                     Index : constant Natural := Row * Tile_Cols + Col;
+                  begin
+                     exit when Index >= Decodable;
+                     Decode_Tile (Codec, Codec.Tiles (Context), Data, Tiles (Index).Position, Tiles (Index).Size,
+                                  Tiles (Index).Area, Row_Done'Access, Tiles (Index).Result);
+                     if Tiles (Index).Result.Failed then
+                        Abandoned := True;
+                        exit;
+                     end if;
+                  end;
+               end loop;
+               Worker_Pools.Publish (Decoded, Col, SB_Rows);
+            end Decode_Column;
+
+            procedure Filter_Row (SB_Row : Natural) is
+               Above   : Natural := 0;
+               Ignored : Natural;
+            begin
+               for Col in 0 .. Tile_Cols - 1 loop
+                  Worker_Pools.Wait (Decoded, Col, Natural'Min (SB_Row + 2, SB_Rows), Ignored);
+               end loop;
+               for SB_Col in 0 .. SB_Cols - 1 loop
+                  exit when Abandoned;
+                  if SB_Row > 0 and then Above < Natural'Min (SB_Col + 2, SB_Cols) then
+                     Worker_Pools.Wait (Filtered, SB_Row - 1, Natural'Min (SB_Col + 2, SB_Cols), Above);
+                  end if;
+                  Loop_Filter.Filter_Superblock (Codec, Levels, SB_Row, SB_Col);
+                  Worker_Pools.Publish (Filtered, SB_Row, SB_Col + 1);
+               end loop;
+               Worker_Pools.Publish (Filtered, SB_Row, SB_Cols);
+            end Filter_Row;
+
+            overriding procedure Run (Item : in out Frame_Job; Part : Natural) is
                pragma Unreferenced (Item);
                Col : Natural := Part;
             begin
-               while Col < Tile_Cols loop
-                  for Row in 0 .. Tile_Rows - 1 loop
-                     declare
-                        Index : constant Natural := Row * Tile_Cols + Col;
-                     begin
-                        exit when Index >= Decodable;
-                        Decode_Tile (Codec, Codec.Tiles (Part), Data, Tiles (Index).Position, Tiles (Index).Size,
-                                     Tiles (Index).Area, Tiles (Index).Result);
-                        exit when Tiles (Index).Result.Failed;
-                     end;
+               if Part < Columns then
+                  while Col < Tile_Cols loop
+                     Decode_Column (Part, Col);
+                     Col := Col + Columns;
                   end loop;
-                  Col := Col + Parts;
-               end loop;
+               else
+                  Filter_Row (Part - Columns);
+               end if;
+            exception
+               when others =>
+                  --  Release the parts that wait for this one before the pool re-raises this in the caller.
+                  Abandoned := True;
+                  if Part < Columns then
+                     while Col < Tile_Cols loop
+                        Worker_Pools.Publish (Decoded, Col, SB_Rows);
+                        Col := Col + Columns;
+                     end loop;
+                  else
+                     Worker_Pools.Publish (Filtered, Part - Columns, SB_Cols);
+                  end if;
+                  raise;
             end Run;
 
-            Job : aliased Column_Job;
+            Job : aliased Frame_Job;
          begin
-            Worker_Pools.Execute (Codec.Workers.all, Job, Parts);
+            Worker_Pools.Execute (Codec.Workers.all, Job, Columns + Filter_Rows);
          end;
       end if;
       Codec.Counts := Codec.Tiles (0).Counts;
@@ -1545,12 +1666,9 @@ package body Videolib.Internal.Codecs.VP9 is
       if Stop_Detail.Failed then
          Fail (Env, Status, Codec_Bad_Bitstream, Stop_Detail.Detail (1 .. Stop_Detail.Length));
       else
-         Status := Stop_Status;
+         Status := (if Stop_Status /= Ok then Stop_Status else Filter_Status);
       end if;
    end Decode_Tiles;
-
-   procedure Loop_Filter (Codec : in out VP9_Decoder; Env : in out Environment; Status : out Status_Code)
-   is separate;
 
    ---------------------------------------------------------------------------------------------------------------
    --  Output (section 8.9).
@@ -1719,12 +1837,6 @@ package body Videolib.Internal.Codecs.VP9 is
       Decode_Tiles (Codec, Env, Data, First + Byte_Offset (Header_Bytes), Size - Header_Bytes, Status);
       if Status /= Ok then
          return;
-      end if;
-      if H.Filter_Level > 0 then
-         Loop_Filter (Codec, Env, Status);
-         if Status /= Ok then
-            return;
-         end if;
       end if;
 
       --  refresh_probs (section 6.1.2).

@@ -241,6 +241,11 @@ package body Videolib.Internal.Codecs.VP8 is
 
    procedure Free is new Ada.Unchecked_Deallocation (Pixel_Array, Pixel_Access);
    procedure Free is new Ada.Unchecked_Deallocation (MB_Grid, MB_Grid_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Row_Coeffs, Row_Coeffs_Access);
+
+   --  The rows that may be in progress at the same time: 0 on the serial path, which needs no row store.
+   function Row_Tasks (Codec : VP8_Decoder) return Natural is
+     (if Codec.Workers = null then 0 else Worker_Pools.Helpers (Codec.Workers.all) + 1);
 
    procedure Release_Storage (Codec : in out VP8_Decoder) is
    begin
@@ -252,6 +257,9 @@ package body Videolib.Internal.Codecs.VP8 is
          end loop;
       end loop;
       Free (Codec.Grid);
+      for Store of Codec.Row_Stores loop
+         Free (Store);
+      end loop;
       if Codec.Pool_Bytes + Codec.Grid_Bytes > 0 then
          Memory_Budget.Release (Codec.Account, Codec.Pool_Bytes + Codec.Grid_Bytes);
       end if;
@@ -264,7 +272,7 @@ package body Videolib.Internal.Codecs.VP8 is
       Codec.Has_Key := False;
    end Release_Storage;
 
-   --  Allocate the four pictures and the macroblock grid for a Width x Height stream.
+   --  Allocate the four pictures, the macroblock grid and the row stores for a Width x Height stream.
    procedure Allocate (Codec : in out VP8_Decoder; Width, Height : Positive; Status : out Status_Code) is
       Cols       : constant Positive := (Width + 15) / 16;
       Rows       : constant Positive := (Height + 15) / 16;
@@ -272,7 +280,8 @@ package body Videolib.Internal.Codecs.VP8 is
       Chroma     : constant Byte_Count := Byte_Count (Cols * 8) * Byte_Count (Rows * 8);
       Pool_Bytes : constant Byte_Count := 4 * (Luma + 2 * Chroma);
       Grid_Bytes : constant Byte_Count :=
-        Byte_Count (Rows + 1) * Byte_Count (Cols + 1) * Byte_Count (MB_Info'Max_Size_In_Storage_Elements);
+        Byte_Count (Rows + 1) * Byte_Count (Cols + 1) * Byte_Count (MB_Info'Max_Size_In_Storage_Elements)
+        + Byte_Count (Row_Tasks (Codec)) * Byte_Count (Cols) * Byte_Count (MB_Coeffs'Max_Size_In_Storage_Elements);
    begin
       Release_Storage (Codec);
       Memory_Budget.Reserve (Codec.Account, Pool_Bytes + Grid_Bytes, Status);
@@ -291,6 +300,9 @@ package body Videolib.Internal.Codecs.VP8 is
             end loop;
          end loop;
          Codec.Grid := new MB_Grid (-1 .. Rows - 1, -1 .. Cols - 1);
+         for K in 0 .. Row_Tasks (Codec) - 1 loop
+            Codec.Row_Stores (K) := new Row_Coeffs'(0 .. Cols - 1 => [others => [others => 0]]);
+         end loop;
       exception
          when Storage_Error =>
             Release_Storage (Codec);
@@ -307,8 +319,6 @@ package body Videolib.Internal.Codecs.VP8 is
    ---------------------------------------------------------------------------------------------------------------
    --  Transforms (RFC 6386 sections 14.3 and 14.4).
 
-   type Block_Coeffs is array (0 .. 15) of Integer;
-   type MB_Coeffs is array (0 .. 24) of Block_Coeffs;
 
    procedure Inverse_WHT (Input : Block_Coeffs; Output : out Block_Coeffs) is
       T : Block_Coeffs;
@@ -1106,7 +1116,6 @@ package body Videolib.Internal.Codecs.VP8 is
          Full_Pixel : constant Boolean := Version = 3;
          Above_Ctx : Context_Row (0 .. Cols - 1) := [others => [others => 0]];
          Left_Ctx  : Context_Set;
-         Coeffs    : MB_Coeffs;
 
          function Slot_Of (R : Reference) return Picture_Slot is
            (case R is
@@ -1359,7 +1368,9 @@ package body Videolib.Internal.Codecs.VP8 is
          end Read_Modes;
 
          --  Coefficient tokens of one macroblock (RFC 6386 section 13).
-         procedure Read_Tokens (TD : in out Bool_Decoder; M : in out MB_Info; Col : Natural) is
+         procedure Read_Tokens
+           (TD : in out Bool_Decoder; M : in out MB_Info; Col : Natural; Coeffs : in out MB_Coeffs)
+         is
             Above  : Context_Set renames Above_Ctx (Col);
             Q      : Dequant renames Factors (if Codec.Seg_Enabled then M.Segment else 0);
             Has_Y2 : constant Boolean := M.Y_Mode not in B_Pred | Split_MV;
@@ -1443,7 +1454,7 @@ package body Videolib.Internal.Codecs.VP8 is
             M.Coded := Any;
          end Read_Tokens;
 
-         procedure Reconstruct (Row, Col : Natural) is
+         procedure Reconstruct (Row, Col : Natural; Coeffs : in out MB_Coeffs) is
             M      : MB_Info renames Grid (Row, Col);
             X      : constant Natural := Col * 16;
             Y      : constant Natural := Row * 16;
@@ -1662,90 +1673,181 @@ package body Videolib.Internal.Codecs.VP8 is
             end;
          end Filter_Macroblock;
 
-      begin
-         for Row in 0 .. Rows - 1 loop
-            Left_Ctx := [others => 0];
-            Work_Budget.Charge (Env.Work, Natural_64 (Cols) * 384, Status);
-            if Status /= Ok then
-               return;
+         --  Read the modes and the coefficients of one macroblock, the next one in raster order.
+         procedure Read_Macroblock (Row, Col : Natural; Coeffs : out MB_Coeffs) is
+            M : MB_Info renames Grid (Row, Col);
+         begin
+            Read_Modes (Row, Col);
+            Coeffs := [others => [others => 0]];
+            if M.Skip then
+               for I in 0 .. 7 loop
+                  Left_Ctx (I) := 0;
+                  Above_Ctx (Col) (I) := 0;
+               end loop;
+               if M.Y_Mode not in B_Pred | Split_MV then
+                  Left_Ctx (8) := 0;
+                  Above_Ctx (Col) (8) := 0;
+               end if;
+               M.Coded := False;
+            else
+               Read_Tokens (Parts (Row mod Part_Count), M, Col, Coeffs);
             end if;
-            for Col in 0 .. Cols - 1 loop
-               Read_Modes (Row, Col);
-               Coeffs := [others => [others => 0]];
-               declare
-                  M : MB_Info renames Grid (Row, Col);
-               begin
-                  if M.Skip then
-                     for I in 0 .. 7 loop
-                        Left_Ctx (I) := 0;
-                        Above_Ctx (Col) (I) := 0;
-                     end loop;
-                     if M.Y_Mode not in B_Pred | Split_MV then
-                        Left_Ctx (8) := 0;
-                        Above_Ctx (Col) (8) := 0;
-                     end if;
-                     M.Coded := False;
-                  else
-                     Read_Tokens (Parts (Row mod Part_Count), M, Col);
-                  end if;
-               end;
-               Reconstruct (Row, Col);
+         end Read_Macroblock;
+
+         --  The serial reference path: macroblocks in raster order, then the loop filter in raster order
+         --  (RFC 6386 section 15).
+         procedure Decode_Rows is
+            Coeffs : MB_Coeffs;
+         begin
+            for Row in 0 .. Rows - 1 loop
+               Work_Budget.Check (Env.Work, Status);
+               if Status /= Ok then
+                  return;
+               end if;
+               Left_Ctx := [others => 0];
+               for Col in 0 .. Cols - 1 loop
+                  Read_Macroblock (Row, Col, Coeffs);
+                  Reconstruct (Row, Col, Coeffs);
+               end loop;
             end loop;
-         end loop;
-         if Filter_Level > 0 then
-            Work_Budget.Charge (Env.Work, Natural_64 (Rows) * Natural_64 (Cols) * 256, Status);
-            if Status /= Ok then
-               return;
-            end if;
-            if Codec.Workers = null or else Rows < 2 then
-               --  The serial reference path: macroblocks in raster order (RFC 6386 section 15).
+            if Filter_Level > 0 then
                for Row in 0 .. Rows - 1 loop
                   for Col in 0 .. Cols - 1 loop
                      Filter_Macroblock (Row, Col);
                   end loop;
                end loop;
-            else
-               --  A row wavefront. Filtering macroblock (r, c) reads and writes samples of its own area and of the
-               --  four before its left and top edges only (luma rows 16r - 4 .. 16r + 15, columns 16c - 4 ..
-               --  16c + 15, chroma likewise at 8), so it shares samples only with macroblocks whose row and column
-               --  each differ by at most 1. Row r filters macroblock c once row r - 1 has finished macroblock
-               --  c + 1 (or its whole row): every macroblock that shares samples with (r, c) and comes before it in
-               --  raster order is then done, and the ones of row r - 1 still running are at c + 2 or beyond, which
-               --  share none. The samples are therefore those of the raster order.
-               declare
-                  Done : Worker_Pools.Progress (Last_Part => Rows - 1);
-
-                  type Row_Job is new Worker_Pools.Job with null record;
-
-                  overriding procedure Run (Item : in out Row_Job; Part : Natural);
-
-                  overriding procedure Run (Item : in out Row_Job; Part : Natural) is
-                     pragma Unreferenced (Item);
-                     --  What row Part - 1 had finished when last asked.
-                     Above : Natural := 0;
-                  begin
-                     for Col in 0 .. Cols - 1 loop
-                        if Part > 0 and then Above < Natural'Min (Col + 2, Cols) then
-                           Worker_Pools.Wait (Done, Part - 1, Natural'Min (Col + 2, Cols), Above);
-                        end if;
-                        Filter_Macroblock (Part, Col);
-                        --  Published every four macroblocks and at the row's end: a waiter only waits longer.
-                        if (Col + 1) mod 4 = 0 or else Col = Cols - 1 then
-                           Worker_Pools.Publish (Done, Part, Col + 1);
-                        end if;
-                     end loop;
-                  exception
-                     when others =>
-                        --  Release the next row before the pool re-raises this in the caller.
-                        Worker_Pools.Publish (Done, Part, Cols);
-                        raise;
-                  end Run;
-
-                  Job : aliased Row_Job;
-               begin
-                  Worker_Pools.Execute (Codec.Workers.all, Job, Rows);
-               end;
             end if;
+         end Decode_Rows;
+
+         --  The rows as a wavefront, one part each. Part r
+         --
+         --  - reads row r once row r - 1 is read: modes, contexts and the bool decoders go from row to row;
+         --  - reconstructs macroblock (r, c) once (r - 1, c + 1) is reconstructed (or that whole row): intra
+         --    prediction reads the row above as far as four samples into the next macroblock;
+         --  - filters macroblock (r - 1, c - 1) once (r, c) is reconstructed and (r - 2, c) is filtered; the last part
+         --    filters the last row too.
+         --
+         --  Prediction reads unfiltered samples. Filtering (r - 1, c - 1) writes luma rows 16 (r - 1) - 4 .. 16r - 1
+         --  and columns 16 (c - 1) - 4 .. 16c - 1 only (chroma likewise at 8). What is still to be reconstructed reads
+         --  there no more: (r, c + 1) and later ones read from column 16c + 15 on, row r - 1 is reconstructed to
+         --  c + 1 at least and its later macroblocks read from column 16c + 31 on, and rows beyond r read only
+         --  row r and below. Filtering keeps the raster order wherever two macroblocks share samples: those are
+         --  neighbours, (r - 2, c - 2 .. c) are filtered before (r - 1, c - 1), and (r - 2, c + 1) and later ones
+         --  share no sample with it. The samples are therefore those of the serial path.
+         procedure Decode_Row_Wavefront is
+            Stores        : constant Positive := Row_Tasks (Codec);
+            Parsed        : Worker_Pools.Progress (Last_Part => Rows - 1);
+            Reconstructed : Worker_Pools.Progress (Last_Part => Rows - 1);
+            Filtered      : Worker_Pools.Progress (Last_Part => Rows - 1);
+            Filtering     : constant Boolean := Filter_Level > 0;
+
+            --  Progress is published every so many macroblocks and at a row's end: a waiter only waits longer.
+            Step : constant := 4;
+
+            --  Filter the macroblocks of a row; Above is what the row before it had finished when last asked.
+            procedure Filter_Next (Row, Col : Natural; Above : in out Natural) is
+            begin
+               if Row > 0 and then Above < Natural'Min (Col + 2, Cols) then
+                  Worker_Pools.Wait (Filtered, Row - 1, Natural'Min (Col + 2, Cols), Above);
+               end if;
+               Filter_Macroblock (Row, Col);
+               if (Col + 1) mod Step = 0 or else Col = Cols - 1 then
+                  Worker_Pools.Publish (Filtered, Row, Col + 1);
+               end if;
+            end Filter_Next;
+
+            --  Release every part that waits for this one.
+            procedure Release (Part : Natural) is
+            begin
+               Worker_Pools.Publish (Parsed, Part, 1);
+               Worker_Pools.Publish (Reconstructed, Part, Cols);
+               if Part > 0 then
+                  Worker_Pools.Publish (Filtered, Part - 1, Cols);
+               end if;
+            end Release;
+
+            type Row_Job is new Worker_Pools.Job with null record;
+
+            overriding procedure Run (Item : in out Row_Job; Part : Natural);
+
+            overriding procedure Run (Item : in out Row_Job; Part : Natural) is
+               pragma Unreferenced (Item);
+               Coeffs         : Row_Coeffs renames Codec.Row_Stores (Part mod Stores).all;
+               Above          : Natural := 0;
+               Above_Filtered : Natural := 0;
+               Ignored        : Natural;
+            begin
+               if Part > 0 then
+                  Worker_Pools.Wait (Parsed, Part - 1, 1, Ignored);
+               end if;
+               if Part >= Stores then
+                  --  The row that used this store before.
+                  Worker_Pools.Wait (Reconstructed, Part - Stores, Cols, Ignored);
+               end if;
+               --  Up to the publication of Parsed one part runs at a time, so it alone uses the budget and Status.
+               Work_Budget.Check (Env.Work, Status);
+               if Status /= Ok then
+                  --  Cancelled or timed out: the later rows find the same status, the earlier ones finish.
+                  Release (Part);
+                  return;
+               end if;
+               Left_Ctx := [others => 0];
+               for Col in 0 .. Cols - 1 loop
+                  Read_Macroblock (Part, Col, Coeffs (Col));
+               end loop;
+               Worker_Pools.Publish (Parsed, Part, 1);
+
+               for Col in 0 .. Cols - 1 loop
+                  if Part > 0 and then Above < Natural'Min (Col + 2, Cols) then
+                     Worker_Pools.Wait (Reconstructed, Part - 1, Natural'Min (Col + 2, Cols), Above);
+                  end if;
+                  Reconstruct (Part, Col, Coeffs (Col));
+                  if (Col + 1) mod Step = 0 or else Col = Cols - 1 then
+                     Worker_Pools.Publish (Reconstructed, Part, Col + 1);
+                  end if;
+                  if Filtering and then Part > 0 and then Col > 0 then
+                     Filter_Next (Part - 1, Col - 1, Above_Filtered);
+                  end if;
+               end loop;
+               if Filtering and then Part > 0 then
+                  Filter_Next (Part - 1, Cols - 1, Above_Filtered);
+               end if;
+               if Filtering and then Part = Rows - 1 then
+                  Above_Filtered := 0;
+                  for Col in 0 .. Cols - 1 loop
+                     Filter_Next (Part, Col, Above_Filtered);
+                  end loop;
+               end if;
+            exception
+               when others =>
+                  --  Release the parts that wait for this one before the pool re-raises this in the caller.
+                  Release (Part);
+                  raise;
+            end Run;
+
+            Job : aliased Row_Job;
+         begin
+            Worker_Pools.Execute (Codec.Workers.all, Job, Rows);
+         end Decode_Row_Wavefront;
+
+      begin
+         --  Charged before anything runs, so that the work limit answers the same on both paths.
+         for Row in 0 .. Rows - 1 loop
+            Work_Budget.Charge (Env.Work, Natural_64 (Cols) * 384, Status);
+         end loop;
+         if Filter_Level > 0 then
+            Work_Budget.Charge (Env.Work, Natural_64 (Rows) * Natural_64 (Cols) * 256, Status);
+         end if;
+         if Status /= Ok then
+            return;
+         end if;
+         if Codec.Workers = null or else Rows < 2 then
+            Decode_Rows;
+         else
+            Decode_Row_Wavefront;
+         end if;
+         if Status /= Ok then
+            return;
          end if;
       end;
 

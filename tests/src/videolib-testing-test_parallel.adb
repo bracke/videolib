@@ -286,7 +286,7 @@ package body Videolib.Testing.Test_Parallel is
             File : constant String := F.Name.all;
          begin
             --  The tile vectors (1 to 8 tile columns, 1 to 4 tile rows, 1440 to 1920 wide), streams many
-            --  superblock rows high for the loop filter's phases, and every invalid stream.
+            --  superblock rows high for the loop filter, and every invalid stream.
             if (Starts (File, "vp90-2-08-tile") or else Starts (File, "vp91-2-04-yuv444")
                 or else Starts (File, "vp90-2-05-resize.ivf") or else Starts (File, "invalid-"))
               and then (Ends (File, ".webm") or else Ends (File, ".ivf"))
@@ -319,8 +319,110 @@ package body Videolib.Testing.Test_Parallel is
       Compare_Damaged (Load (VP8_Corpus & "/vp80-00-comprehensive-001.ivf"), "vp80-00-comprehensive-001.ivf", 8);
       Compare_Damaged (Load (VP8_Corpus & "/vp80-05-sharpness-1428.ivf"), "vp80-05-sharpness-1428.ivf", 8);
       Check (Streams >= 61 and then Pictures >= 1_000, "VP8 streams compared:" & Streams'Image & Pictures'Image);
-      Check (Most_Parallel > 1, "VP8 loop filter rows ran in parallel (peak" & Most_Parallel'Image & ")");
+      Check (Most_Parallel > 1, "VP8 rows ran in parallel (peak" & Most_Parallel'Image & ")");
    end VP8_Parallel;
+
+   --  Work limits stop every worker count at the same frame with the same status and diagnostics; a cancellation
+   --  from another task ends the decode soon, and nothing stays charged.
+   procedure Limited_Work (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+
+      procedure Limits_On (Data : Byte_Array; Label : String) is
+         Units   : Natural_64 := 1_000;
+         Refused : Natural := 0;
+         Served  : Natural := 0;
+         Whole   : constant Natural := Decode (Data, 1).Frames;
+      begin
+         while Units < 40_000_000 loop
+            declare
+               Capped  : constant Videolib.Limits.Limit_Set := (Bounds with delta Max_Work_Units => Units);
+               Serial  : constant Outcome := Decode (Data, 1, Capped);
+            begin
+               for Workers in 2 .. Many loop
+                  declare
+                     Other : constant Outcome := Decode (Data, Workers, Capped);
+                  begin
+                     Check (Other.Trace = Serial.Trace and then Other.Retained = 0,
+                            Label & " with" & Units'Image & " work units," & Workers'Image & " workers:" & ASCII.LF
+                            & To_String (Other.Trace) & "serial:" & ASCII.LF & To_String (Serial.Trace));
+                  end;
+               end loop;
+               if Serial.Frames = Whole then
+                  Served := Served + 1;
+               else
+                  Refused := Refused + 1;
+               end if;
+            end;
+            Units := Units + Units / 4;
+         end loop;
+         Check (Refused > 5 and then Served > 5, Label & ": refused" & Refused'Image & ", served" & Served'Image);
+      end Limits_On;
+
+      procedure Cancel_On (Data : Byte_Array; Label : String) is
+         Cancelled_Runs : Natural := 0;
+      begin
+         for Round in 1 .. 30 loop
+            declare
+               Token : constant Videolib.Limits.Cancellation_Token := Videolib.Limits.New_Token;
+               R     : Readers.Reader;
+               D     : Decoders.Decoder;
+               P     : Videolib.Packets.Packet;
+               F     : Frames.Frame;
+               S     : Status_Code;
+               Found : Boolean;
+               Live, Peak : Byte_Count;
+
+               task Canceller;
+               task body Canceller is
+               begin
+                  delay Duration (Round) * 0.000_7;
+                  Videolib.Limits.Cancel (Token);
+               end Canceller;
+            begin
+               Readers.Open_Memory (R, Data, Readers.Default_Options, Bounds, S);
+               Check_Status (S, Ok, Label & ": open");
+               Decoders.Configure
+                 (D, Videolib.Metadata.Find_Track (Readers.Inspect (R), Readers.Selected_Video (R), Found),
+                  Readers.Container (R), Bounds, S, Token, Workers => Many);
+               while S = Ok loop
+                  Readers.Next_Packet (R, P, S);
+                  exit when S /= Ok;
+                  Decoders.Submit (D, P, S);
+                  exit when S /= Ok;
+                  loop
+                     Decoders.Receive (D, F, S);
+                     exit when S /= Ok;
+                     Frames.Release (F);
+                  end loop;
+                  S := (if S = Need_Input then Ok else S);
+               end loop;
+               Check (S in Cancelled | End_Of_Stream, Label & ": cancelled or done: " & Status_Image (S));
+               if S = Cancelled then
+                  Cancelled_Runs := Cancelled_Runs + 1;
+               end if;
+               P := Videolib.Packets.Null_Packet;
+               Decoders.Close (D);
+               Decoders.Accounting (D, Live, Peak);
+               Check (Live = 0, Label & ": nothing stays charged:" & Live'Image);
+               Readers.Close (R);
+            end;
+         end loop;
+         Check (Cancelled_Runs > 0, Label & ": some decodes were cancelled");
+      end Cancel_On;
+   begin
+      if not Require (VP8_Corpus, External.VP8_Files) or else not Require (VP9_Corpus, External.VP9_Files) then
+         return;
+      end if;
+      declare
+         VP8 : constant Byte_Array := Load (VP8_Corpus & "/vp80-05-sharpness-1428.ivf");
+         VP9 : constant Byte_Array := Load (VP9_Corpus & "/vp90-2-08-tile-4x4.webm");
+      begin
+         Limits_On (VP8, "VP8");
+         Limits_On (VP9, "VP9");
+         Cancel_On (VP8, "VP8");
+         Cancel_On (VP9, "VP9");
+      end;
+   end Limited_Work;
 
    procedure FFV1_Parallel (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -816,8 +918,10 @@ package body Videolib.Testing.Test_Parallel is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine (T, VP9_Parallel'Access,
-                        "M18-01 VP9 tile columns and loop-filter phases match the serial decode");
-      Register_Routine (T, VP8_Parallel'Access, "M18-01 VP8 loop-filter wavefront matches the serial decode");
+                        "M18-01 VP9 tile columns and loop-filter rows match the serial decode");
+      Register_Routine (T, VP8_Parallel'Access, "M18-01 VP8 row wavefront matches the serial decode");
+      Register_Routine (T, Limited_Work'Access,
+                        "M18-01 VP8 and VP9 rows under work limits and cancellation");
       Register_Routine (T, FFV1_Parallel'Access, "M18-01 FFV1 slices match the serial decode");
       Register_Routine (T, MJPEG_Parallel'Access, "M18-01 MJPEG pictures side by side match the serial decode");
       Register_Routine (T, MJPEG_Memory'Access, "M18-01 MJPEG pictures side by side within any memory limit");

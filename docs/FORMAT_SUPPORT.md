@@ -416,7 +416,7 @@ through `Videolib.Packets.Create`.
 ### Parallel decoding and performance (M18)
 
 - `parallel_decoding`: with `Workers` > 1 (`Decoders.Configure`, `Session_Options.Decode_Workers`), VP9 decodes
-  tile columns and filters superblock phases on helper tasks, VP8 filters macroblock rows as a wavefront and
+  tile columns and filters superblock rows behind them on helper tasks, VP8 decodes and filters macroblock rows as a wavefront and
   FFV1 decodes slices that start on chroma samples in parallel. MJPEG decodes up to `Workers` pictures at the
   same time, with up to `Workers` - 1 frames delayed until later packets or `Drain`.
   Verified on the VP9 and VP8 corpora, the FFV1 oracle files and generated MJPEG files, damaged copies included,

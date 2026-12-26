@@ -2,13 +2,14 @@ with Videolib.Internal.Codecs.VP9_Transforms;
 
 separate (Videolib.Internal.Codecs.VP9)
 procedure Decode_Tile
-  (Codec  : in out VP9_Decoder;
-   Tile   : in out Tile_Context;
-   Data   : Buffers.Byte_Array_Access;
-   First  : Byte_Offset;
-   Size   : Byte_Count;
-   Area   : Tile_Area;
-   Result : out Tile_Result)
+  (Codec    : in out VP9_Decoder;
+   Tile     : in out Tile_Context;
+   Data     : Buffers.Byte_Array_Access;
+   First    : Byte_Offset;
+   Size     : Byte_Count;
+   Area     : Tile_Area;
+   Row_Done : not null access procedure (Rows : Natural);
+   Result   : out Tile_Result)
 is
    use type Interfaces.Integer_64;
    subtype Wide is Interfaces.Integer_64;
@@ -1778,6 +1779,7 @@ begin
             Col := Col + 8;
          end loop;
          Row := Row + 8;
+         Row_Done (Row / 8);
       end loop;
    end;
 exception

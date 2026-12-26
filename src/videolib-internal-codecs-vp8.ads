@@ -40,7 +40,7 @@ package Videolib.Internal.Codecs.VP8 is
 
    overriding procedure Close (Codec : in out VP8_Decoder);
 
-   --  The loop filter runs as a row wavefront when a pool is given.
+   --  Macroblock rows are decoded and filtered as a wavefront when a pool is given.
    --  @param Codec The decoder.
    --  @return True.
    overriding function Uses_Workers (Codec : VP8_Decoder) return Boolean is (True);
@@ -115,6 +115,14 @@ private
    type Delta_Values is array (0 .. 3) of Integer;
    type Tree_Probs is array (0 .. 2) of Prob;
 
+   --  The dequantised coefficients of a block, of a macroblock (16 luma, 8 chroma and the luma DC block) and of the
+   --  macroblocks of a row.
+   type Block_Coeffs is array (0 .. 15) of Integer;
+   type MB_Coeffs is array (0 .. 24) of Block_Coeffs;
+   type Row_Coeffs is array (Natural range <>) of MB_Coeffs;
+   type Row_Coeffs_Access is access Row_Coeffs;
+   type Row_Coeffs_List is array (0 .. Worker_Pools.Max_Helpers) of Row_Coeffs_Access;
+
    type VP8_Decoder is new Codec_Decoder with record
       Track          : Videolib.Tracks.Track_Info;
       Account        : Memory_Budget.Account;
@@ -125,6 +133,8 @@ private
       Pool_Bytes     : Byte_Count := 0;
       Grid           : MB_Grid_Access;
       Grid_Bytes     : Byte_Count := 0;
+      --  With helper tasks: the coefficients of the rows being decoded, one for each task that may decode one.
+      Row_Stores     : Row_Coeffs_List := [others => null];
       Has_Key        : Boolean := False;
       Last_Slot      : Picture_Slot := 0;
       Golden_Slot    : Picture_Slot := 0;

@@ -10,6 +10,8 @@
   are unchanged.
 - With `Workers` above 1, MJPEG pictures are decoded side by side: up to `Workers` at a time, delivered in order
   with at most `Workers` - 1 delayed. `Decoders.Catch_Up` completes the pictures under way without ending the input.
+- With `Workers` above 1, the VP8 and VP9 loop filters run while the frame is still being decoded, and VP8
+  reconstructs macroblock rows in parallel. A VP8 frame's work is charged before it is decoded.
 - `Limits.Max_Workers` is 4 by default; it was 2. Decoders and playback sessions use four tasks by
   default (`Workers` of `Decoders.Configure` and `Session_Options.Decode_Workers`, which were 1).
 - An asynchronous session leaves `Buffering` when the end of the stream arrives while the last frame is shown. A
