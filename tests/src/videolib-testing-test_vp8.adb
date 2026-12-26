@@ -196,7 +196,7 @@ package body Videolib.Testing.Test_VP8 is
       if S /= Ok then
          return "open: " & Status_Image (S);
       end if;
-      Decoders.Configure (D, Readers.Inspect (R).Tracks.First_Element, IVF, Defaults, S);
+      Decoders.Configure (D, Readers.Inspect (R).Tracks.First_Element, IVF, Defaults, S, Workers => 1);
       if S /= Ok then
          return "configure: " & Status_Image (S);
       end if;
@@ -334,7 +334,7 @@ package body Videolib.Testing.Test_VP8 is
    begin
       Readers.Open_Memory (R, Data, Readers.Default_Options, Bounds, S);
       Check_Status (S, Ok, Label & ": open");
-      Decoders.Configure (D, Video_Track (R), Readers.Container (R), Bounds, S, Token);
+      Decoders.Configure (D, Video_Track (R), Readers.Container (R), Bounds, S, Token, Workers => 1);
       Check_Status (S, Ok, Label & ": configure");
    end Open_Pair;
 
@@ -831,7 +831,7 @@ package body Videolib.Testing.Test_VP8 is
             Readers.Open (R, Src, Readers.Default_Options, Defaults, S);
             Check_Status (S, Ok, "forward-only open, reads of" & Chunk'Image);
             Check (not Readers.Can_Seek (R), "forward-only input is not seekable");
-            Decoders.Configure (D, Video_Track (R), IVF, Defaults, S);
+            Decoders.Configure (D, Video_Track (R), IVF, Defaults, S, Workers => 1);
             Check_Stream (R, D, Fix.References, 44, 30, IVF_Time'Access, "reads of" & Chunk'Image);
             Seeking.Seek_Frame (N, R, D, 0, Readers.Exact_At_Or_After, F, Res, S);
             Check_Status (S, Not_Seekable, "no seeking without a seekable source");
@@ -1040,7 +1040,7 @@ package body Videolib.Testing.Test_VP8 is
       if S /= Ok then
          return;
       end if;
-      Decoders.Configure (D, Readers.Inspect (R).Tracks.First_Element, IVF, Defaults, S);
+      Decoders.Configure (D, Readers.Inspect (R).Tracks.First_Element, IVF, Defaults, S, Workers => 1);
       if S /= Ok then
          return;
       end if;

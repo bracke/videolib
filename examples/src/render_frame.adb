@@ -109,8 +109,9 @@ begin
          Fail ("no decodable video track");
          return;
       end if;
+      --  One worker: a single frame is wanted, as soon as its packet is decoded.
       Videolib.Decoders.Configure (Decoder, Track, Videolib.Readers.Inspect (Reader).Container,
-                                   Videolib.Limits.Default_Limits, Status);
+                                   Videolib.Limits.Default_Limits, Status, Workers => 1);
    end;
    loop
       exit when Status /= Ok;

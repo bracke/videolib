@@ -8,6 +8,11 @@
   of fixed length, whose bounds are checked once per run and which the compiler turns into vector instructions
   (`Videolib.Internal.Row_Kernels`, `Sample_Filters`, `Edge_Filters`). Every check stays enabled and the samples
   are unchanged.
+- With `Workers` above 1, MJPEG pictures are decoded side by side: up to `Workers` at a time, delivered in order
+  with at most `Workers` - 1 delayed. `Decoders.Catch_Up` completes the pictures under way without ending the input.
+- `Limits.Max_Workers` is 4 by default; it was 2. Decoders and playback sessions use four tasks by
+  default (`Workers` of `Decoders.Configure` and `Session_Options.Decode_Workers`, which were 1).
+- Seeking and playback deliver the frames a decoder had queued before a failure found by `Submit` or `Drain`.
 - VP9 blocks without coefficients are no longer transformed, and those with only a first one take a short path.
 - The FFV1 range decoder selects its next state without branches, and samples need no division.
 - `Colour.Has_Rows` and `Colour.To_RGBA` convert rows; they replace the type `Colour.Lookup`, `Prepare_Lookup`

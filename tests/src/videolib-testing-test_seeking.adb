@@ -113,7 +113,7 @@ package body Videolib.Testing.Test_Seeking is
       end if;
       Readers.Open_Memory (R, Data, Options, Bounds, S);
       Check_Status (S, Ok, "open");
-      Decoders.Configure (D, Video_Track (R, Id), Readers.Container (R), Bounds, S);
+      Decoders.Configure (D, Video_Track (R, Id), Readers.Container (R), Bounds, S, Workers => 1);
       Check_Status (S, Ok, "configure");
    end Open_Pair;
 
@@ -451,7 +451,7 @@ package body Videolib.Testing.Test_Seeking is
       Videolib.Sources.Open_Adapter (Source, Adapter'Access, (others => <>), Defaults, S);
       Readers.Open (R, Source, Readers.Default_Options, Defaults, S);
       Check_Status (S, Ok, "forward-only open");
-      Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S);
+      Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S, Workers => 1);
       for Mode of All_Modes loop
          Seeking.Seek_Frame (N, R, D, 80 * Ms, Mode, F, Result, S);
          Check_Status (S, Videolib.Not_Seekable, "forward-only " & Mode'Image);
@@ -695,7 +695,7 @@ package body Videolib.Testing.Test_Seeking is
             Defaults, S);
          Readers.Open (R, Source, Readers.Default_Options, Defaults, S);
          Check_Status (S, Ok, Label & ": open");
-         Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S);
+         Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S, Workers => 1);
          Opened := Adapter.Calls;
          Adapter.Served := 0;
          Adapter.Fail_At := (if Fail_At > 0 then Opened + Fail_At else 0);

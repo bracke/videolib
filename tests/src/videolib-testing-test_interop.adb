@@ -245,7 +245,7 @@ package body Videolib.Testing.Test_Interop is
                         Check (Caps.Binding_Support (Kind_Of (Item.Box), Codec_Of (Item.Kind)) = Caps.Verified,
                                Item.Name.all & ": the binding is verified");
                         if Found then
-                           Decoders.Configure (D, Track, Readers.Container (R), Defaults, S);
+                           Decoders.Configure (D, Track, Readers.Container (R), Defaults, S, Workers => 1);
                            Check_Status (S, Ok, Item.Name.all & ": configure");
                            while S = Ok loop
                               Readers.Next_Packet (R, P, S);

@@ -57,6 +57,14 @@ package Videolib.Internal.Codecs is
       Sink   : in out Frame_Sink'Class;
       Status : out Status_Code) is abstract;
 
+   --  Emit the frames of all packets decoded ahead by helper tasks; the stream goes on. A codec that finishes every
+   --  packet in Decode has none. Frames held back for reordering stay.
+   procedure Catch_Up
+     (Codec  : in out Codec_Decoder;
+      Env    : in out Environment;
+      Sink   : in out Frame_Sink'Class;
+      Status : out Status_Code);
+
    --  Drop all state; the configuration stays.
    procedure Reset (Codec : in out Codec_Decoder; Env : in out Environment) is abstract;
 

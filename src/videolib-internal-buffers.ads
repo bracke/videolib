@@ -19,12 +19,17 @@ package Videolib.Internal.Buffers is
    --  The null buffer.
    function Null_Buffer return Shared_Buffer;
 
-   --  Reserve and allocate Length bytes (zero-filled) from Account.
+   --  The bookkeeping charged with every buffer, so that a flood of empty buffers is charged too.
+   Overhead : constant Byte_Count := 64;
+
+   --  Reserve and allocate Length bytes (zero-filled) from Account. With Reserved the caller has already
+   --  reserved Length + Overhead bytes there: the buffer takes that charge over, and on failure releases it.
    procedure Allocate
-     (Item    : out Shared_Buffer;
-      Account : Memory_Budget.Account;
-      Length  : Byte_Count;
-      Status  : out Status_Code);
+     (Item     : out Shared_Buffer;
+      Account  : Memory_Budget.Account;
+      Length   : Byte_Count;
+      Status   : out Status_Code;
+      Reserved : Boolean := False);
 
    --  Allocate and fill from Data.
    procedure Allocate_Copy

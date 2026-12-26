@@ -173,9 +173,10 @@ package Videolib.Playback is
    --  @field Audio An audio track whose packets Next_Audio delivers; No_Track for video only (the default).
    --  @field Audio_Clock The clock policy while audio is delivered.
    --  @field Audio_Stall Nanoseconds without a report after which an audio-master consumer counts as stalled.
-   --  @field Decode_Workers The tasks that decode one picture, the decoding task included (Videolib.Decoders):
+   --  @field Decode_Workers The tasks that decode at the same time, the decoding task included (Videolib.Decoders):
    --  1 is the serial reference path. The session's tasks, the asynchronous worker and the decoder's
-   --  Decode_Workers - 1 helpers, may not exceed Bounds.Max_Workers (Over_Limit at Open).
+   --  Decode_Workers - 1 helpers, may not exceed Bounds.Max_Workers (Over_Limit at Open): with Max_Workers below
+   --  its default, lower Decode_Workers too.
    type Session_Options is record
       Mode                      : Execution_Mode := Synchronous;
       Video                     : Track_Id := No_Track;
@@ -188,7 +189,7 @@ package Videolib.Playback is
       Audio                     : Track_Id := No_Track;
       Audio_Clock               : Audio_Clock_Policy := Video_Clock;
       Audio_Stall               : Tick := 250_000_000;
-      Decode_Workers            : Positive := 1;
+      Decode_Workers            : Positive := 4;
    end record;
 
    --  The default options: synchronous, default track, no loop, every frame shown.

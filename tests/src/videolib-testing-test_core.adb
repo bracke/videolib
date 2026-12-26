@@ -331,7 +331,7 @@ package body Videolib.Testing.Test_Core is
       Track.Codec := Other_Video;
       Videolib.Decoders.Submit (D, Fake_Packet ('P', 1, 0), S);
       Check_Status (S, Invalid_State, "submit before configure");
-      Videolib.Decoders.Configure (D, Track, Unknown_Container, Bounds, S);
+      Videolib.Decoders.Configure (D, Track, Unknown_Container, Bounds, S, Workers => 1);
       Check (S = Ok and then Videolib.Decoders.State (D) = Videolib.Decoders.Ready, "configured");
       Videolib.Decoders.Submit (D, Fake_Packet ('P', 1, 0), S);
       Check_Status (S, Ok, "first packet");
@@ -407,7 +407,7 @@ package body Videolib.Testing.Test_Core is
          D : Videolib.Decoders.Decoder;
       begin
          Videolib.Decoders.Configure (D, Raw_Track (Gray_8, 4, 4), Unknown_Container, Videolib.Limits.Default_Limits,
-                                      S);
+                                      S, Workers => 1);
          Videolib.Decoders.Submit (D, P, S);
          Videolib.Decoders.Receive (D, F, S);
          Check_Status (S, Ok, "raw frame");
@@ -422,7 +422,8 @@ package body Videolib.Testing.Test_Core is
          D : Videolib.Decoders.Decoder;
       begin
          Videolib.Decoders.Configure (D, Raw_Track (Gray_8, 4, 4), Unknown_Container,
-                                      (Videolib.Limits.Default_Limits with delta Max_Session_Memory => 32), S);
+                                      (Videolib.Limits.Default_Limits with delta Max_Session_Memory => 32), S,
+                                      Workers => 1);
          Videolib.Decoders.Submit (D, P, S);
          Check_Status (S, Over_Limit, "bounded exhaustion");
          Videolib.Decoders.Accounting (D, Live, Peak);

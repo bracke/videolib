@@ -24,15 +24,12 @@ package body Videolib.Internal.Buffers is
 
    function Null_Buffer return Shared_Buffer is (Ada.Finalization.Controlled with Cell => null, Count => null);
 
-   --  The cost charged for Length bytes: the bytes plus a fixed bookkeeping overhead, so that a flood of
-   --  empty buffers is charged too.
-   Overhead : constant Byte_Count := 64;
-
    procedure Allocate
-     (Item    : out Shared_Buffer;
-      Account : Memory_Budget.Account;
-      Length  : Byte_Count;
-      Status  : out Status_Code)
+     (Item     : out Shared_Buffer;
+      Account  : Memory_Budget.Account;
+      Length   : Byte_Count;
+      Status   : out Status_Code;
+      Reserved : Boolean := False)
    is
       Charge : Byte_Count;
    begin
@@ -42,7 +39,11 @@ package body Videolib.Internal.Buffers is
          return;
       end if;
       Charge := Length + Overhead;
-      Memory_Budget.Reserve (Account, Charge, Status);
+      if Reserved then
+         Status := Ok;
+      else
+         Memory_Budget.Reserve (Account, Charge, Status);
+      end if;
       if Status /= Ok then
          return;
       end if;

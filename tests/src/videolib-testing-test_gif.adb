@@ -81,7 +81,7 @@ package body Videolib.Testing.Test_GIF is
       if Status /= Ok then
          return;
       end if;
-      Videolib.Decoders.Configure (D, Track_Of (R), GIF, Bounds, Status);
+      Videolib.Decoders.Configure (D, Track_Of (R), GIF, Bounds, Status, Workers => 1);
       if Status /= Ok then
          return;
       end if;
@@ -322,7 +322,7 @@ package body Videolib.Testing.Test_GIF is
    begin
       Read_Packets (Encode (A), Packets, S);
       Videolib.Readers.Open_Memory (R, Encode (A), Videolib.Readers.Default_Options, Defaults, S);
-      Videolib.Decoders.Configure (D, Track_Of (R), GIF, Defaults, S);
+      Videolib.Decoders.Configure (D, Track_Of (R), GIF, Defaults, S, Workers => 1);
       Check_Status (S, Ok, "configure");
       for K in 1 .. 4 loop
          Videolib.Decoders.Submit (D, Packets (K), S);
@@ -390,7 +390,7 @@ package body Videolib.Testing.Test_GIF is
                            others => <>));
          Videolib.Readers.Open_Memory (R, Encode (B), Videolib.Readers.Default_Options, Defaults, S);
          Check_Status (S, Ok, "truncated LZW: open");
-         Videolib.Decoders.Configure (D, Track_Of (R), GIF, Defaults, S);
+         Videolib.Decoders.Configure (D, Track_Of (R), GIF, Defaults, S, Workers => 1);
          Videolib.Readers.Next_Packet (R, P, S);
          Check_Status (S, Ok, "truncated LZW: framing intact");
          Videolib.Decoders.Submit (D, P, S);
@@ -448,7 +448,7 @@ package body Videolib.Testing.Test_GIF is
       begin
          Options.Token := Token;
          Videolib.Readers.Open_Memory (R, Full, Options, Defaults, S);
-         Videolib.Decoders.Configure (D, Track_Of (R), GIF, Defaults, S, Decoder_Token);
+         Videolib.Decoders.Configure (D, Track_Of (R), GIF, Defaults, S, Decoder_Token, Workers => 1);
          Videolib.Readers.Next_Packet (R, P, S);
          Videolib.Decoders.Submit (D, P, S);
          Videolib.Decoders.Receive (D, F, S);
@@ -472,9 +472,11 @@ package body Videolib.Testing.Test_GIF is
       begin
          Big.Images.Append (Image'(Width => 2, Height => 2, Pixels => Index_Pattern (2, 2, 2), others => <>));
          Videolib.Readers.Open_Memory (R, Encode (Big), Videolib.Readers.Default_Options, Defaults, S);
-         Videolib.Decoders.Configure (D, Track_Of (R), GIF, (Defaults with delta Max_Session_Memory => 2_000_000), S);
+         Videolib.Decoders.Configure (D, Track_Of (R), GIF, (Defaults with delta Max_Session_Memory => 2_000_000), S,
+                                      Workers => 1);
          Check_Status (S, Over_Limit, "memory: reservation beyond the session limit");
-         Videolib.Decoders.Configure (D, Track_Of (R), GIF, (Defaults with delta Max_Session_Memory => 8_000_000), S);
+         Videolib.Decoders.Configure (D, Track_Of (R), GIF, (Defaults with delta Max_Session_Memory => 8_000_000), S,
+                                      Workers => 1);
          Check_Status (S, Ok, "memory: within the limit");
          Videolib.Decoders.Accounting (D, Live, Peak);
          Check (Live >= 512 * 512 * 9 and then Peak <= 8_000_000, "memory: giflib storage accounted");
@@ -506,7 +508,7 @@ package body Videolib.Testing.Test_GIF is
       end loop;
 
       Videolib.Readers.Open_Memory (R, Data, Videolib.Readers.Default_Options, Defaults, S);
-      Videolib.Decoders.Configure (D, Track_Of (R), GIF, Defaults, S);
+      Videolib.Decoders.Configure (D, Track_Of (R), GIF, Defaults, S, Workers => 1);
       Drain_Reader (R, D, Frames, S);
       Check_Status (S, End_Of_Stream, "first pass");
       Check_Frames (Frames, A, 1, "first pass");
@@ -551,7 +553,7 @@ package body Videolib.Testing.Test_GIF is
          Videolib.Readers.Open (R2, Source, Videolib.Readers.Default_Options, Defaults, S);
          Check_Status (S, Ok, "forward-only open");
          Check (not Videolib.Readers.Inspect (R2).Seekable, "forward-only is not seekable");
-         Videolib.Decoders.Configure (D2, Track_Of (R2), GIF, Defaults, S);
+         Videolib.Decoders.Configure (D2, Track_Of (R2), GIF, Defaults, S, Workers => 1);
          Frames.Clear;
          Drain_Reader (R2, D2, Frames, S);
          Check_Status (S, End_Of_Stream, "forward-only end");

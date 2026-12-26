@@ -28,7 +28,7 @@ File content never raises a limit.
 | `Max_Index_Entries` | 1,000,000 | same | every index (Y4M frame index now) |
 | `Max_Probe_Read_Bytes` | 64 MiB | 16 MiB | added to the reader's work budget for opening |
 | `Max_Seek_Scan_Bytes`, `Max_Seek_Scan_Packets` | 128 MiB, 8192 | 16 MiB, 8192 | packet scans while seeking without an index (M4+); packets and bytes of frame pre-roll per `Videolib.Seeking` call, all backward-step attempts together (M9) |
-| `Max_Workers`, `Max_Events` | 2, 256 | same | tasks (M10, M18): an asynchronous session's worker plus a decoder's `Workers - 1` helper tasks (VP8, VP9, FFV1), all started at Open or Configure and joined by Close, never one per frame or block; Over_Limit beyond it; queued events (at most 256; Progress and Frame_Dropped coalesced, essential events refuse commands with Need_Output) |
+| `Max_Workers`, `Max_Events` | 4, 256 | same | tasks (M10, M18): an asynchronous session's worker plus a decoder's `Workers - 1` helper tasks (VP8, VP9, FFV1, MJPEG), all started at Open or Configure and joined by Close, never one per frame or block; Over_Limit beyond it; queued events (at most 256; Progress and Frame_Dropped coalesced, essential events refuse commands with Need_Output) |
 | `Max_Work_Units` | 250 million | 1 million | every operation's work budget |
 
 ## Memory accounting

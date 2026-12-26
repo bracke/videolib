@@ -142,7 +142,9 @@ package body Videolib.Thumbnails is
            Videolib.Metadata.Find_Track (Videolib.Readers.Inspect (Reader), Video, Found);
       begin
          if Found then
-            Videolib.Decoders.Configure (Decoder, Track, Videolib.Readers.Container (Reader), Bounds, Status, Token);
+            --  One picture is wanted: helpers would start on pictures nobody needs.
+            Videolib.Decoders.Configure
+              (Decoder, Track, Videolib.Readers.Container (Reader), Bounds, Status, Token, Workers => 1);
          else
             Status := Unsupported_Codec;
          end if;

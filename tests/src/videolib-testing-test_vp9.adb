@@ -205,7 +205,7 @@ package body Videolib.Testing.Test_VP9 is
       if S /= Ok then
          return "open: " & Status_Image (S);
       end if;
-      Decoders.Configure (D, Video_Track (R), Readers.Container (R), Bounds, S);
+      Decoders.Configure (D, Video_Track (R), Readers.Container (R), Bounds, S, Workers => 1);
       if S /= Ok then
          return "configure: " & Status_Image (S);
       end if;
@@ -386,7 +386,7 @@ package body Videolib.Testing.Test_VP9 is
    begin
       Readers.Open_Memory (R, Data, Readers.Default_Options, Bounds, S);
       Check_Status (S, Ok, Label & ": open");
-      Decoders.Configure (D, Video_Track (R), Readers.Container (R), Bounds, S, Token);
+      Decoders.Configure (D, Video_Track (R), Readers.Container (R), Bounds, S, Token, Workers => 1);
       Check_Status (S, Ok, Label & ": configure");
    end Open_Pair;
 
@@ -550,7 +550,7 @@ package body Videolib.Testing.Test_VP9 is
       begin
          Readers.Open_File (R, Path ("vp90-2-13-largescaling.webm"), Readers.Default_Options, Defaults, S);
          Check_Status (S, Ok, "large scaling: open");
-         Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S);
+         Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S, Workers => 1);
          Readers.Next_Packet (R, P, S);
          Decoders.Submit (D, P, S);
          Check_Status (S, Over_Limit, "large scaling beyond Max_Side");
@@ -585,7 +585,7 @@ package body Videolib.Testing.Test_VP9 is
          begin
             Readers.Open_File (R, Path (Name), Readers.Default_Options, Defaults, S);
             Check_Status (S, Ok, Name & ": open");
-            Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S);
+            Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S, Workers => 1);
             Check_Status (S, Ok, Name & ": configure");
             loop
                Readers.Next_Packet (R, P, S);
@@ -828,7 +828,7 @@ package body Videolib.Testing.Test_VP9 is
                begin
                   Readers.Open_File (R, Path (Name), Readers.Default_Options, Defaults, S);
                   if S = Ok then
-                     Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S);
+                     Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S, Workers => 1);
                   end if;
                   if S = Ok then
                      loop
@@ -1040,7 +1040,7 @@ package body Videolib.Testing.Test_VP9 is
       begin
          Readers.Open_Memory (R, Data, Readers.Default_Options, Defaults, S);
          Check_Status (S, Ok, "open");
-         Decoders.Configure (D, Video_Track (R), Readers.Container (R), Bounds, S, Token);
+         Decoders.Configure (D, Video_Track (R), Readers.Container (R), Bounds, S, Token, Workers => 1);
          if S /= Ok then
             return S;
          end if;

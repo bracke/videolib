@@ -77,7 +77,7 @@ package body Videolib.Testing.Test_AVI is
          Status := Unsupported_Codec;
          return;
       end if;
-      Videolib.Decoders.Configure (D, Track, AVI, Bounds, Status);
+      Videolib.Decoders.Configure (D, Track, AVI, Bounds, Status, Workers => 1);
       if Status /= Ok then
          return;
       end if;
@@ -706,7 +706,8 @@ package body Videolib.Testing.Test_AVI is
                Videolib.Readers.Default_Options, Defaults, S);
             Check_Status (S, Ok, "open");
             Videolib.Decoders.Configure
-              (D, Videolib.Metadata.Find_Track (Videolib.Readers.Inspect (R), 1, Found), AVI, Defaults, S);
+              (D, Videolib.Metadata.Find_Track (Videolib.Readers.Inspect (R), 1, Found), AVI, Defaults, S,
+               Workers => 1);
             Check_Status (S, Ok, "configure");
             Videolib.Readers.Next_Packet (R, P, S);
             Check_Status (S, Ok, "packet");
@@ -740,7 +741,7 @@ package body Videolib.Testing.Test_AVI is
          Videolib.Readers.Default_Options, Defaults, Status);
       Check_Status (Status, Ok, Label & ": open");
       Videolib.Decoders.Configure
-        (D, Videolib.Metadata.Find_Track (Videolib.Readers.Inspect (R), 1, Found), AVI, Defaults, Status);
+        (D, Videolib.Metadata.Find_Track (Videolib.Readers.Inspect (R), 1, Found), AVI, Defaults, Status, Workers => 1);
       Check_Status (Status, Ok, Label & ": configure");
       Videolib.Readers.Next_Packet (R, P, Status);
       Check_Status (Status, Ok, Label & ": packet");

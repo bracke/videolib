@@ -1611,7 +1611,7 @@ package body Videolib.Testing.Test_MP4 is
       if not Found then
          return;
       end if;
-      Decoders.Configure (D, T, Readers.Container (R), Defaults, S);
+      Decoders.Configure (D, T, Readers.Container (R), Defaults, S, Workers => 1);
       Check_Status (S, Ok, Label & ": configure");
       loop
          Readers.Next_Packet (R, P, S);
@@ -2036,7 +2036,7 @@ package body Videolib.Testing.Test_MP4 is
                   --  Exact seeks to every tenth frame land on the golden picture.
                   Readers.Open_Memory (R, Data, Readers.Default_Options, Defaults, S);
                   Track := Videolib.Metadata.Find_Track (Readers.Inspect (R), Readers.Selected_Video (R), Found);
-                  Decoders.Configure (D, Track, Readers.Container (R), Defaults, S);
+                  Decoders.Configure (D, Track, Readers.Container (R), Defaults, S, Workers => 1);
                   Check_Status (S, Ok, Label & ": configure for seeking");
                   declare
                      Fix_Times : Got_Vectors.Vector;

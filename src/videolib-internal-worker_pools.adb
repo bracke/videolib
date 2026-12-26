@@ -20,6 +20,16 @@ package body Videolib.Internal.Worker_Pools is
          Error_Part := Natural'Last;
       end Offer;
 
+      procedure Extend is
+      begin
+         Total := Total + 1;
+      end Extend;
+
+      procedure Truncate is
+      begin
+         Total := Next;
+      end Truncate;
+
       entry Take (Work : out Job_Access; Part : out Natural; Stopping : out Boolean)
         when Stopped or else (Current /= null and then Next < Total) is
       begin
@@ -172,6 +182,44 @@ package body Videolib.Internal.Worker_Pools is
          Reraise_Occurrence (Occurrence);
       end if;
    end Execute;
+
+   procedure Open_Stream (Item : in out Pool; Work : aliased in out Job'Class) is
+   begin
+      --  Work'Unchecked_Access: the helpers drop the job before Close_Stream returns, which the caller calls
+      --  while the job still exists.
+      Item.Control.Offer (Work'Unchecked_Access, 0);
+   end Open_Stream;
+
+   procedure Add_Part (Item : in out Pool) is
+   begin
+      Item.Control.Extend;
+   end Add_Part;
+
+   procedure Run_Next_Part (Item : in out Pool) is
+      Work       : Job_Access;
+      Part       : Natural;
+      Found      : Boolean;
+      Failed     : Boolean;
+      Occurrence : Exception_Occurrence;
+   begin
+      Item.Control.Try_Take (Work, Part, Found);
+      if Found then
+         Run_Part (Work, Part, Failed, Occurrence);
+         Item.Control.Finish (Part, Failed, Occurrence);
+      end if;
+   end Run_Next_Part;
+
+   procedure Close_Stream (Item : in out Pool) is
+      Failed     : Boolean;
+      Occurrence : Exception_Occurrence;
+   begin
+      Item.Control.Truncate;
+      Item.Control.Await;
+      Item.Control.Failure (Failed, Occurrence);
+      if Failed then
+         Reraise_Occurrence (Occurrence);
+      end if;
+   end Close_Stream;
 
    procedure Stop (Item : in out Pool) is
    begin

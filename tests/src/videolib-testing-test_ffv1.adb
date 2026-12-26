@@ -256,7 +256,7 @@ package body Videolib.Testing.Test_FFV1 is
       if Final /= Ok then
          return;
       end if;
-      Decoders.Configure (D, Video_Track (R), Readers.Container (R), Bounds, Final);
+      Decoders.Configure (D, Video_Track (R), Readers.Container (R), Bounds, Final, Workers => 1);
       if Final /= Ok then
          Detail := Ada.Strings.Unbounded.To_Unbounded_String (Last_Detail (D));
          return;
@@ -399,7 +399,7 @@ package body Videolib.Testing.Test_FFV1 is
          begin
             if Data /= null then
                Packets_Of (Data.all, Track, Container, Payloads, Infos);
-               Decoders.Configure (D, Track, Container, Defaults, S);
+               Decoders.Configure (D, Track, Container, Defaults, S, Workers => 1);
                Check_Status (S, Ok, Tag & ": configure");
 
                --  Multiple slices decode in any frame; key frames reset the context state, so decoding
@@ -551,7 +551,7 @@ package body Videolib.Testing.Test_FFV1 is
                   Readers.Open_Memory (R, Data.all, Readers.Default_Options, Defaults, S);
                   Check_Status (S, Ok, Tag & ": open");
                   Check (Readers.Can_Seek (R), Tag & ": seekable");
-                  Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S);
+                  Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S, Workers => 1);
                   Check_Status (S, Ok, Tag & ": configure");
                   for Mode in Readers.Seek_Mode loop
                      for I in 0 .. Item.Frames - 1 loop
@@ -659,7 +659,7 @@ package body Videolib.Testing.Test_FFV1 is
       for B of Bytes loop
          Track.Codec_Private.Append (B);
       end loop;
-      Decoders.Configure (D, Track, From, Bounds, S);
+      Decoders.Configure (D, Track, From, Bounds, S, Workers => 1);
       Detail := Ada.Strings.Unbounded.To_Unbounded_String (Last_Detail (D));
       Decoders.Close (D);
       return S;
@@ -820,7 +820,7 @@ package body Videolib.Testing.Test_FFV1 is
             begin
                if Data /= null then
                   Packets_Of (Data.all, Track, Container, Payloads, Infos);
-                  Decoders.Configure (D, Track, Container, Defaults, S);
+                  Decoders.Configure (D, Track, Container, Defaults, S, Workers => 1);
                   Check_Status (S, Ok, Item.Name.all & ": configure");
                   for Round in 1 .. 25 loop
                      for I in Payloads.First_Index .. Payloads.Last_Index loop
@@ -902,7 +902,7 @@ package body Videolib.Testing.Test_FFV1 is
                         for B of Original loop
                            T2.Codec_Private.Append (B);
                         end loop;
-                        Decoders.Configure (D, T2, Container, Defaults, S);
+                        Decoders.Configure (D, T2, Container, Defaults, S, Workers => 1);
                         if S = Ok then
                            for I in Payloads.First_Index .. Payloads.Last_Index loop
                               Submit (D, Payloads (I), Infos (I), F, Got, S);

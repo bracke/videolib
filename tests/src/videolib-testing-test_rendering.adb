@@ -776,7 +776,7 @@ package body Videolib.Testing.Test_Rendering is
          Videolib.Readers.Open_Memory (R, Data, Videolib.Readers.Default_Options, Videolib.Limits.Default_Limits, S);
          Videolib.Decoders.Configure
            (D, Videolib.Metadata.Find_Track (Videolib.Readers.Inspect (R), Videolib.Readers.Selected_Video (R), Found),
-            GIF, Videolib.Limits.Default_Limits, S);
+            GIF, Videolib.Limits.Default_Limits, S, Workers => 1);
          Videolib.Readers.Next_Packet (R, P, S);
          Videolib.Decoders.Submit (D, P, S);
          Videolib.Decoders.Receive (D, F, S);
@@ -811,7 +811,7 @@ package body Videolib.Testing.Test_Rendering is
             Videolib.Readers.Default_Options, Videolib.Limits.Default_Limits, S);
          Track := Videolib.Metadata.Find_Track
            (Videolib.Readers.Inspect (R), Videolib.Readers.Selected_Video (R), Found);
-         Videolib.Decoders.Configure (D, Track, Y4M, Videolib.Limits.Default_Limits, S);
+         Videolib.Decoders.Configure (D, Track, Y4M, Videolib.Limits.Default_Limits, S, Workers => 1);
          Videolib.Readers.Next_Packet (R, P, S);
          Videolib.Decoders.Submit (D, P, S);
          Videolib.Decoders.Receive (D, F, S);

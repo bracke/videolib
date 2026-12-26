@@ -13,6 +13,9 @@ private with Ada.Finalization;
 --
 --  An exception raised by a part does not stop the others; once all have finished, Execute re-raises the
 --  occurrence of the lowest-numbered part that raised. A pool is used by one task at a time.
+--
+--  A stream is a job whose parts are added one by one while earlier ones run (Open_Stream, Add_Part,
+--  Close_Stream): the caller goes on in the meantime, and learns through a Progress when a part is done.
 package Videolib.Internal.Worker_Pools is
 
    --  The most helper tasks a pool may run (Videolib.Limits.Hard_Maxima.Max_Workers).
@@ -49,11 +52,29 @@ package Videolib.Internal.Worker_Pools is
    --  @param Parts The part count.
    procedure Execute (Item : in out Pool; Work : aliased in out Job'Class; Parts : Natural);
 
+   --  Begin a job without parts yet. Until Close_Stream the pool runs nothing else.
+   --  @param Item The pool; it has helpers and no open stream.
+   --  @param Work The job; it must outlive the stream, and its parts must not raise.
+   procedure Open_Stream (Item : in out Pool; Work : aliased in out Job'Class)
+   with Pre => Helpers (Item) > 0;
+
+   --  Add the stream's next part (0, 1, ...); a free helper takes it.
+   --  @param Item The pool; a stream is open.
+   procedure Add_Part (Item : in out Pool);
+
+   --  Run the lowest part no task has taken yet, if there is one, on the calling task.
+   --  @param Item The pool; a stream is open.
+   procedure Run_Next_Part (Item : in out Pool);
+
+   --  End the stream: parts no task has taken are dropped, and the running ones are waited for.
+   --  @param Item The pool; a stream is open.
+   procedure Close_Stream (Item : in out Pool);
+
    --  Stop and join the helper tasks. Idempotent.
    --  @param Item The pool.
    procedure Stop (Item : in out Pool);
 
-   --  The highest number of parts one Execute call ran at the same time, since Start.
+   --  The highest number of parts one Execute call or stream ran at the same time, since Start.
    --  @param Item The pool.
    --  @return The count (1 on the serial path once a part ran).
    function Peak_Concurrency (Item : Pool) return Natural;
@@ -94,6 +115,10 @@ private
    protected type Dispatcher is
       --  Offer a job of Parts parts.
       procedure Offer (Work : Job_Access; Parts : Natural);
+      --  Add one part to the current job.
+      procedure Extend;
+      --  Drop the parts of the current job that no task has taken.
+      procedure Truncate;
       --  Take the next part of the current job, or learn that the pool stops.
       entry Take (Work : out Job_Access; Part : out Natural; Stopping : out Boolean);
       --  Take the next part without waiting; Found is False when none is left.

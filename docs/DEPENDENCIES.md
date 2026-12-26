@@ -13,7 +13,7 @@ reviewed ones. Publication needs released versions or pinned Git revisions in pl
 |---|---|---|---|---|---|
 | `gnat_native` | =15.2.1 | Alire toolchain | GPL-3.0 with GCC runtime exception | compiler and Ada runtime | toolchain |
 | `imagelib` | 0.1.0-dev | b327a26d4fe10f7bb74295f3708f525a6e5b5c49 | MIT | RGBA image type, Scale/Fit at the presentation boundary (M8) | Ada only (`src/`); its Python files under `tests/` and `tools/` are development scripts of that repository, not built or linked |
-| `jpeglib` | 0.1.0-dev | 8d67db9b8d07c306d5e6250e44ed67f3162cfba2 | MIT | MJPEG frames (M4) | Ada only; `config/*.h` are Alire-generated headers, not compiled |
+| `jpeglib` | 0.1.0-dev | e66fcfc309d47e63cf882f4d2f4b338e8e54d6dd | MIT | MJPEG frames (M4) | Ada only; `config/*.h` are Alire-generated headers, not compiled |
 | `giflib` | 0.1.0-dev | 5e32483138acb54cfe2c1e54c01e698ef38d8ff3 | MIT | GIF animation (M5) | Ada only |
 | `audiolib` | 0.1.0-dev | 8818962ab000cd451b08f777db1036e64f2504ce | MIT | audio decoding: PCM, FLAC, Vorbis, Opus (M22; owner decision 2026-12-26) | Ada only, no dependency but the toolchain; its tools run FFmpeg only offline to make test oracles, never from the library |
 | `zlib` | 0.1.0 | c6cee13f1ee50335819f40b6e2936dfaaa3d07c3 | MIT | transitive (imagelib); Matroska zlib content compression if implemented | Ada only; imports the C library calls `utimes` and `rename` of the operating system in `src/platform/posix` (no foreign source) |

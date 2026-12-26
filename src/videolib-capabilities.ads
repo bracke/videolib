@@ -28,7 +28,7 @@ package Videolib.Capabilities is
    --  @enum Audio_Decoding Decoding audio tracks through audiolib (Videolib.Audio, Next_Audio_Samples).
    --  @enum Fragmented_MP4 Local fragmented MP4.
    --  @enum Parallel_Decoding Decoder helper tasks (VP9 tile columns and loop-filter phases, the VP8 loop
-   --  filter's row wavefront, FFV1 slices) with the serial decode's results.
+   --  filter's row wavefront, FFV1 slices, MJPEG pictures) with the serial decode's results.
    type Feature is
      (Packet_Reading, Packet_Seeking, Frame_Seeking, Thumbnails, RGBA_Rendering, Synchronous_Playback,
       Asynchronous_Playback, Subtitle_Cues, Audio_Packets, Audio_Decoding, Fragmented_MP4, Parallel_Decoding);

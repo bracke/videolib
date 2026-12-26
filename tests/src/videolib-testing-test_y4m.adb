@@ -77,7 +77,7 @@ package body Videolib.Testing.Test_Y4M is
       Videolib_Fixtures.Y4M_Planes (Chroma, W, H, Planes, CW, CH);
       Videolib.Readers.Open_Memory (R, Data, Videolib.Readers.Default_Options, Defaults, S);
       Check_Status (S, Ok, Label & ": open");
-      Videolib.Decoders.Configure (D, First_Track (R), Y4M, Defaults, S);
+      Videolib.Decoders.Configure (D, First_Track (R), Y4M, Defaults, S, Workers => 1);
       Check_Status (S, Ok, Label & ": configure");
       loop
          Videolib.Readers.Next_Packet (R, P, S);
@@ -206,7 +206,7 @@ package body Videolib.Testing.Test_Y4M is
       Videolib.Readers.Open (R, Src, Videolib.Readers.Default_Options, Defaults, S);
       Check_Status (S, Ok, "forward-only open with 5-byte reads");
       Check (not Videolib.Readers.Can_Seek (R), "forward-only input is not seekable");
-      Videolib.Decoders.Configure (D, First_Track (R), Y4M, Defaults, S);
+      Videolib.Decoders.Configure (D, First_Track (R), Y4M, Defaults, S, Workers => 1);
       loop
          Videolib.Readers.Next_Packet (R, P, S);
          exit when S /= Ok;
@@ -303,7 +303,7 @@ package body Videolib.Testing.Test_Y4M is
                begin
                   Track.Video.Raw_Row_Alignment := Alignment;
                   Track.Video.Raw_Bottom_Up := Bottom_Up;
-                  Videolib.Decoders.Configure (D, Track, Unknown_Container, Defaults, S);
+                  Videolib.Decoders.Configure (D, Track, Unknown_Container, Defaults, S, Workers => 1);
                   Check_Status (S, Ok, Label & ": configure");
                   Videolib.Packets.Create (P, (Track => 1, others => <>), Data, 1_000_000, S);
                   Videolib.Decoders.Submit (D, P, S);
@@ -357,7 +357,7 @@ package body Videolib.Testing.Test_Y4M is
       S     : Status_Code;
    begin
       Track.Video.Raw_Swap_Chroma := True;
-      Videolib.Decoders.Configure (D, Track, Unknown_Container, Defaults, S);
+      Videolib.Decoders.Configure (D, Track, Unknown_Container, Defaults, S, Workers => 1);
       --  Y Y Y Y, then V, then U as stored by YV12.
       Videolib.Packets.Create (P, (Track => 1, others => <>), [10, 11, 12, 13, 200, 100], 1_000, S);
       Videolib.Decoders.Submit (D, P, S);
@@ -367,7 +367,7 @@ package body Videolib.Testing.Test_Y4M is
              "YV12 chroma planes reordered to U, V");
       Videolib.Decoders.Close (D);
       Track := Raw_Track (YUYV_422, 5, 2);
-      Videolib.Decoders.Configure (D, Track, Unknown_Container, Defaults, S);
+      Videolib.Decoders.Configure (D, Track, Unknown_Container, Defaults, S, Workers => 1);
       Check_Status (S, Malformed, "odd-width YUY2 refused at configuration");
    end YV12_Order;
 
@@ -462,7 +462,7 @@ package body Videolib.Testing.Test_Y4M is
                   end loop;
                end;
             else
-               Videolib.Decoders.Configure (D, First_Track (R), Y4M, Defaults, S);
+               Videolib.Decoders.Configure (D, First_Track (R), Y4M, Defaults, S, Workers => 1);
                loop
                   Videolib.Readers.Next_Packet (R, P, S);
                   exit when S /= Ok;

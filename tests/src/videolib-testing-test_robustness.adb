@@ -449,7 +449,7 @@ package body Videolib.Testing.Test_Robustness is
          F      : Videolib.Frames.Frame;
          Status : Status_Code;
       begin
-         Videolib.Decoders.Configure (D, Track, Kind, Bounds, Status);
+         Videolib.Decoders.Configure (D, Track, Kind, Bounds, Status, Workers => 1);
          if Status /= Ok then
             return Status;
          end if;

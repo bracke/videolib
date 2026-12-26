@@ -48,7 +48,8 @@ package Videolib_Benchmark_Cases is
    function Cases return Case_List;
 
    --  Whether the decoder of a codec has a parallel path (and so is measured with several workers).
-   function Parallel (Codec : Codec_Kind) return Boolean is (Codec in VP8_WebM | VP9_WebM | VP9_MP4 | FFV1_Matroska);
+   function Parallel (Codec : Codec_Kind) return Boolean is
+     (Codec in MJPEG_AVI | VP8_WebM | VP9_WebM | VP9_MP4 | FFV1_Matroska);
 
    function Codec_Label (Codec : Codec_Kind) return String is
      (case Codec is

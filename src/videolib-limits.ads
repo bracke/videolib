@@ -61,7 +61,7 @@ package Videolib.Limits is
       Max_Probe_Read_Bytes       : Byte_Count := 64 * 1024 * 1024;
       Max_Seek_Scan_Bytes        : Byte_Count := 128 * 1024 * 1024;
       Max_Seek_Scan_Packets      : Natural_64 := 8_192;
-      Max_Workers                : Positive := 2;
+      Max_Workers                : Positive := 4;
       Max_Events                 : Positive := 256;
       Max_Work_Units             : Natural_64 := 250_000_000;
       Max_Subtitle_Bytes         : Byte_Count := 16 * 1024 * 1024;

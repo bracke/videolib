@@ -5,6 +5,7 @@ with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with GNAT.MD5;
+with Jpeglib.Encoding;
 with Videolib.Capabilities;
 with Videolib.Decoders;
 with Videolib.Diagnostics;
@@ -15,11 +16,14 @@ with Videolib.Packets;
 with Videolib.Pixel_Formats;
 with Videolib.Playback;
 with Videolib.Readers;
+with Videolib.Seeking;
 with Videolib.Tracks;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
+with Videolib_Fixtures.AVI;
 with Videolib_Fixtures.External;
 with Videolib_Fixtures.FFV1;
+with Videolib_Fixtures.JPEG;
 
 --  M18: the parallel paths give the serial results, the worker bound holds, and sustained playback keeps its
 --  memory and queues bounded.
@@ -136,7 +140,9 @@ package body Videolib.Testing.Test_Parallel is
    --  Decode Data with Workers and record, in order, every frame (digest, layout, time, key flag), every
    --  status that is not Ok, the decoder's failure and its diagnostics. After Close, nothing may stay charged
    --  and no helper may run.
-   function Decode (Data : Byte_Array; Workers : Positive) return Outcome is
+   function Decode
+     (Data : Byte_Array; Workers : Positive; Bounds : Videolib.Limits.Limit_Set := Test_Parallel.Bounds) return Outcome
+   is
       R      : Readers.Reader;
       D      : Decoders.Decoder;
       P      : Videolib.Packets.Packet;
@@ -335,6 +341,294 @@ package body Videolib.Testing.Test_Parallel is
       Check (Most_Parallel > 1, "FFV1 slices ran in parallel (peak" & Most_Parallel'Image & ")");
    end FFV1_Parallel;
 
+   ------------------------------------------------------------------------------------------------------------
+   --  MJPEG: pictures side by side.
+
+   type Position_List is array (Positive range <>) of Positive;
+
+   package AVI renames Videolib_Fixtures.AVI;
+   package JPEG renames Videolib_Fixtures.JPEG;
+
+   JPEG_Width  : constant := 320;
+   JPEG_Height : constant := 240;
+
+   --  What the pictures of a test stream are, in turn.
+   --  @enum Good A 4:2:0 picture.
+   --  @enum Other_Format A 4:4:4 picture.
+   --  @enum Cut A 4:2:0 picture that ends in its scan.
+   --  @enum Other_Cut A 4:4:4 picture that ends in its scan: the format is refused before the damage is met.
+   --  @enum Other_Size A picture of another size.
+   --  @enum Garbage No picture.
+   type Content is (Good, Other_Format, Cut, Other_Cut, Other_Size, Garbage);
+
+   --  An MJPEG AVI file with Count pictures, all Good but number Odd_At (from 1; 0 for none), which is Odd.
+   function MJPEG_File (Count : Positive; Odd_At : Natural := 0; Odd : Content := Good) return Byte_Array is
+      Chunks : AVI.Chunk_Vectors.Vector;
+
+      function Payload (Kind : Content; Frame : Natural) return Byte_Array is
+      begin
+         case Kind is
+            when Good =>
+               return JPEG.Picture (JPEG_Width, JPEG_Height, Frame);
+            when Other_Format =>
+               return JPEG.Picture (JPEG_Width, JPEG_Height, Frame,
+                                    Subsampling => Jpeglib.Encoding.Subsampling_444);
+            when Cut | Other_Cut =>
+               declare
+                  Whole : constant Byte_Array := Payload ((if Kind = Cut then Good else Other_Format), Frame);
+               begin
+                  return Whole (Whole'First .. Whole'Last - Whole'Length / 4);
+               end;
+            when Other_Size =>
+               return JPEG.Picture (JPEG_Width / 2, JPEG_Height, Frame);
+            when Garbage =>
+               return [1 .. 40 => 16#5A#];
+         end case;
+      end Payload;
+   begin
+      for N in 1 .. Count loop
+         Chunks.Append
+           (AVI.Chunk'(Stream => 0,
+                       Data   => AVI.From (Payload ((if N = Odd_At then Odd else Good), N - 1)),
+                       Key    => True));
+      end loop;
+      return AVI.Build_Bytes
+        ([1 => (Compression => "MJPG", Width => JPEG_Width, Height => JPEG_Height, others => <>)], Chunks,
+         (Index => AVI.Relative_Idx1, others => <>));
+   end MJPEG_File;
+
+   --  The lines of a trace that do not depend on when a frame or a failure is reported: the configuration, the
+   --  frames, and the final status with its diagnostics.
+   function Essence (Trace : Unbounded_String) return String is
+      Text   : constant String := To_String (Trace);
+      Result : Unbounded_String;
+      From   : Positive := Text'First;
+   begin
+      for K in Text'Range loop
+         if Text (K) = ASCII.LF then
+            declare
+               Line : constant String := Text (From .. K);
+            begin
+               if Starts (Line, "frame ") or else Starts (Line, "failure ") or else Starts (Line, "configure ")
+                 or else Starts (Line, "open ")
+               then
+                  Append (Result, Line);
+               end if;
+            end;
+            From := K + 1;
+         end if;
+      end loop;
+      return To_String (Result);
+   end Essence;
+
+   --  Decode an MJPEG file serially and with 2 to Many workers; the frames, the failure after them and its
+   --  diagnostics must be the same. Returns the serial decode.
+   function Compare_Delayed
+     (Data : Byte_Array; Label : String; Limits : Videolib.Limits.Limit_Set := Bounds) return Outcome
+   is
+      Serial : constant Outcome := Decode (Data, 1, Limits);
+   begin
+      Check (Serial.Retained = 0 and then Serial.Helpers = 0, Label & ": the serial decode");
+      for Workers in 2 .. Many loop
+         declare
+            Other : constant Outcome := Decode (Data, Workers, Limits);
+         begin
+            Check (Essence (Other.Trace) = Essence (Serial.Trace),
+                   Label & ":" & Workers'Image & " workers differ from the serial decode:" & ASCII.LF
+                   & Essence (Other.Trace) & "serial:" & ASCII.LF & Essence (Serial.Trace));
+            Check (Other.Retained = 0, Label & ":" & Workers'Image & " workers release their memory");
+            Check (Other.Helpers = Workers - 1, Label & ": helper tasks for" & Workers'Image & " workers");
+            Check (Other.Peak <= Workers, Label & ": at most one picture per task");
+            Most_Parallel := Natural'Max (Most_Parallel, Other.Peak);
+         end;
+      end loop;
+      return Serial;
+   end Compare_Delayed;
+
+   procedure MJPEG_Parallel (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Count : constant := 14;
+      Whole : constant Byte_Array := MJPEG_File (Count);
+      Seen  : Outcome;
+   begin
+      Most_Parallel := 0;
+      Seen := Compare_Delayed (Whole, "MJPEG");
+      Check (Seen.Frames = Count, "every picture decodes:" & Seen.Frames'Image);
+      Check (Most_Parallel > 1, "MJPEG pictures ran in parallel (peak" & Most_Parallel'Image & ")");
+      for Few in 1 .. 4 loop
+         Seen := Compare_Delayed (MJPEG_File (Few), "MJPEG," & Few'Image & " pictures");
+         Check (Seen.Frames = Few, "a short stream is drained");
+      end loop;
+      --  An odd picture stops the stream after the pictures before it, wherever it is.
+      for Odd in Content range Other_Format .. Garbage loop
+         for Place of Position_List'[1, 2, 3, 6, Count] loop
+            Seen := Compare_Delayed (MJPEG_File (Count, Place, Odd), "MJPEG " & Odd'Image & Place'Image);
+            Check (Seen.Frames = (if Place = 1 and then Odd = Other_Format then 1 else Place - 1),
+                   Odd'Image & Place'Image & ": frames before it:" & Seen.Frames'Image);
+         end loop;
+      end loop;
+      for K in 1 .. 12 loop
+         declare
+            Damaged : Byte_Array := Whole;
+            At_Byte : constant Byte_Offset := Whole'First + Whole'Length * Byte_Offset (K) / 13;
+         begin
+            Damaged (At_Byte) := 16#FF#;
+            Damaged (At_Byte + 1) := 16#D9#;
+            Seen := Compare_Delayed (Damaged, "MJPEG damaged at" & At_Byte'Image);
+         end;
+      end loop;
+   end MJPEG_Parallel;
+
+   --  With less memory than the pictures of every worker can need, fewer are decoded at a time, down to one,
+   --  and the results stay those of the serial decode.
+   procedure MJPEG_Memory (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Data   : constant Byte_Array := MJPEG_File (8);
+      Seen   : Outcome;
+      Served : Natural := 0;
+   begin
+      for Quarters in 6 .. 56 loop
+         --  From too little for one picture to more than enough for Many.
+         Seen := Compare_Delayed
+           (Data, "MJPEG in" & Quarters'Image & " quarters of a megabyte",
+            (Bounds with delta Max_Session_Memory => Byte_Count (Quarters) * 262_144));
+         if Seen.Frames = 8 then
+            Served := Served + 1;
+         end if;
+      end loop;
+      Check (Served in 20 .. 50, "both refused and served:" & Served'Image);
+   end MJPEG_Memory;
+
+   --  Reset, Close and cancellation with pictures under way; seeking and playback with helpers.
+   procedure MJPEG_Interrupted (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Count : constant := 14;
+      Data  : constant Byte_Array := MJPEG_File (Count);
+      R     : Readers.Reader;
+      D     : Decoders.Decoder;
+      P     : Videolib.Packets.Packet;
+      F     : Frames.Frame;
+      S     : Status_Code;
+      Found : Boolean;
+      Live, Peak : Byte_Count;
+      Token : constant Videolib.Limits.Cancellation_Token := Videolib.Limits.New_Token;
+
+      procedure Feed (Pictures : Positive; Received : out Natural) is
+      begin
+         Received := 0;
+         for K in 1 .. Pictures loop
+            Readers.Next_Packet (R, P, S);
+            Check_Status (S, Ok, "packet");
+            Decoders.Submit (D, P, S);
+            Check_Status (S, Ok, "submit");
+            loop
+               Decoders.Receive (D, F, S);
+               exit when S /= Ok;
+               Received := Received + 1;
+               Frames.Release (F);
+            end loop;
+         end loop;
+      end Feed;
+
+      Got : Natural;
+   begin
+      Readers.Open_Memory (R, Data, Readers.Default_Options, Bounds, S);
+      Check_Status (S, Ok, "open");
+      declare
+         Track : constant Videolib.Tracks.Track_Info :=
+           Videolib.Metadata.Find_Track (Readers.Inspect (R), Readers.Selected_Video (R), Found);
+      begin
+         Decoders.Configure (D, Track, Readers.Container (R), Bounds, S, Token, Workers => Many);
+      end;
+      Check_Status (S, Ok, "configure");
+      Feed (Many - 1, Got);
+      Check (Got = 0, "the first Workers - 1 pictures are under way:" & Got'Image);
+      Feed (3, Got);
+      Check (Got = 3, "then each packet gives a frame:" & Got'Image);
+      Decoders.Catch_Up (D, S);
+      Check_Status (S, Ok, "catch up");
+      Check (Decoders.Queued (D) = Many - 1, "every picture under way is done:" & Decoders.Queued (D)'Image);
+      Got := 0;
+      loop
+         Decoders.Receive (D, F, S);
+         exit when S /= Ok;
+         Got := Got + 1;
+         Frames.Release (F);
+      end loop;
+      Check (S = Need_Input and then Got = Many - 1, "their frames, and the input goes on:" & Got'Image);
+      Decoders.Catch_Up (D, S);
+      Check (S = Ok and then Decoders.Queued (D) = 0, "nothing more to catch up with");
+      Feed (1, Got);
+      Check (Got = 0, "decoding ahead again");
+      Decoders.Reset (D, S);
+      Check_Status (S, Ok, "reset with pictures under way");
+      Decoders.Accounting (D, Live, Peak);
+      P := Videolib.Packets.Null_Packet;
+      Check (Live = 0, "Reset releases the pictures under way:" & Live'Image);
+      Feed (Many, Got);
+      Check (Got = 1, "from the start again after Reset:" & Got'Image);
+      Videolib.Limits.Cancel (Token);
+      Readers.Next_Packet (R, P, S);
+      Decoders.Submit (D, P, S);
+      Check_Status (S, Cancelled, "cancelled with pictures under way");
+      Decoders.Catch_Up (D, S);
+      Check_Status (S, Invalid_State, "a failed decoder does not catch up");
+      Decoders.Close (D);
+      Decoders.Accounting (D, Live, Peak);
+      Check (Live = 0 and then Decoders.Helper_Tasks (D) = 0, "Close releases everything:" & Live'Image);
+      Readers.Close (R);
+
+      --  Seeking to every frame, and playing to the end of a stream that breaks: as with one worker.
+      declare
+         Broken : constant Byte_Array := MJPEG_File (Count, Count - 1, Cut);
+
+         function Visit (Workers : Positive) return String is
+            Result  : Unbounded_String;
+            Nav     : Videolib.Seeking.Navigator;
+            Reader  : Readers.Reader;
+            Decoder : Decoders.Decoder;
+            Placed  : Readers.Seek_Result;
+            Status  : Status_Code;
+            Frame   : Frames.Frame;
+
+            procedure Note is
+            begin
+               Append (Result, Status_Image (Status) & " " & (if Status = Ok then Frame_Digest (Frame) else "")
+                       & ASCII.LF);
+            end Note;
+         begin
+            Readers.Open_Memory (Reader, Broken, Readers.Default_Options, Bounds, Status);
+            Decoders.Configure
+              (Decoder, Videolib.Metadata.Find_Track (Readers.Inspect (Reader), Readers.Selected_Video (Reader), Found),
+               Readers.Container (Reader), Bounds, Status, Workers => Workers);
+            for K in reverse 0 .. 7 loop
+               Videolib.Seeking.Seek_Frame
+                 (Nav, Reader, Decoder, Tick (K) * 40_000_000, Readers.Exact_At_Or_After, Frame, Placed, Status,
+                  Bounds);
+               Note;
+            end loop;
+            loop
+               Videolib.Seeking.Step_Forward (Nav, Reader, Decoder, Frame, Status, Bounds);
+               Note;
+               exit when Status /= Ok;
+            end loop;
+            Frames.Release (Frame);
+            Decoders.Close (Decoder);
+            Readers.Close (Reader);
+            return To_String (Result);
+         end Visit;
+
+         Serial : constant String := Visit (1);
+      begin
+         Check (Ada.Strings.Fixed.Count (Serial, "ok ") = 8 + Count - 3,
+                "seeks and steps before the damage: " & Serial);
+         for Workers in 2 .. Many loop
+            Check (Visit (Workers) = Serial,
+                   "seeks and steps with" & Workers'Image & " workers: " & Visit (Workers) & "serial: " & Serial);
+         end loop;
+      end;
+   end MJPEG_Interrupted;
+
    procedure Worker_Bounds (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Raw : constant Byte_Array := Videolib_Fixtures.Y4M_Stream (16, 16, "420jpeg", 25, 1, 4);
@@ -367,9 +661,16 @@ package body Videolib.Testing.Test_Parallel is
          Check (Decoders.Helper_Tasks (D) = Many, "Workers - 1 helpers");
          Decoders.Close (D);
          Check (Decoders.Helper_Tasks (D) = 0, "Close joins them");
-         Decoders.Configure (D, Track, Readers.Container (R), Videolib.Limits.Default_Limits, S, Workers => 3);
-         Check_Status (S, Ok, "the default limits allow two helpers");
+         Decoders.Configure (D, Track, Readers.Container (R), Videolib.Limits.Default_Limits, S);
+         Check_Status (S, Ok, "the default workers within the default limits");
+         Check (Decoders.Helper_Tasks (D) = 3, "four workers by default");
          Decoders.Close (D);
+         Decoders.Configure (D, Track, Readers.Container (R), Videolib.Limits.Default_Limits, S, Workers => 5);
+         Check_Status (S, Ok, "the default limits allow four helpers");
+         Check (Decoders.Helper_Tasks (D) = 4, "four helpers run");
+         Decoders.Close (D);
+         Decoders.Configure (D, Track, Readers.Container (R), Videolib.Limits.Default_Limits, S, Workers => 6);
+         Check_Status (S, Over_Limit, "the default limits refuse a fifth helper");
          Decoders.Configure (D, Track, Readers.Container (R), (Bounds with delta Max_Workers => 1), S,
                              Workers => 3);
          Check_Status (S, Over_Limit, "Max_Workers 1 allows one helper");
@@ -398,6 +699,14 @@ package body Videolib.Testing.Test_Parallel is
          Check_Status (S, Ok, "synchronous: Max_Workers helpers");
          Check (Playback.Tasks (Session) = Many, "the decoder's helpers");
          Playback.Close (Session);
+         --  The default options decode with four tasks, within the default limits in both modes.
+         for Mode in Playback.Execution_Mode loop
+            Playback.Open_Memory (Session, Data, S, (Playback.Default_Options with delta Mode => Mode));
+            Check_Status (S, Ok, "default options, " & Mode'Image);
+            Check (Playback.Tasks (Session) = (if Playback."=" (Mode, Playback.Asynchronous) then 4 else 3),
+                   "the default tasks, " & Mode'Image & ":" & Playback.Tasks (Session)'Image);
+            Playback.Close (Session);
+         end loop;
       end;
    end Worker_Bounds;
 
@@ -510,6 +819,10 @@ package body Videolib.Testing.Test_Parallel is
                         "M18-01 VP9 tile columns and loop-filter phases match the serial decode");
       Register_Routine (T, VP8_Parallel'Access, "M18-01 VP8 loop-filter wavefront matches the serial decode");
       Register_Routine (T, FFV1_Parallel'Access, "M18-01 FFV1 slices match the serial decode");
+      Register_Routine (T, MJPEG_Parallel'Access, "M18-01 MJPEG pictures side by side match the serial decode");
+      Register_Routine (T, MJPEG_Memory'Access, "M18-01 MJPEG pictures side by side within any memory limit");
+      Register_Routine (T, MJPEG_Interrupted'Access,
+                        "M18-01 MJPEG pictures under way: reset, close, cancellation, seeking");
       Register_Routine (T, Worker_Bounds'Access, "M18-01 worker bound, helper tasks and joining");
       Register_Routine (T, Sustained_Playback'Access,
                         "M18-02 sustained playback: bounded memory and queues, nothing retained");

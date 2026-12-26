@@ -1,3 +1,4 @@
+with Ada.Exceptions;
 with Ada.Task_Attributes;
 with Ada.Unchecked_Deallocation;
 with Jpeglib.Decoding;
@@ -19,6 +20,7 @@ package body Videolib.Internal.Codecs.MJPEG is
    use type Ada.Streams.Stream_Element_Array;
    use type Jpeglib.Encoded_Color_Model;
    use type Jpeglib.Errors.Error_Code;
+   use type Worker_Pools.Pool_Access;
    use Videolib.Pixel_Formats;
    use Videolib.Diagnostics;
 
@@ -89,16 +91,28 @@ package body Videolib.Internal.Codecs.MJPEG is
    --  Cancellation: jpeglib's Continue callback reads the decoding task's work budget.
    ----------------------------------------------------------------------------------------------------------
 
-   No_Budget : constant Work_Budget.Budget := (others => <>);
+   --  Set to make the pictures under way stop.
+   type Flag is new Boolean with Atomic;
+   type Flag_Access is access all Flag;
 
-   package Budget_Attributes is new Ada.Task_Attributes (Work_Budget.Budget, No_Budget);
+   type Watch is record
+      Work      : Work_Budget.Budget;
+      Abandoned : Flag_Access := null;
+   end record;
+
+   No_Watch : constant Watch := (others => <>);
+
+   package Watch_Attributes is new Ada.Task_Attributes (Watch, No_Watch);
 
    function Keep_Going return Boolean is
-      Item   : Work_Budget.Budget := Budget_Attributes.Value;
+      Item   : Watch := Watch_Attributes.Value;
       Status : Status_Code := Ok;
    begin
-      Work_Budget.Check (Item, Status);
-      Budget_Attributes.Set_Value (Item);
+      if Item.Abandoned /= null and then Boolean (Item.Abandoned.all) then
+         return False;
+      end if;
+      Work_Budget.Check (Item.Work, Status);
+      Watch_Attributes.Set_Value (Item);
       return Status = Ok;
    end Keep_Going;
 
@@ -269,6 +283,51 @@ package body Videolib.Internal.Codecs.MJPEG is
 
    ----------------------------------------------------------------------------------------------------------
 
+   ----------------------------------------------------------------------------------------------------------
+   --  Pictures under way.
+   ----------------------------------------------------------------------------------------------------------
+
+   --  One picture: what its decode needs, and what came of it.
+   type Picture is limited record
+      Item      : Videolib.Packets.Packet;
+      --  Its own diagnostics and work count, and the decoder's account and limits.
+      Env       : Environment;
+      --  The bytes reserved for it that it has not drawn yet.
+      Pledge    : Byte_Count := 0;
+
+      Status    : Status_Code := Ok;
+      --  Whether the output format was reached, with the diagnostics there were by then.
+      Formatted : Boolean := False;
+      Early     : Natural := 0;
+      Format    : Pixel_Format := Gray_8;
+      Depth     : Positive := 8;
+      Layout    : Frame_Layout;
+      Storage   : Buffers.Shared_Buffer;
+      Colour    : Videolib.Colour.Colour_Description;
+      --  A programming error to raise when its turn comes.
+      Raised    : Boolean := False;
+      Error     : Ada.Exceptions.Exception_Occurrence;
+   end record;
+
+   type Picture_Array is array (Natural range <>) of Picture;
+
+   --  Picture N, counted from the first after Configure or Reset, is in slot N mod (Last + 1), and is decoded once
+   --  Done has N + 1 for its slot. Pictures Collected .. Started - 1 are under way.
+   type Picture_Ring (Last : Natural) is limited new Worker_Pools.Job with record
+      Width, Height : Natural := 0;
+      Slots         : Picture_Array (0 .. Last);
+      Done          : Worker_Pools.Progress (Last);
+      Started       : Natural := 0;
+      Collected     : Natural := 0;
+      Streaming     : Boolean := False;
+      Abandoned     : aliased Flag := False;
+   end record;
+
+   --  Decode picture Part, on whichever task; raises nothing.
+   overriding procedure Run (Item : in out Picture_Ring; Part : Natural);
+
+   procedure Free is new Ada.Unchecked_Deallocation (Picture_Ring, Ring_Access);
+
    overriding procedure Configure
      (Codec  : in out MJPEG_Decoder;
       Track  : Videolib.Tracks.Track_Info;
@@ -293,6 +352,8 @@ package body Videolib.Internal.Codecs.MJPEG is
       Codec.Height := V.Coded_Height;
       Codec.Format_Known := False;
       Codec.Track := Track;
+      Codec.Pool := Env.Pool;
+      Codec.Ring := new Picture_Ring (Last => (if Env.Pool = null then 0 else Worker_Pools.Helpers (Env.Pool.all)));
       Status := Ok;
    end Configure;
 
@@ -303,16 +364,13 @@ package body Videolib.Internal.Codecs.MJPEG is
 
    type Plane_Storage is array (1 .. 3) of Jpeglib.Streams.Byte_Array_Access;
 
-   overriding procedure Decode
-     (Codec  : in out MJPEG_Decoder;
-      Item   : Videolib.Packets.Packet;
-      Env    : in out Environment;
-      Sink   : in out Frame_Sink'Class;
-      Status : out Status_Code)
-   is
+   --  Decode P in the calling task. Everything it needs is in P; Abandoned stops it.
+   procedure Decode_Picture (P : in out Picture; Width, Height : Natural; Abandoned : Flag_Access) is
+      Env    : Environment renames P.Env;
+      Status : Status_Code renames P.Status;
+
       Payload     : Buffers.Shared_Buffer;
       First, Last : Byte_Offset;
-      P_Info      : constant Videolib.Packets.Packet_Info := Videolib.Packets.Info (Item);
       Pic         : Picture_Summary;
       Insert      : Boolean := False;
 
@@ -322,9 +380,17 @@ package body Videolib.Internal.Codecs.MJPEG is
       Decoder     : Jpeglib.Decoding.Decoder;
       Started     : Boolean := False;
       Charged     : Byte_Count := 0;
+      Drawn       : Byte_Count := 0;
 
+      --  Charge Bytes until Clean_Up: from what was reserved for the picture while that lasts.
       procedure Charge (Bytes : Byte_Count) is
       begin
+         if Bytes <= P.Pledge then
+            P.Pledge := P.Pledge - Bytes;
+            Drawn := Drawn + Bytes;
+            Status := Ok;
+            return;
+         end if;
          Memory_Budget.Reserve (Env.Account, Bytes, Status);
          if Status = Ok then
             Charged := Charged + Bytes;
@@ -338,14 +404,16 @@ package body Videolib.Internal.Codecs.MJPEG is
             Started := False;
          end if;
          Free (Input_Bytes);
-         for P of Planes loop
-            Free (P);
+         for Plane of Planes loop
+            Free (Plane);
          end loop;
          if Charged > 0 then
             Memory_Budget.Release (Env.Account, Charged);
             Charged := 0;
          end if;
-         Budget_Attributes.Set_Value (No_Budget);
+         P.Pledge := P.Pledge + Drawn;
+         Drawn := 0;
+         Watch_Attributes.Set_Value (No_Watch);
       end Clean_Up;
 
       procedure Failed (Step : Jpeglib.Results.Result) is
@@ -378,7 +446,7 @@ package body Videolib.Internal.Codecs.MJPEG is
          end case;
       end Failed;
    begin
-      Packet_Bridge.Storage_Of (Item, Payload, First, Last);
+      Packet_Bridge.Storage_Of (P.Item, Payload, First, Last);
       Inspect (Payload.Data (First .. Last), Pic, Env, Status);
       if Status /= Ok then
          return;
@@ -391,10 +459,10 @@ package body Videolib.Internal.Codecs.MJPEG is
          Add (Env.Diagnostics, Jpeg_Unsupported_Variant, Detail => "height given by a DNL marker");
          Status := Unsupported_Feature;
          return;
-      elsif Pic.Width /= Codec.Width or else Pic.Height /= Codec.Height then
+      elsif Pic.Width /= Width or else Pic.Height /= Height then
          Add (Env.Diagnostics, Jpeg_Geometry_Changed,
               Detail => "picture" & Natural'Image (Pic.Width) & " x" & Natural'Image (Pic.Height)
-                        & " in a" & Natural'Image (Codec.Width) & " x" & Natural'Image (Codec.Height) & " track");
+                        & " in a" & Natural'Image (Width) & " x" & Natural'Image (Height) & " track");
          Status := Unsupported_Feature;
          return;
       elsif Pic.Precision > 12 or else Pic.Precision < 2 then
@@ -415,8 +483,8 @@ package body Videolib.Internal.Codecs.MJPEG is
 
       --  Choose the output format.
       declare
-         W      : constant Natural := Codec.Width;
-         H      : constant Natural := Codec.Height;
+         W      : constant Natural := Width;
+         H      : constant Natural := Height;
          Deep   : constant Boolean := Pic.Precision > 8;
          Format : Pixel_Format := Gray_8;
          Native : Boolean := True;
@@ -487,7 +555,8 @@ package body Videolib.Internal.Codecs.MJPEG is
                Available : constant Byte_Count := (if Limit > Live then Limit - Live else 0);
                Wanted    : constant Byte_Count :=
                  Work_Per_Sample * Byte_Count (W) * Byte_Count (H) * Byte_Count (Pic.Components) + Work_Slack;
-               Cap       : constant Byte_Count := Byte_Count'Min (Wanted, Available);
+               Cap       : constant Byte_Count :=
+                 (if P.Pledge >= Wanted then Wanted else Byte_Count'Min (Wanted, Available));
                Bound     : constant Jpeglib.Limits.Limit_Set :=
                  (Jpeglib.Limits.Default_Limits with delta
                     Max_Width             => Jpeglib.Image_Width (Natural'Max (W, 1)),
@@ -515,7 +584,7 @@ package body Videolib.Internal.Codecs.MJPEG is
                   Clean_Up;
                   return;
                end if;
-               Budget_Attributes.Set_Value (Env.Work);
+               Watch_Attributes.Set_Value ((Env.Work, Abandoned));
                Jpeglib.Streams.Open (Input, Jpeglib.Streams.Const_Byte_Array_Access (Input_Bytes));
                Jpeglib.Decoding.Initialize (Decoder, Input'Access, Options, Bound);
                Started := True;
@@ -537,16 +606,14 @@ package body Videolib.Internal.Codecs.MJPEG is
                   Format := RGB_24;
                   Depth := 8;
                end if;
-               if Codec.Format_Known and then (Format /= Codec.Format or else Depth /= Codec.Depth) then
-                  Add (Env.Diagnostics, Codec_Format_Changed, Detail => "MJPEG picture format changed");
-                  Clean_Up;
-                  Status := Unsupported_Feature;
-                  return;
-               end if;
+               P.Format := Format;
+               P.Depth := Depth;
+               P.Early := Env.Diagnostics.Count;
+               P.Formatted := True;
 
                declare
-                  Layout  : Frame_Layout;
-                  Storage : Buffers.Shared_Buffer;
+                  Layout  : Frame_Layout renames P.Layout;
+                  Storage : Buffers.Shared_Buffer renames P.Storage;
                   Per     : constant Natural := (if Depth > 8 then 2 else 1);
                begin
                   Compute_Layout (Format, W, H, Depth, Output_Alignment, Layout, Status);
@@ -554,7 +621,15 @@ package body Videolib.Internal.Codecs.MJPEG is
                      Clean_Up;
                      return;
                   end if;
-                  Buffers.Allocate (Storage, Env.Account, Layout.Total_Bytes, Status);
+                  declare
+                     Need : constant Byte_Count := Layout.Total_Bytes + Buffers.Overhead;
+                     Paid : constant Boolean := Need <= P.Pledge;
+                  begin
+                     if Paid then
+                        P.Pledge := P.Pledge - Need;
+                     end if;
+                     Buffers.Allocate (Storage, Env.Account, Layout.Total_Bytes, Status, Reserved => Paid);
+                  end;
                   if Status /= Ok then
                      Clean_Up;
                      return;
@@ -635,43 +710,24 @@ package body Videolib.Internal.Codecs.MJPEG is
                      end loop;
                   end;
 
-                  declare
-                     Info   : Videolib.Frames.Frame_Info;
-                     V      : Videolib.Tracks.Video_Description renames Codec.Track.Video;
-                     Coded  : Videolib.Colour.Colour_Description;
-                     Origin : constant Videolib.Colour.Value_Source :=
-                       (if Pic.JFIF or else Pic.AVI1 then Videolib.Colour.From_Codec else Videolib.Colour.Assumed);
-                  begin
-                     if Format /= RGB_24 then
-                        --  JFIF YCbCr: full-range BT.601 with centred chroma.
-                        Coded.Sample_Range := Videolib.Colour.Full_Range;
-                        Coded.Range_Source := Origin;
+                  if Format /= RGB_24 then
+                     --  JFIF YCbCr: full-range BT.601 with centred chroma.
+                     declare
+                        Origin : constant Videolib.Colour.Value_Source :=
+                          (if Pic.JFIF or else Pic.AVI1 then Videolib.Colour.From_Codec else Videolib.Colour.Assumed);
+                     begin
+                        P.Colour.Sample_Range := Videolib.Colour.Full_Range;
+                        P.Colour.Range_Source := Origin;
                         if Pic.Components = 3 then
-                           Coded.Matrix := Videolib.Colour.BT601_Matrix;
-                           Coded.Matrix_Source := Origin;
-                           Coded.Location := Videolib.Colour.Center_Location;
-                           Coded.Location_Source := Origin;
+                           P.Colour.Matrix := Videolib.Colour.BT601_Matrix;
+                           P.Colour.Matrix_Source := Origin;
+                           P.Colour.Location := Videolib.Colour.Center_Location;
+                           P.Colour.Location_Source := Origin;
                         end if;
-                     end if;
-                     Info.Layout := Layout;
-                     Info.Visible_Width := W;
-                     Info.Visible_Height := H;
-                     Info.Aspect_Known := V.Aspect_Known;
-                     Info.Sample_Aspect := V.Sample_Aspect;
-                     Info.Display := V.Display;
-                     Info.Interlaced := Videolib.Tracks."=" (V.Scan, Videolib.Tracks.Interlaced);
-                     Info.Colour := Videolib.Colour.Merge (Coded, V.Colour, Env.Diagnostics);
-                     Info.PTS := (if P_Info.PTS.Known then P_Info.PTS else P_Info.DTS);
-                     Info.Duration := P_Info.Duration;
-                     Info.Time_Base := P_Info.Time_Base;
-                     Info.Keyframe := True;
-                     Clean_Up;
-                     Codec.Format_Known := True;
-                     Codec.Format := Format;
-                     Codec.Depth := Depth;
-                     Sink.Emit (Frame_Bridge.Make (Info, Storage));
-                     Status := Ok;
-                  end;
+                     end;
+                  end if;
+                  Clean_Up;
+                  Status := Ok;
                end;
             end;
          exception
@@ -681,7 +737,207 @@ package body Videolib.Internal.Codecs.MJPEG is
                Status := Out_Of_Memory;
          end;
       end;
+   end Decode_Picture;
+
+   overriding procedure Run (Item : in out Picture_Ring; Part : Natural) is
+      Slot : constant Natural := Part mod (Item.Last + 1);
+      P    : Picture renames Item.Slots (Slot);
+   begin
+      begin
+         Decode_Picture (P, Item.Width, Item.Height, Item.Abandoned'Unchecked_Access);
+      exception
+         when E : others =>
+            P.Raised := True;
+            Ada.Exceptions.Save_Occurrence (P.Error, E);
+      end;
+      Memory_Budget.Release (P.Env.Account, P.Pledge);
+      P.Pledge := 0;
+      Worker_Pools.Publish (Item.Done, Slot, Part + 1);
+   end Run;
+
+   --  Finish the oldest picture under way: wait for it, then emit its frame or report why there is none, exactly
+   --  as if it had been decoded here and now.
+   procedure Collect
+     (Codec  : in out MJPEG_Decoder;
+      Env    : in out Environment;
+      Sink   : in out Frame_Sink'Class;
+      Status : out Status_Code)
+   is
+      Ring    : Picture_Ring renames Codec.Ring.all;
+      Slot    : constant Natural := Ring.Collected mod (Ring.Last + 1);
+      P       : Picture renames Ring.Slots (Slot);
+      Reached : Natural;
+
+      --  Add the picture's first Count diagnostics to the decoder's.
+      procedure Report (Count : Natural) is
+      begin
+         for K in 1 .. Count loop
+            Add (Env.Diagnostics, P.Env.Diagnostics.Items (K));
+         end loop;
+      end Report;
+   begin
+      if Ring.Streaming then
+         Worker_Pools.Wait (Ring.Done, Slot, 0, Reached);
+         if Reached <= Ring.Collected then
+            --  Not decoded yet: help with the next picture nobody has taken, if any, rather than just wait.
+            Worker_Pools.Run_Next_Part (Codec.Pool.all);
+            Worker_Pools.Wait (Ring.Done, Slot, Ring.Collected + 1, Reached);
+         end if;
+      end if;
+      Ring.Collected := Ring.Collected + 1;
+
+      if P.Raised then
+         Ada.Exceptions.Reraise_Occurrence (P.Error);
+      end if;
+      if P.Formatted and then Codec.Format_Known and then (P.Format /= Codec.Format or else P.Depth /= Codec.Depth) then
+         Report (P.Early);
+         Add (Env.Diagnostics, Codec_Format_Changed, Detail => "MJPEG picture format changed");
+         Status := Unsupported_Feature;
+      else
+         Report (P.Env.Diagnostics.Count);
+         Status := P.Status;
+      end if;
+      if Status = Ok then
+         declare
+            P_Info : constant Videolib.Packets.Packet_Info := Videolib.Packets.Info (P.Item);
+            V      : Videolib.Tracks.Video_Description renames Codec.Track.Video;
+            Info   : Videolib.Frames.Frame_Info;
+         begin
+            Info.Layout := P.Layout;
+            Info.Visible_Width := Codec.Width;
+            Info.Visible_Height := Codec.Height;
+            Info.Aspect_Known := V.Aspect_Known;
+            Info.Sample_Aspect := V.Sample_Aspect;
+            Info.Display := V.Display;
+            Info.Interlaced := Videolib.Tracks."=" (V.Scan, Videolib.Tracks.Interlaced);
+            Info.Colour := Videolib.Colour.Merge (P.Colour, V.Colour, Env.Diagnostics);
+            Info.PTS := (if P_Info.PTS.Known then P_Info.PTS else P_Info.DTS);
+            Info.Duration := P_Info.Duration;
+            Info.Time_Base := P_Info.Time_Base;
+            Info.Keyframe := True;
+            Codec.Format_Known := True;
+            Codec.Format := P.Format;
+            Codec.Depth := P.Depth;
+            Sink.Emit (Frame_Bridge.Make (Info, P.Storage));
+         end;
+      end if;
+      P.Storage.Clear;
+      P.Item := Videolib.Packets.Null_Packet;
+   end Collect;
+
+   --  Drop the pictures under way, stopping the ones being decoded.
+   procedure Abandon (Codec : in out MJPEG_Decoder) is
+   begin
+      if Codec.Ring = null then
+         return;
+      end if;
+      declare
+         Ring : Picture_Ring renames Codec.Ring.all;
+      begin
+         if Ring.Streaming then
+            Ring.Abandoned := True;
+            Worker_Pools.Close_Stream (Codec.Pool.all);
+            Ring.Abandoned := False;
+            Ring.Streaming := False;
+            Worker_Pools.Reset (Ring.Done);
+         end if;
+         for P of Ring.Slots loop
+            --  A picture no task had taken still holds its reservation.
+            Memory_Budget.Release (P.Env.Account, P.Pledge);
+            P.Pledge := 0;
+            P.Storage.Clear;
+            P.Item := Videolib.Packets.Null_Packet;
+         end loop;
+         Ring.Started := 0;
+         Ring.Collected := 0;
+      end;
+   end Abandon;
+
+   --  The most a picture of Bytes bytes can need at once: its copy with the default tables, jpeglib's working
+   --  storage for three components, the planes it writes and the frame, both up to 16 bits a sample.
+   function Largest_Need (Width, Height : Natural; Bytes : Byte_Count) return Byte_Count is
+     (Bytes + Byte_Count (Default_Huffman_Segment'Length)
+      + 3 * Work_Per_Sample * Byte_Count (Width) * Byte_Count (Height) + Work_Slack
+      + 2 * 6 * Byte_Count (Width) * Byte_Count (Height)
+      + 3 * Output_Alignment * (Byte_Count (Height) + 1) + Buffers.Overhead);
+
+   overriding procedure Decode
+     (Codec  : in out MJPEG_Decoder;
+      Item   : Videolib.Packets.Packet;
+      Env    : in out Environment;
+      Sink   : in out Frame_Sink'Class;
+      Status : out Status_Code)
+   is
+      Ring  : Picture_Ring renames Codec.Ring.all;
+      --  How many pictures may stay under way afterwards.
+      Delay_Most : Natural := Ring.Last;
+      Need       : Byte_Count := 0;
+   begin
+      Status := Ok;
+      if Ring.Last > 0 then
+         Work_Budget.Check (Env.Work, Status);
+         if Status /= Ok then
+            return;
+         end if;
+         Need := Largest_Need (Codec.Width, Codec.Height, Videolib.Packets.Size (Item));
+         loop
+            Memory_Budget.Reserve (Env.Account, Need, Status);
+            exit when Status = Ok;
+            if Ring.Started = Ring.Collected then
+               --  Alone, it takes what it turns out to need, as on the serial path.
+               Need := 0;
+               Delay_Most := 0;
+               exit;
+            end if;
+            Collect (Codec, Env, Sink, Status);
+            if Status /= Ok then
+               return;
+            end if;
+         end loop;
+         if not Ring.Streaming then
+            Worker_Pools.Open_Stream (Codec.Pool.all, Ring);
+            Ring.Streaming := True;
+         end if;
+      end if;
+
+      Ring.Width := Codec.Width;
+      Ring.Height := Codec.Height;
+      declare
+         P : Picture renames Ring.Slots (Ring.Started mod (Ring.Last + 1));
+      begin
+         P.Item := Item;
+         P.Env := Env;
+         P.Env.Diagnostics := Videolib.Diagnostics.Empty;
+         P.Env.Pool := null;
+         P.Pledge := Need;
+         P.Status := Ok;
+         P.Formatted := False;
+         P.Early := 0;
+         P.Colour := (others => <>);
+         P.Raised := False;
+      end;
+      Ring.Started := Ring.Started + 1;
+      if Ring.Streaming then
+         Worker_Pools.Add_Part (Codec.Pool.all);
+      else
+         Ring.Run (Ring.Started - 1);
+      end if;
+
+      Status := Ok;
+      while Status = Ok and then Ring.Started - Ring.Collected > Delay_Most loop
+         Collect (Codec, Env, Sink, Status);
+      end loop;
    end Decode;
+
+   overriding procedure Catch_Up
+     (Codec  : in out MJPEG_Decoder;
+      Env    : in out Environment;
+      Sink   : in out Frame_Sink'Class;
+      Status : out Status_Code) is
+   begin
+      --  Every picture stands alone, so nothing but the pictures under way is held back.
+      Codec.Flush (Env, Sink, Status);
+   end Catch_Up;
 
    overriding procedure Flush
      (Codec  : in out MJPEG_Decoder;
@@ -690,15 +946,21 @@ package body Videolib.Internal.Codecs.MJPEG is
       Status : out Status_Code) is
    begin
       Status := Ok;
+      while Status = Ok and then Codec.Ring.Started > Codec.Ring.Collected loop
+         Collect (Codec, Env, Sink, Status);
+      end loop;
    end Flush;
 
    overriding procedure Reset (Codec : in out MJPEG_Decoder; Env : in out Environment) is
    begin
+      Abandon (Codec);
       Codec.Format_Known := False;
    end Reset;
 
    overriding procedure Close (Codec : in out MJPEG_Decoder) is
    begin
+      Abandon (Codec);
+      Free (Codec.Ring);
       Codec.Format_Known := False;
    end Close;
 

@@ -43,8 +43,10 @@ library applies none.
 resubmit the same packet); `Receive` returns frames in presentation order (`Need_Input` when none is ready);
 `Drain` flushes delayed frames, after which `Receive` ends with `End_Of_Stream`; `Reset` discards state and
 starts a new generation; a fatal error leaves the decoder `Failed` until `Reset`. `Configure (..., Workers)`
-gives VP8, VP9 and FFV1 `Workers - 1` helper tasks (at most `Max_Workers`), started at Configure and joined
-at Close; the frames, statuses and diagnostics are those of one worker, the default.
+gives VP8, VP9, FFV1 and MJPEG `Workers - 1` helper tasks (at most `Max_Workers`), started at
+Configure and joined at Close; both are 4 by default. The frames, statuses and diagnostics are those of one worker. MJPEG decodes whole
+pictures side by side, so up to `Workers - 1` frames come only with later packets, `Catch_Up`
+(which completes the pictures under way) or `Drain`.
 
 ## Frames
 
@@ -103,8 +105,8 @@ due, `Would_Block` when none is due (`Next_Due` says when), `End_Of_Stream` once
 (coalesced), track changes, audio not decoded, discontinuities, dropped displays, repetitions and the end;
 when Max_Events essential events wait, commands answer `Need_Output`. Looping and late-frame dropping happen
 only when the options ask. In `Asynchronous` mode one worker task decodes up to `Ahead_Frames` ahead; the
-frames and their order are those of the synchronous mode. `Decode_Workers` gives the decoder helper tasks;
-the worker and the helpers together are at most `Max_Workers` (`Tasks`). `Close` cancels and joins the worker; frames the
+frames and their order are those of the synchronous mode. `Decode_Workers` (4 by default) gives the
+decoder helper tasks; the worker and the helpers together are at most `Max_Workers` (`Tasks`). `Close` cancels and joins the worker; frames the
 caller kept stay valid. `Accounting` reports the memory still charged.
 
 Audio is a packet boundary (M16) with an optional decoder (M22). `Session_Options.Audio` (or `Select_Audio` later, on

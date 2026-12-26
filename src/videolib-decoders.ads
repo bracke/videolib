@@ -34,12 +34,19 @@ package Videolib.Decoders is
    --  in the new format is received with Format_Changed True. Returned frames are owned by the caller and
    --  stay valid after Reset and Close. A Decoder is used by one task at a time.
    --
-   --  Workers: with Workers = 1 (the default) every picture is decoded on the calling task, the serial
-   --  reference path. With more, a codec that can split a picture along boundaries its specification makes
+   --  Workers: with Workers = 1 every picture is decoded on the calling task, the serial reference path. With
+   --  more (4 by default), a codec that can split a picture along boundaries its specification makes
    --  independent (VP9 tile columns and loop filter superblock phases, VP8 loop filter rows, FFV1 slices) runs
    --  the parts on Workers - 1 helper tasks started at Configure and on the caller, and stops them at Close; no
    --  task is created per frame or block. Decoded samples, times, statuses and diagnostics are the same for
-   --  every worker count. Other codecs start no helper.
+   --  every worker count.
+   --
+   --  Motion JPEG pictures do not depend on each other, so the workers decode up to Workers of them at the same
+   --  time: up to Workers - 1 frames are delayed until later packets, and Drain releases them. The frames,
+   --  their order and the failure after them are those of one worker, but a damaged picture is reported by the
+   --  Submit (or Drain) that comes to its turn, not by the one that took its packet. Each picture under way is
+   --  charged its largest possible need; where Max_Session_Memory has no room for another, fewer are decoded at
+   --  a time. Other codecs start no helper.
 
    --  A decoder's state.
    --  @enum Unconfigured Not configured, or closed.
@@ -61,8 +68,9 @@ package Videolib.Decoders is
    --  @param Status Ok, Unsupported_Codec, Unsupported_Profile, Unsupported_Feature, Protected_Content,
    --  Malformed or Invalid_State.
    --  @param Token Cooperative cancellation for every later operation.
-   --  @param Workers The most tasks that decode one picture, the caller included; Workers - 1 above
-   --  Bounds.Max_Workers is Over_Limit.
+   --  @param Workers The most tasks that decode at the same time, the caller included; Workers - 1 above
+   --  Bounds.Max_Workers is Over_Limit, so with Max_Workers below 3 Workers must be given. 1 suits a caller that
+   --  wants a single frame.
    procedure Configure
      (Item      : in out Decoder;
       Track     : Videolib.Tracks.Track_Info;
@@ -70,7 +78,7 @@ package Videolib.Decoders is
       Bounds    : Videolib.Limits.Limit_Set;
       Status    : out Status_Code;
       Token     : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
-      Workers   : Positive := 1);
+      Workers   : Positive := 4);
 
    --  Submit one packet in decode order.
    --  @param Item The decoder; Ready or Decoding.
@@ -95,6 +103,14 @@ package Videolib.Decoders is
       Frame          : out Videolib.Frames.Frame;
       Status         : out Status_Code;
       Format_Changed : out Boolean);
+
+   --  Complete the packets submitted so far without ending the input: with several Workers an MJPEG decoder may
+   --  still be decoding up to Workers - 1 pictures, whose frames would come with later packets; they become
+   --  receivable. Does nothing for the other codecs, or when nothing is under way.
+   --  @param Item The decoder; Ready or Decoding.
+   --  @param Status Ok, Invalid_State or a fatal status (the decoder is then Failed; frames completed before the
+   --  failure stay receivable).
+   procedure Catch_Up (Item : in out Decoder; Status : out Status_Code);
 
    --  Signal the end of input: delayed frames become receivable. Idempotent once begun.
    --  @param Item The decoder.

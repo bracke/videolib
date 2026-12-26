@@ -417,10 +417,12 @@ through `Videolib.Packets.Create`.
 
 - `parallel_decoding`: with `Workers` > 1 (`Decoders.Configure`, `Session_Options.Decode_Workers`), VP9 decodes
   tile columns and filters superblock phases on helper tasks, VP8 filters macroblock rows as a wavefront and
-  FFV1 decodes slices that start on chroma samples in parallel. Verified on the VP9 and VP8 corpora and the
-  FFV1 oracle files, damaged copies included, against the serial decode: same pictures, times, statuses and
-  diagnostics with 1, 2 and 4 workers. FFV1 slices that start between chroma samples (for example FFmpeg's
-  four slices of an 854-wide picture) are decoded serially. MJPEG, GIF and raw video have no parallel path.
+  FFV1 decodes slices that start on chroma samples in parallel. MJPEG decodes up to `Workers` pictures at the
+  same time, with up to `Workers` - 1 frames delayed until later packets or `Drain`.
+  Verified on the VP9 and VP8 corpora, the FFV1 oracle files and generated MJPEG files, damaged copies included,
+  against the serial decode: same pictures, times, statuses and diagnostics with 1, 2 and 4 workers (for MJPEG
+  a failure is reported when the damaged picture's turn comes). FFV1 slices that start between chroma samples (for example FFmpeg's
+  four slices of an 854-wide picture) are decoded serially. GIF and raw video have no parallel path.
 - Measured performance per dataset and the 480p30, 720p30, 1080p30 and 1080p60 targets met and missed:
   docs/BENCHMARKS.md.
 

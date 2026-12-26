@@ -383,7 +383,7 @@ package body Videolib.Testing.Test_Matroska is
          Count : Natural := 0;
       begin
          Open (R2, Bytes (Want.File), S);
-         Videolib.Decoders.Configure (D, Track (R2, 1), Matroska, Defaults, S);
+         Videolib.Decoders.Configure (D, Track (R2, 1), Matroska, Defaults, S, Workers => 1);
          Check_Status (S, Ok, "configure the raw decoder");
          loop
             Videolib.Readers.Next_Packet (R2, P, S);
@@ -446,7 +446,7 @@ package body Videolib.Testing.Test_Matroska is
                                       & Cluster (0, Simple (1, 0, Frame)))), S);
                Check_Status (S, Ok, C.Tag & ": open");
                Check (Track (R2, 1).Video.Native_Format = C.Format, C.Tag & ": format");
-               Videolib.Decoders.Configure (D, Track (R2, 1), Matroska, Defaults, S);
+               Videolib.Decoders.Configure (D, Track (R2, 1), Matroska, Defaults, S, Workers => 1);
                Videolib.Readers.Next_Packet (R2, P, S);
                Videolib.Decoders.Submit (D, P, S);
                Videolib.Decoders.Receive (D, F, S);
@@ -481,7 +481,7 @@ package body Videolib.Testing.Test_Matroska is
       begin
          Open (R2, Bytes (MJPEG_Unknown_Sizes.File), S);
          Check (Track (R2, 1).Codec = MJPEG and then Track (R2, 1).Support = Ok, "MJPEG track supported");
-         Videolib.Decoders.Configure (D, Track (R2, 1), Matroska, Defaults, S);
+         Videolib.Decoders.Configure (D, Track (R2, 1), Matroska, Defaults, S, Workers => 1);
          loop
             Videolib.Readers.Next_Packet (R2, P, S);
             exit when S /= Ok;

@@ -258,7 +258,7 @@ package body Videolib.Testing.Test_Playback is
       Readers.Open_Memory (R, Data, Options, Videolib.Limits.Default_Limits, S);
       Videolib.Decoders.Configure
         (D, Videolib.Metadata.Find_Track (Readers.Inspect (R), Readers.Selected_Video (R), Found),
-         Readers.Container (R), Videolib.Limits.Default_Limits, S);
+         Readers.Container (R), Videolib.Limits.Default_Limits, S, Workers => 1);
       loop
          Readers.Next_Packet (R, P, S);
          exit when S /= Ok;
@@ -747,6 +747,8 @@ package body Videolib.Testing.Test_Playback is
                   Shift := Clock.Now - Time_Of (F);
                elsif Status = Would_Block then
                   Clock.Advance (Ms / 4);
+                  --  Give way, or a busy machine reaches the end of the clock before the worker ran.
+                  delay 0.000_1;
                else
                   exit;
                end if;
@@ -989,7 +991,7 @@ package body Videolib.Testing.Test_Playback is
          Readers.Open_Memory (R, Data, Readers.Default_Options, Videolib.Limits.Default_Limits, St);
          Videolib.Decoders.Configure
            (D, Videolib.Metadata.Find_Track (Readers.Inspect (R), Readers.Selected_Video (R), Found),
-            Readers.Container (R), Videolib.Limits.Default_Limits, St);
+            Readers.Container (R), Videolib.Limits.Default_Limits, St, Workers => 1);
          loop
             Readers.Next_Packet (R, P, St);
             exit when St /= Ok;

@@ -42,7 +42,7 @@ package body Videolib.Decoders is
       Bounds    : Videolib.Limits.Limit_Set;
       Status    : out Status_Code;
       Token     : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
-      Workers   : Positive := 1)
+      Workers   : Positive := 4)
    is
       use type Videolib.Tracks.Track_Kind;
    begin
@@ -173,6 +173,25 @@ package body Videolib.Decoders is
    begin
       Receive (Item, Frame, Status, Ignored);
    end Receive;
+
+   procedure Catch_Up (Item : in out Decoder; Status : out Status_Code) is
+      Sink : Queue_Sink (Item'Unchecked_Access);
+   begin
+      if Item.Current not in Ready | Decoding then
+         Status := Invalid_State;
+         return;
+      end if;
+      Work_Budget.Restart (Item.Env.Work);
+      begin
+         Item.Codec.Catch_Up (Item.Env, Sink, Status);
+      exception
+         when Storage_Error =>
+            Status := Out_Of_Memory;
+      end;
+      if Status /= Ok then
+         Fail (Item, Status);
+      end if;
+   end Catch_Up;
 
    procedure Drain (Item : in out Decoder; Status : out Status_Code) is
       Sink : Queue_Sink (Item'Unchecked_Access);

@@ -244,9 +244,19 @@ package body Videolib.Seeking is
          if Videolib.Limits.Is_Cancelled (Token) then
             Status := Cancelled;
             return;
-         elsif not Item.In_Seek and then Side_Full (Item) then
-            Status := Need_Output;
-            return;
+         end if;
+         if Side_Full (Item) then
+            --  Reading on would cost side packets during a seek and is not possible otherwise: first take what the
+            --  decoder has ahead. An ended decoder answers Invalid_State, and Receive as before.
+            Videolib.Decoders.Catch_Up (Decoder, S);
+            Videolib.Decoders.Receive (Decoder, Frame, S);
+            if S /= Need_Input then
+               Status := S;
+               return;
+            elsif not Item.In_Seek then
+               Status := Need_Output;
+               return;
+            end if;
          end if;
          Videolib.Readers.Next_Packet (Reader, Packet, S);
          if S = End_Of_Stream then
@@ -257,7 +267,8 @@ package body Videolib.Seeking is
                return;
             end if;
             Videolib.Decoders.Drain (Decoder, S);
-            if S /= Ok then
+            --  Frames decoded before a failure come first; Receive then answers with the failure.
+            if S /= Ok and then Videolib.Decoders.Queued (Decoder) = 0 then
                Status := S;
                return;
             end if;
@@ -278,7 +289,7 @@ package body Videolib.Seeking is
                   --  than Max_Output_Queue_Frames from one packet cannot be stepped within the limits.
                   Status := Over_Limit;
                   return;
-               elsif S /= Ok then
+               elsif S /= Ok and then Videolib.Decoders.Queued (Decoder) = 0 then
                   Status := S;
                   return;
                end if;
