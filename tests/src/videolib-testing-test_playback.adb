@@ -760,6 +760,48 @@ package body Videolib.Testing.Test_Playback is
       end loop;
    end Saturation;
 
+   --  A caller that stops its clock while the session is Buffering reaches the end, also when the worker reports
+   --  the end of the stream only after the last frame was shown.
+   procedure End_While_Buffering (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use type Ada.Real_Time.Time;
+      Data : constant Byte_Array := Videolib_Fixtures.Y4M_Stream (4, 2, "420jpeg", 25, 1, 3);
+   begin
+      for Round in 1 .. 1_000 loop
+         declare
+            S        : Session;
+            C        : aliased Manual_Clock;
+            F        : Frames.Frame;
+            Status   : Status_Code;
+            Shown    : Natural := 0;
+            Give_Up  : constant Ada.Real_Time.Time := Ada.Real_Time.Clock + Ada.Real_Time.Seconds (10);
+            Hung     : Boolean := False;
+         begin
+            Open (S, Data, C, (Default_Options with delta Mode => Asynchronous), "end while buffering");
+            Play (S, Status);
+            loop
+               Poll (S, F, Status);
+               if Status = Ok then
+                  Shown := Shown + 1;
+               elsif Status /= Would_Block then
+                  exit;
+               elsif State (S) = Buffering then
+                  Hung := Ada.Real_Time.Clock > Give_Up;
+                  exit when Hung;
+                  delay 0.0;
+               else
+                  C.Advance (20 * Ms);
+               end if;
+            end loop;
+            Check (not Hung, "round" & Round'Image & ": Buffering for ever after" & Shown'Image & " frames");
+            Check (Hung or else (Shown = 3 and then Status = End_Of_Stream and then State (S) = Ended),
+                   "round" & Round'Image & ": every frame, then the end");
+            Close (S);
+            exit when Hung;
+         end;
+      end loop;
+   end End_While_Buffering;
+
    procedure Timed_Close (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       use type Ada.Real_Time.Time;
@@ -1127,6 +1169,8 @@ package body Videolib.Testing.Test_Playback is
       Register_Routine (T, Track_Switch'Access, "M10-02 video track switch at the current position");
       Register_Routine (T, Looping'Access, "M10-02 loop and no-loop, signalled repetition, zero duration");
       Register_Routine (T, Saturation'Access, "M10-03 bounded queue saturation");
+      Register_Routine (T, End_While_Buffering'Access,
+                        "M10-03 the end is reached when the clock stops while Buffering");
       Register_Routine (T, Timed_Close'Access, "M10-03 close cancels and joins the worker promptly");
       Register_Routine (T, Thousand_Cycles'Access, "M10-03 1000 open, seek and close cycles without leaks");
       Register_Routine (T, Retained_After_Close'Access, "M10-03 a caller keeps its frame after Close");

@@ -1562,6 +1562,10 @@ package body Videolib.Playback is
          when End_Item =>
             if Item.Shown_End_Known and then Now < Item.Shown_End then
                --  The last frame is shown for its whole duration.
+               if Item.Current_State = Buffering then
+                  --  Nothing is awaited any more: a caller whose clock stands still while Buffering must go on.
+                  Enter (Item, Playing);
+               end if;
                Status := Would_Block;
                return;
             end if;
