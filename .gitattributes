@@ -1,0 +1,2 @@
+# Files are checked out as committed: check_all and the tests compare bytes and line ends on every platform.
+* -text
