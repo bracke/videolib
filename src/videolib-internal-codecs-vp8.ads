@@ -1,6 +1,6 @@
-with Interfaces;
 with Videolib.Internal.Codecs.VP8_Tables;
 with Videolib.Internal.Worker_Pools;
+with Videolib.Internal.Sample_Filters;
 
 --  @summary
 --  VP8 decoder (RFC 6386).
@@ -49,7 +49,7 @@ private
 
    use VP8_Tables;
 
-   type Pixel_Array is array (Natural range <>) of Interfaces.Unsigned_8;
+   subtype Pixel_Array is Videolib.Internal.Sample_Filters.Pixel_Array;
    type Pixel_Access is access Pixel_Array;
 
    --  One plane of a picture, macroblock aligned.

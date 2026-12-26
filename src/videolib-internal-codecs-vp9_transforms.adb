@@ -1,8 +1,9 @@
+with Ada.Unchecked_Conversion;
 with Videolib.Internal.Codecs.VP9_Tables;
 
 package body Videolib.Internal.Codecs.VP9_Transforms is
 
-   use type Interfaces.Integer_64;
+   use Interfaces;
 
    --  Arithmetic shift right: floor (X / 2 ** N).
    function Shift (X : Value; N : Natural) return Value is
@@ -128,8 +129,15 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
       end loop;
    end DCT_Permute;
 
-   --  Inverse DCT of the permuted array (section 8.7.1.3).
-   procedure Inverse_DCT (T : in out Vector; N : Log2_Size) is
+   --  Inverse DCT of the permuted array (section 8.7.1.3), as a network of the rotations B and H: over one row or
+   --  column, or over several at once.
+   generic
+      type Values is private;
+      with procedure B (T : in out Values; A, Bx : Natural; Angle : Integer; Flip : Boolean);
+      with procedure H (T : in out Values; A, Bx : Natural; Flip : Boolean);
+   procedure DCT_Network (T : in out Values; N : Log2_Size);
+
+   procedure DCT_Network (T : in out Values; N : Log2_Size) is
       N0 : constant Natural := 2 ** N;
       N1 : constant Natural := 2 ** (N - 1);
       N2 : constant Natural := 2 ** (N - 2);
@@ -138,7 +146,7 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
       if N = 2 then
          B (T, 0, 1, 16, True);
       else
-         Inverse_DCT (T, N - 1);
+         DCT_Network (T, N - 1);
       end if;
       for I in 0 .. N2 - 1 loop
          B (T, N1 + I, N0 - 1 - I, 32 - Brev (5, N1 + I), False);
@@ -182,7 +190,9 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
       for I in 0 .. N1 - 1 loop
          H (T, I, N0 - 1 - I, False);
       end loop;
-   end Inverse_DCT;
+   end DCT_Network;
+
+   procedure Inverse_DCT is new DCT_Network (Vector, B, H);
 
    --  Inverse ADST input array permutation (section 8.7.1.4).
    procedure ADST_Input_Permute (T : in out Vector; N : Log2_Size) is
@@ -350,11 +360,150 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
       T (3) := D;
    end Inverse_WHT;
 
-   procedure Inverse_2D
+   ---------------------------------------------------------------------------------------------------------------
+   --  Eight columns at once, in 32 bits.
+
+   subtype Lane is Natural range 0 .. 7;
+   type Lanes is array (Lane) of Unsigned_32;
+   type Lane_Vector is array (0 .. 31) of Lanes;
+
+   function Signed is new Ada.Unchecked_Conversion (Unsigned_32, Integer_32);
+   function Unsigned is new Ada.Unchecked_Conversion (Integer_32, Unsigned_32);
+
+   --  The largest sum of the magnitudes of a column that is transformed in 32 bits. Every value inside the
+   --  DCT network is a sum of the inputs times factors of at most sqrt (2) ** 5 < 5.66: a rotation keeps the length
+   --  of a pair of values and a Hadamard step multiplies it by sqrt (2), and at most five of those follow each
+   --  other. The roundings add less than 100. No value therefore exceeds 85_000, and no product sum
+   --  85_000 * sqrt (2) * 2 ** 14 + 2 ** 13 < 2 ** 31.
+   Column_Limit : constant := 15_000;
+
+   function Rotated (X, Y : Lanes; By_X, By_Y : Unsigned_32) return Lanes
+   with Inline_Always;
+
+   function Rotated (X, Y : Lanes; By_X, By_Y : Unsigned_32) return Lanes is
+   begin
+      return Result : Lanes do
+         for I in Lane loop
+            pragma Loop_Optimize (No_Unroll, Vector);
+            Result (I) := Shift_Right_Arithmetic (X (I) * By_X + Y (I) * By_Y + 2 ** 13, 14);
+         end loop;
+      end return;
+   end Rotated;
+
+   function Sum (X, Y : Lanes) return Lanes
+   with Inline_Always;
+
+   function Sum (X, Y : Lanes) return Lanes is
+   begin
+      return Result : Lanes do
+         for I in Lane loop
+            pragma Loop_Optimize (No_Unroll, Vector);
+            Result (I) := X (I) + Y (I);
+         end loop;
+      end return;
+   end Sum;
+
+   function Difference (X, Y : Lanes) return Lanes
+   with Inline_Always;
+
+   function Difference (X, Y : Lanes) return Lanes is
+   begin
+      return Result : Lanes do
+         for I in Lane loop
+            pragma Loop_Optimize (No_Unroll, Vector);
+            Result (I) := X (I) - Y (I);
+         end loop;
+      end return;
+   end Difference;
+
+   procedure B (T : in out Lane_Vector; A, Bx : Natural; Angle : Integer; Flip : Boolean)
+   with Inline;
+
+   procedure B (T : in out Lane_Vector; A, Bx : Natural; Angle : Integer; Flip : Boolean) is
+      Cos : constant Unsigned_32 := Unsigned (Integer_32 (Cos64 (Angle)));
+      Sin : constant Unsigned_32 := Unsigned (Integer_32 (Sin64 (Angle)));
+      X   : constant Lanes := Rotated (T (A), T (Bx), Cos, 0 - Sin);
+      Y   : constant Lanes := Rotated (T (A), T (Bx), Sin, Cos);
+   begin
+      T (A) := (if Flip then Y else X);
+      T (Bx) := (if Flip then X else Y);
+   end B;
+
+   procedure H (T : in out Lane_Vector; A, Bx : Natural; Flip : Boolean)
+   with Inline;
+
+   procedure H (T : in out Lane_Vector; A, Bx : Natural; Flip : Boolean) is
+      First  : constant Natural := (if Flip then Bx else A);
+      Second : constant Natural := (if Flip then A else Bx);
+      X      : constant Lanes := T (First);
+      Y      : constant Lanes := T (Second);
+   begin
+      T (First) := Sum (X, Y);
+      T (Second) := Difference (X, Y);
+   end H;
+
+   procedure Inverse_DCT is new DCT_Network (Lane_Vector, B, H);
+
+   subtype Eight is Pixel_Array (Lane);
+
+   --  Samples plus the residue Round2 (Values, Bits), clamped to a byte.
+   function Added (Samples : Eight; Values : Lanes; Bits : Positive) return Eight
+   with Inline_Always;
+
+   function Added (Samples : Eight; Values : Lanes; Bits : Positive) return Eight is
+      Half : constant Unsigned_32 := Shift_Left (1, Bits - 1);
+   begin
+      return Result : Eight do
+         for I in Lane loop
+            pragma Loop_Optimize (No_Unroll, Vector);
+            Result (I) :=
+              Unsigned_8
+                (Unsigned
+                   (Integer_32'Min
+                      (Integer_32'Max
+                         (Signed (Unsigned_32 (Samples (I)) + Shift_Right_Arithmetic (Values (I) + Half, Bits)), 0),
+                       255))
+                 and 255);
+         end loop;
+      end return;
+   end Added;
+
+   --  Add one line of residues to Count (4 or 8) samples from First on.
+   procedure Add_Line
+     (Pixels : in out Pixel_Array;
+      First  : Natural;
+      Count  : Positive;
+      Values : Lanes;
+      Bits   : Positive)
+   with Inline;
+
+   procedure Add_Line
+     (Pixels : in out Pixel_Array;
+      First  : Natural;
+      Count  : Positive;
+      Values : Lanes;
+      Bits   : Positive) is
+   begin
+      if Count = 8 then
+         Pixels (First .. First + 7) := Added (Pixels (First .. First + 7), Values, Bits);
+      else
+         declare
+            Line : Eight := [others => 0];
+         begin
+            Line (0 .. 3) := Pixels (First .. First + 3);
+            Line := Added (Line, Values, Bits);
+            Pixels (First .. First + 3) := Line (0 .. 3);
+         end;
+      end if;
+   end Add_Line;
+
+   --  The row transforms of the first Rows rows; the others are zero.
+   procedure Transform_Rows
      (Coefficients : in out Block;
       Log2         : Log2_Size;
       Kind         : Transform_Type;
-      Lossless     : Boolean)
+      Lossless     : Boolean;
+      Rows         : Positive)
    is
       N0 : constant Natural := 2 ** Log2;
       T  : Vector := [others => 0];
@@ -362,7 +511,7 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
       --  Rows: DCT for DCT_DCT and ADST_DCT, ADST otherwise. A row of zeros stays zeros under every row
       --  transform (each output is a sum of products of the inputs, rounded: Round2 (0, N) = 0), so it is
       --  skipped.
-      for I in 0 .. N0 - 1 loop
+      for I in 0 .. Rows - 1 loop
          for J in 0 .. N0 - 1 loop
             T (J) := Coefficients (I * N0 + J);
          end loop;
@@ -380,6 +529,18 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
             Coefficients (I * N0 + J) := T (J);
          end loop;
       end loop;
+   end Transform_Rows;
+
+   --  The column transforms and the final rounding.
+   procedure Transform_Columns
+     (Coefficients : in out Block;
+      Log2         : Log2_Size;
+      Kind         : Transform_Type;
+      Lossless     : Boolean)
+   is
+      N0 : constant Natural := 2 ** Log2;
+      T  : Vector := [others => 0];
+   begin
       --  Columns: DCT for DCT_DCT and DCT_ADST, ADST otherwise.
       for J in 0 .. N0 - 1 loop
          for I in 0 .. N0 - 1 loop
@@ -397,6 +558,98 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
             Coefficients (I * N0 + J) := (if Lossless then T (I) else Round2 (T (I), Natural'Min (6, Log2 + 2)));
          end loop;
       end loop;
-   end Inverse_2D;
+   end Transform_Columns;
+
+   procedure Add_Inverse_2D
+     (Coefficients : in out Block;
+      Log2         : Log2_Size;
+      Kind         : Transform_Type;
+      Lossless     : Boolean;
+      Rows         : Positive;
+      Pixels       : in out Pixel_Array;
+      First        : Natural;
+      Stride       : Positive)
+   is
+      N0    : constant Natural := 2 ** Log2;
+      Count : constant Positive := Natural'Min (8, N0);
+      Bits  : constant Positive := Natural'Min (6, Log2 + 2);
+
+      --  A bound of the sum of the magnitudes of every column.
+      function Column_Sum return Value is
+         Total, Largest : Value := 0;
+      begin
+         for I in 0 .. Rows - 1 loop
+            Largest := 0;
+            for J in 0 .. N0 - 1 loop
+               Largest := Value'Max (Largest, abs Coefficients (I * N0 + J));
+            end loop;
+            Total := Total + Largest;
+         end loop;
+         return Total;
+      end Column_Sum;
+   begin
+      if not Lossless and then Kind = DCT_DCT and then Rows = 1
+        and then (for all J in 1 .. N0 - 1 => Coefficients (J) = 0)
+      then
+         --  A lone first coefficient gives one value in all places: the network only multiplies it by
+         --  cos (pi / 4) in each direction and adds zeros to it.
+         declare
+            Line  : constant Value := Round2 (Coefficients (0) * Cos64 (16), 14);
+            Flat  : constant Value := Round2 (Line * Cos64 (16), 14);
+            --  A residue beyond 255 clamps every sample just as 255 does.
+            Bound : constant Value := 256 * 2 ** Bits;
+            Same  : constant Lanes :=
+              [others => Unsigned (Integer_32 (Value'Max (-Bound, Value'Min (Bound, Flat))))];
+         begin
+            for I in 0 .. N0 - 1 loop
+               for Part in 0 .. N0 / Count - 1 loop
+                  Add_Line (Pixels, First + I * Stride + Part * Count, Count, Same, Bits);
+               end loop;
+            end loop;
+         end;
+         return;
+      end if;
+
+      Transform_Rows (Coefficients, Log2, Kind, Lossless, Rows);
+      if not Lossless and then Kind in DCT_DCT | DCT_ADST and then Column_Sum <= Column_Limit then
+         for Part in 0 .. N0 / Count - 1 loop
+            declare
+               T : Lane_Vector;
+            begin
+               --  The columns in the order of the inverse DCT array permutation.
+               for I in 0 .. N0 - 1 loop
+                  declare
+                     Row  : constant Natural := Brev (Log2, I);
+                     Line : Lanes := [others => 0];
+                  begin
+                     if Row < Rows then
+                        for J in 0 .. Count - 1 loop
+                           Line (J) := Unsigned (Integer_32 (Coefficients (Row * N0 + Part * Count + J)));
+                        end loop;
+                     end if;
+                     T (I) := Line;
+                  end;
+               end loop;
+               Inverse_DCT (T, Log2);
+               for I in 0 .. N0 - 1 loop
+                  Add_Line (Pixels, First + I * Stride + Part * Count, Count, T (I), Bits);
+               end loop;
+            end;
+         end loop;
+         return;
+      end if;
+
+      Transform_Columns (Coefficients, Log2, Kind, Lossless);
+      for I in 0 .. N0 - 1 loop
+         for J in 0 .. N0 - 1 loop
+            declare
+               Index : constant Natural := First + I * Stride + J;
+               Sum   : constant Value := Value (Pixels (Index)) + Coefficients (I * N0 + J);
+            begin
+               Pixels (Index) := Unsigned_8 (Value'Max (0, Value'Min (255, Sum)));
+            end;
+         end loop;
+      end loop;
+   end Add_Inverse_2D;
 
 end Videolib.Internal.Codecs.VP9_Transforms;

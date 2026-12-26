@@ -111,17 +111,17 @@ package body Videolib.Internal.Codecs.FFV1 is
       Next   : Byte_Offset := 1;
       Stop   : Byte_Offset := 0;
       Start  : Byte_Offset := 1;
-      Low    : Natural := 0;
-      Span   : Natural := 16#FF00#;
+      Low    : Unsigned_32 := 0;
+      Span   : Unsigned_32 := 16#FF00#;
       Ended  : Boolean := False;
       Failed : Boolean := False;
    end record;
 
-   function Next_Byte (C : in out Range_Coder) return Natural is
-      V : Natural := 0;
+   function Next_Byte (C : in out Range_Coder) return Unsigned_32 is
+      V : Unsigned_32 := 0;
    begin
       if C.Next <= C.Stop then
-         V := Natural (C.Data (C.Next));
+         V := Unsigned_32 (C.Data (C.Next));
       end if;
       C.Next := C.Next + 1;
       return V;
@@ -132,8 +132,8 @@ package body Videolib.Internal.Codecs.FFV1 is
    begin
       C := (Data => Data, Next => First, Stop => Last, Start => First, others => <>);
       declare
-         High : constant Natural := Next_Byte (C);
-         Low  : constant Natural := Next_Byte (C);
+         High : constant Unsigned_32 := Next_Byte (C);
+         Low  : constant Unsigned_32 := Next_Byte (C);
       begin
          C.Low := High * 256 + Low;
       end;
@@ -149,61 +149,135 @@ package body Videolib.Internal.Codecs.FFV1 is
    --  The bytes the coder has read (j_i of section 3.8.1.1).
    function Consumed (C : Range_Coder) return Byte_Offset is (C.Next - C.Start);
 
-   --  Figure 19.
-   procedure Refill (C : in out Range_Coder)
+   --  The part of the coder that changes with every bit, kept apart so that it can stay in registers.
+   type Interval is record
+      Low    : Unsigned_32;
+      Span   : Unsigned_32;
+      Failed : Boolean;
+   end record;
+
+   --  Figure 19, for a Span below 256.
+   procedure Refill (C : in out Range_Coder; I : in out Interval)
    with Inline;
 
-   procedure Refill (C : in out Range_Coder) is
+   procedure Refill (C : in out Range_Coder; I : in out Interval) is
    begin
-      if C.Span < 256 then
-         C.Span := C.Span * 256;
-         C.Low := C.Low * 256;
-         if not C.Ended then
-            declare
-               B : constant Natural := Next_Byte (C);
-            begin
-               C.Low := C.Low + B;
-            end;
-            if C.Next > C.Stop then
-               C.Ended := True;
-            end if;
+      I.Span := I.Span * 256;
+      I.Low := I.Low * 256;
+      if not C.Ended then
+         I.Low := I.Low + Next_Byte (C);
+         if C.Next > C.Stop then
+            C.Ended := True;
          end if;
       end if;
    end Refill;
 
-   --  Figure 20 with the transition tables One and Zero.
-   function Get_Rac (C : in out Range_Coder; State : in out Unsigned_8; One, Zero : Transition) return Boolean
-   with Inline;
+   --  Figure 20 with the transition tables One and Zero: the decoded bit. The bits of noisy samples cannot be
+   --  predicted, so both outcomes are computed and one is selected without a branch.
+   procedure Get_Bit
+     (C         : in out Range_Coder;
+      I         : in out Interval;
+      State     : in out Unsigned_8;
+      One, Zero : Transition;
+      Bit       : out Unsigned_32)
+   with Inline_Always;
+
+   procedure Get_Bit
+     (C         : in out Range_Coder;
+      I         : in out Interval;
+      State     : in out Unsigned_8;
+      One, Zero : Transition;
+      Bit       : out Unsigned_32)
+   is
+      Index : constant Natural := Natural (State);
+      Off   : constant Unsigned_32 := Shift_Right (I.Span * Unsigned_32 (State), 8);
+      Rest  : constant Unsigned_32 := I.Span - Off;
+      Mask  : Unsigned_32;
+      Next  : constant Unsigned_32 := Unsigned_32 (Zero (Index));
+   begin
+      Bit := Boolean'Pos (I.Low >= Rest);
+      Mask := 0 - Bit;
+      I.Low := I.Low - (Rest and Mask);
+      I.Span := Rest xor ((Rest xor Off) and Mask);
+      State := Unsigned_8 ((Next xor ((Next xor Unsigned_32 (One (Index))) and Mask)) and 255);
+      if I.Span < 256 or else I.Low > I.Span then
+         if I.Span = 0 or else I.Low > I.Span then
+            --  Only damaged data leaves Low beyond the range; the rest of the coder is meaningless. A failed coder
+            --  reads zeros.
+            I := (Low => 0, Span => 16#FF00#, Failed => True);
+            Bit := 0;
+         else
+            Refill (C, I);
+         end if;
+      end if;
+   end Get_Bit;
 
    function Get_Rac (C : in out Range_Coder; State : in out Unsigned_8; One, Zero : Transition) return Boolean is
-      Off : Natural;
+      I   : Interval := (C.Low, C.Span, False);
+      Bit : Unsigned_32;
    begin
       if C.Failed then
          return False;
       end if;
-      Off := (C.Span * Natural (State)) / 256;
-      C.Span := C.Span - Off;
-      if C.Low < C.Span then
-         State := Zero (Natural (State));
-         Refill (C);
-         return False;
-      else
-         C.Low := C.Low - C.Span;
-         State := One (Natural (State));
-         C.Span := Off;
-         if C.Span = 0 or else C.Low > C.Span then
-            --  Only damaged data leaves Low beyond the range; the rest of the coder is meaningless.
-            C.Failed := True;
-            C.Span := 16#FF00#;
-            C.Low := 0;
-            return False;
-         end if;
-         Refill (C);
-         return True;
-      end if;
+      Get_Bit (C, I, State, One, Zero, Bit);
+      C.Low := I.Low;
+      C.Span := I.Span;
+      C.Failed := I.Failed;
+      return Bit = 1;
    end Get_Rac;
 
-   --  Figure 21: a symbol from the 32 states of States starting at Base.
+   --  The states of one context.
+   subtype Context_States is State_Array (0 .. Context_Size - 1);
+
+   --  Figure 21: a symbol from the states of one context.
+   procedure Read_Symbol
+     (C         : in out Range_Coder;
+      States    : in out Context_States;
+      Signed    : Boolean;
+      One, Zero : Transition;
+      Value     : out Integer)
+   is
+      R   : Interval := (C.Low, C.Span, False);
+      E   : Natural := 0;
+      A   : Long_Long_Integer := 1;
+      Bit : Unsigned_32;
+   begin
+      Value := 0;
+      if C.Failed then
+         return;
+      end if;
+      Get_Bit (C, R, States (0), One, Zero, Bit);
+      if Bit = 0 and then not R.Failed then
+         loop
+            Get_Bit (C, R, States (1 + Natural'Min (E, 9)), One, Zero, Bit);
+            exit when Bit = 0;
+            E := E + 1;
+            if E > Max_Symbol_Exponent - 1 then
+               R.Failed := True;
+               exit;
+            end if;
+         end loop;
+         if not R.Failed then
+            for I in reverse 0 .. E - 1 loop
+               Get_Bit (C, R, States (22 + Natural'Min (I, 9)), One, Zero, Bit);
+               A := A * 2 + Long_Long_Integer (Bit);
+            end loop;
+            if Signed then
+               Get_Bit (C, R, States (11 + Natural'Min (E, 10)), One, Zero, Bit);
+               --  -A if the bit is set, without a branch: the sign of noise cannot be predicted either.
+               A := A * (1 - 2 * Long_Long_Integer (Bit));
+            end if;
+            if not R.Failed then
+               Value := Integer (A);
+            end if;
+         end if;
+      end if;
+      C.Low := R.Low;
+      C.Span := R.Span;
+      C.Failed := R.Failed;
+   end Read_Symbol;
+
+   --  A symbol from the 32 states of States starting at Base.
    function Get_Symbol
      (C      : in out Range_Coder;
       States : in out State_Array;
@@ -212,27 +286,10 @@ package body Videolib.Internal.Codecs.FFV1 is
       One    : Transition;
       Zero   : Transition) return Integer
    is
-      E : Natural := 0;
-      A : Long_Long_Integer := 1;
+      Value : Integer;
    begin
-      if Get_Rac (C, States (Base), One, Zero) then
-         return 0;
-      end if;
-      while Get_Rac (C, States (Base + 1 + Natural'Min (E, 9)), One, Zero) loop
-         E := E + 1;
-         if E > Max_Symbol_Exponent - 1 then
-            C.Failed := True;
-            return 0;
-         end if;
-      end loop;
-      for I in reverse 0 .. E - 1 loop
-         A := A * 2 + (if Get_Rac (C, States (Base + 22 + Natural'Min (I, 9)), One, Zero) then 1 else 0);
-      end loop;
-      if Signed and then Get_Rac (C, States (Base + 11 + Natural'Min (E, 10)), One, Zero) then
-         return Integer (-A);
-      else
-         return Integer (A);
-      end if;
+      Read_Symbol (C, States (Base .. Base + Context_Size - 1), Signed, One, Zero, Value);
+      return Value;
    end Get_Symbol;
 
    ---------------------------------------------------------------------------------------------------------------
@@ -928,37 +985,44 @@ package body Videolib.Internal.Codecs.FFV1 is
             Store     : Plane_Store renames Codec.Planes (P);
             Q         : Quant_Set renames Codec.Tables (S.Tables (K));
             Limit     : constant Natural := Codec.Contexts (S.Tables (K));
-            Modulus   : constant Positive := 2 ** Width_Bits;
+            --  Samples are taken modulo 2 ** Width_Bits.
+            Low_Bits  : constant Unsigned_32 := 2 ** Width_Bits - 1;
             Run_Mode  : Natural := 0;
             Run_Count : Integer := 0;
 
-            function Sample (X, Row : Natural) return Integer is
-              (Integer (Store.Data ((OY + Row) * Store.Width + OX + X)));
+            --  Places of the line's first sample in this line and the two above it (used only where they exist).
+            Here    : constant Natural := (OY + Y) * Store.Width + OX;
+            Above   : constant Natural := (if Y >= 1 then Here - Store.Width else Here);
+            Above_2 : constant Natural := (if Y >= 2 then Above - Store.Width else Here);
 
-            --  The sample at (X, Row) of the slice with its assumed border (section 3.1).
-            function At_Point (X, Row : Integer) return Integer is
-              (if Row < 0 or else X < -1 then 0
-               elsif X = -1 then (if Row >= 1 then Sample (0, Row - 1) else 0)
-               elsif X >= W then Sample (W - 1, Row)
-               else Sample (X, Row));
+            --  The sample X of the line above, and of the one above that, with the border of section 3.1: lines
+            --  above the slice are 0, and the last sample is repeated on the right.
+            function Top (X : Natural) return Integer is
+              (if Y = 0 then 0 else Integer (Store.Data (Above + Natural'Min (X, W - 1))));
+            function Top_2 (X : Natural) return Integer is
+              (if Y < 2 then 0 else Integer (Store.Data (Above_2 + X)));
+
             --  The neighbourhood of section 3.2 slides along the line: at X + 1 the left samples are the sample just
             --  decoded and the old L_1, the top-left and top samples are the old top and top-right samples, so only
-            --  the new top-right and top-top samples are read (with the same borders as At_Point).
-            L_1 : Integer := At_Point (-1, Y);
-            L_2 : Integer := At_Point (-2, Y);
-            TL  : Integer := At_Point (-1, Y - 1);
-            T_1 : Integer := At_Point (0, Y - 1);
-            TR  : Integer := At_Point (1, Y - 1);
-            T_2 : Integer := At_Point (0, Y - 2);
+            --  the new top-right and top-top samples are read. The border on the left is the first sample of the
+            --  line above, and 0 beyond it.
+            L_1 : Integer := Top (0);
+            L_2 : Integer := 0;
+            TL  : Integer := Top_2 (0);
+            T_1 : Integer := Top (0);
+            TR  : Integer := Top (1);
+            T_2 : Integer := Top_2 (0);
+            --  The sample decoded last.
+            Last : Unsigned_16 := 0;
          begin
             for X in 0 .. W - 1 loop
                if X > 0 then
                   L_2 := L_1;
-                  L_1 := Sample (X - 1, Y);
+                  L_1 := Integer (Last);
                   TL := T_1;
                   T_1 := TR;
-                  TR := At_Point (X + 1, Y - 1);
-                  T_2 := At_Point (X, Y - 2);
+                  TR := Top (X + 1);
+                  T_2 := Top_2 (X);
                end if;
                declare
                   Ctx  : Integer := Q (0) ((L_1 - TL) mod 256) + Q (1) ((TL - T_1) mod 256)
@@ -1013,8 +1077,8 @@ package body Videolib.Internal.Codecs.FFV1 is
                   if Neg then
                      Diff := -Diff;
                   end if;
-                  Store.Data ((OY + Y) * Store.Width + OX + X) :=
-                    Unsigned_16 ((Median (L_1, T_1, L_1 + T_1 - TL) + Diff) mod Modulus);
+                  Last := Unsigned_16 (Unsigned_32'Mod (Median (L_1, T_1, L_1 + T_1 - TL) + Diff) and Low_Bits);
+                  Store.Data (Here + X) := Last;
                end;
             end loop;
          end Decode_Line;

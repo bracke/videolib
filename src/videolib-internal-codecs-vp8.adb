@@ -1,3 +1,5 @@
+with Videolib.Internal.Edge_Filters;
+with Interfaces;
 with Videolib.Internal.Row_Copies;
 with Ada.Unchecked_Deallocation;
 with Videolib.Colour;
@@ -221,6 +223,8 @@ package body Videolib.Internal.Codecs.VP8 is
    Cat_5 : constant Prob_List := [180, 157, 141, 134, 130];
    Cat_6 : constant Prob_List := [254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129];
 
+   package Filters renames Videolib.Internal.Sample_Filters;
+
    type Filter_Taps is array (0 .. 5) of Integer;
    type Filter_Table is array (0 .. 7) of Filter_Taps;
 
@@ -381,10 +385,15 @@ package body Videolib.Internal.Codecs.VP8 is
    procedure Add_Residual (P : Plane; X, Y : Natural; Coeffs : Block_Coeffs) is
       Residue : Block_Coeffs;
    begin
-      if (for all C of Coeffs => C = 0) then
-         return;
+      if (for all C of Coeffs (1 .. 15) => C = 0) then
+         if Coeffs (0) = 0 then
+            return;
+         end if;
+         --  A lone first coefficient gives every sample the same residue.
+         Residue := [others => Wrap_16 (Shift (Coeffs (0) + 4, 3))];
+      else
+         Inverse_DCT (Coeffs, Residue);
       end if;
-      Inverse_DCT (Coeffs, Residue);
       for R in 0 .. 3 loop
          for C in 0 .. 3 loop
             declare
@@ -408,6 +417,12 @@ package body Videolib.Internal.Codecs.VP8 is
    begin
       P.Data (Y * P.Width + X) := Clamp_255 (Value);
    end Put;
+
+   procedure Put_Row (P : Plane; X, Y : Natural; Row : Pixel_Array) is
+      To : constant Natural := Y * P.Width + X;
+   begin
+      P.Data (To .. To + Row'Length - 1) := Row;
+   end Put_Row;
 
    --  The row above and the column left of the Size x Size block at (X, Y), with the out-of-frame values
    --  127 (above, including the corner on the top row) and 129 (left, including the corner below the top
@@ -480,28 +495,28 @@ package body Videolib.Internal.Codecs.VP8 is
                   Value := (Sum + 2 ** Log) / 2 ** (Log + 1);
                end if;
                for R in 0 .. Size - 1 loop
-                  for C in 0 .. Size - 1 loop
-                     Put (P, X + C, Y + R, Value);
-                  end loop;
+                  Put_Row (P, X, Y + R, [0 .. Size - 1 => Clamp_255 (Value)]);
                end loop;
             end;
          when V_Pred =>
-            for R in 0 .. Size - 1 loop
-               for C in 0 .. Size - 1 loop
-                  Put (P, X + C, Y + R, Above (C));
+            declare
+               Row : constant Pixel_Array (0 .. Size - 1) := [for C in 0 .. Size - 1 => Clamp_255 (Above (C))];
+            begin
+               for R in 0 .. Size - 1 loop
+                  Put_Row (P, X, Y + R, Row);
                end loop;
-            end loop;
+            end;
          when H_Pred =>
             for R in 0 .. Size - 1 loop
-               for C in 0 .. Size - 1 loop
-                  Put (P, X + C, Y + R, Beside (R));
-               end loop;
+               Put_Row (P, X, Y + R, [0 .. Size - 1 => Clamp_255 (Beside (R))]);
             end loop;
          when TM_Pred =>
             for R in 0 .. Size - 1 loop
-               for C in 0 .. Size - 1 loop
-                  Put (P, X + C, Y + R, Beside (R) + Above (C) - Above (-1));
-               end loop;
+               declare
+                  Step : constant Integer := Beside (R) - Above (-1);
+               begin
+                  Put_Row (P, X, Y + R, [for C in 0 .. Size - 1 => Clamp_255 (Step + Above (C))]);
+               end;
             end loop;
          when B_Pred =>
             raise Program_Error with "B_PRED is predicted per subblock";
@@ -659,15 +674,9 @@ package body Videolib.Internal.Codecs.VP8 is
         (if Inside then Integer (Ref.Data (R * Ref.Width + C))
          else Integer (Ref.Data (Clamp (R, 0, Ref.Height - 1) * Ref.Width + Clamp (C, 0, Ref.Width - 1))));
 
-      --  The first pass at (C, R) of the window (rows two above to three below the block).
-      function Horizontal (C, R : Integer) return Integer is
-         Sum : Integer := 64;
-      begin
-         for K in Filter_Taps'Range loop
-            Sum := Sum + Fetch (IX + C + K - 2, IY + R - 2) * Taps (FX) (K);
-         end loop;
-         return Integer (Clamp_255 (Shift (Sum, 7)));
-      end Horizontal;
+      --  The taps of a phase as those of an eight-tap filter.
+      function Eight (Phase : Natural) return Filters.Tap_Set is
+        [for K in Filters.Tap_Set'Range => (if K in Filter_Taps'Range then Filters.Tap (Taps (Phase) (K)) else 0)];
    begin
       pragma Assert ((for all K in Filter_Taps'Range => Taps (0) (K) = (if K = 2 then 128 else 0)),
                      "phase 0 of both filter tables is the sample itself");
@@ -692,34 +701,39 @@ package body Videolib.Internal.Codecs.VP8 is
             end loop;
          end if;
          return;
-      elsif FY = 0 then
-         for R in 0 .. H - 1 loop
-            for C in 0 .. W - 1 loop
-               Dst.Data ((Y + R) * Dst.Width + X + C) := Interfaces.Unsigned_8 (Horizontal (C, R + 2));
-            end loop;
-         end loop;
-         return;
       end if;
       declare
-         type Window is array (0 .. H + 4, 0 .. W - 1) of Integer;
-         Temp : Window;
-         Sum  : Integer;
+         Stride : constant := Filters.Stride;
+         --  The block from two columns before to three after it, and the same rows around it.
+         Around, Across, Final : Filters.Window;
       begin
-         --  First pass: horizontal filter over the rows two above to three below the block.
-         for R in Window'Range (1) loop
-            for C in Window'Range (2) loop
-               Temp (R, C) := (if FX = 0 then Fetch (IX + C, IY + R - 2) else Horizontal (C, R));
-            end loop;
-         end loop;
-         --  Second pass: vertical filter.
-         for R in 0 .. H - 1 loop
-            for C in 0 .. W - 1 loop
-               Sum := 64;
-               for K in Filter_Taps'Range loop
-                  Sum := Sum + Temp (R + K, C) * Taps (FY) (K);
+         for R in (if FY = 0 then 2 else 0) .. (if FY = 0 then H + 1 else H + 4) loop
+            if Inside then
+               declare
+                  From : constant Natural := (IY + R - 2) * Ref.Width + IX - 2;
+               begin
+                  Around (R * Stride .. R * Stride + W + 4) := Ref.Data (From .. From + W + 4);
+               end;
+            else
+               for C in 0 .. W + 4 loop
+                  Around (R * Stride + C) := Interfaces.Unsigned_8 (Fetch (IX + C - 2, IY + R - 2));
                end loop;
-               Dst.Data ((Y + R) * Dst.Width + X + C) := Clamp_255 (Shift (Sum, 7));
-            end loop;
+            end if;
+         end loop;
+         if FY = 0 then
+            Filters.Filter (Around, 2 * Stride, 1, Eight (FX), W, H, Final);
+         elsif FX = 0 then
+            Filters.Filter (Around, 2, Stride, Eight (FY), W, H, Final);
+         else
+            Filters.Filter (Around, 0, 1, Eight (FX), W, H + 5, Across);
+            Filters.Filter (Across, 0, Stride, Eight (FY), W, H, Final);
+         end if;
+         for R in 0 .. H - 1 loop
+            declare
+               To : constant Natural := (Y + R) * Dst.Width + X;
+            begin
+               Dst.Data (To .. To + W - 1) := Final (R * Stride .. R * Stride + W - 1);
+            end;
          end loop;
       end;
    end Predict_Inter;
@@ -727,112 +741,23 @@ package body Videolib.Internal.Codecs.VP8 is
    ---------------------------------------------------------------------------------------------------------------
    --  Loop filter (RFC 6386 section 15).
 
-   function To_Signed (V : Interfaces.Unsigned_8) return Integer is (Integer (V) - 128);
-   function Clamp_S (V : Integer) return Integer is (Clamp (V, -128, 127));
-   function To_Pixel (V : Integer) return Interfaces.Unsigned_8 is (Interfaces.Unsigned_8 (Clamp_S (V) + 128));
-
-   type Edge_Kind is (Macroblock_Edge, Subblock_Edge, Simple_Edge);
-
-   --  Filter Count segments across an edge of P. Q0 is the index of the first pixel after the edge in the
+   --  Filter Count samples (8 or 16) of an edge of P. Q0 is the index of the first pixel after the edge in the
    --  first segment, Across the index step across the edge and Along the step to the next segment.
    procedure Filter_Edge
-     (P        : Plane;
-      Q0       : Natural;
-      Across   : Positive;
-      Along    : Positive;
-      Count    : Positive;
-      Kind     : Edge_Kind;
-      Edge     : Natural;
-      Interior : Natural;
-      Hev_Limit : Natural)
-   is
-      D : Pixel_Array renames P.Data.all;
-
-      --  RFC 6386 section 15.2: adjust p0 and q0; returns a.
-      function Common_Adjust (Outer : Boolean; I : Natural) return Integer is
-         P1 : constant Integer := To_Signed (D (I - 2 * Across));
-         P0 : constant Integer := To_Signed (D (I - Across));
-         Q0v : constant Integer := To_Signed (D (I));
-         Q1 : constant Integer := To_Signed (D (I + Across));
-         A  : Integer := Clamp_S ((if Outer then Clamp_S (P1 - Q1) else 0) + 3 * (Q0v - P0));
-         B  : constant Integer := Shift (Clamp_S (A + 3), 3);
-      begin
-         A := Shift (Clamp_S (A + 4), 3);
-         D (I) := To_Pixel (Q0v - A);
-         D (I - Across) := To_Pixel (P0 + B);
-         return A;
-      end Common_Adjust;
-
-      I : Natural := Q0;
+     (P         : Plane;
+      Q0        : Natural;
+      Across    : Positive;
+      Along     : Positive;
+      Count     : Positive;
+      Kind      : Edge_Filters.Filter_Kind;
+      Edge      : Natural;
+      Interior  : Natural;
+      Hev_Limit : Natural) is
    begin
-      for Segment in 1 .. Count loop
-         declare
-            P3 : constant Integer := Integer (D (I - 4 * Across));
-            P2 : constant Integer := Integer (D (I - 3 * Across));
-            P1 : constant Integer := Integer (D (I - 2 * Across));
-            P0 : constant Integer := Integer (D (I - Across));
-            Q0v : constant Integer := Integer (D (I));
-            Q1 : constant Integer := Integer (D (I + Across));
-            Q2 : constant Integer := Integer (D (I + 2 * Across));
-            Q3 : constant Integer := Integer (D (I + 3 * Across));
-            Edge_Ok : constant Boolean := abs (P0 - Q0v) * 2 + abs (P1 - Q1) / 2 <= Edge;
-         begin
-            case Kind is
-               when Simple_Edge =>
-                  if Edge_Ok then
-                     declare
-                        Ignored : constant Integer := Common_Adjust (True, I);
-                     begin
-                        null;
-                     end;
-                  end if;
-               when Macroblock_Edge | Subblock_Edge =>
-                  if Edge_Ok
-                    and then abs (P3 - P2) <= Interior and then abs (P2 - P1) <= Interior
-                    and then abs (P1 - P0) <= Interior and then abs (Q3 - Q2) <= Interior
-                    and then abs (Q2 - Q1) <= Interior and then abs (Q1 - Q0v) <= Interior
-                  then
-                     declare
-                        Hev : constant Boolean := abs (P1 - P0) > Hev_Limit or else abs (Q1 - Q0v) > Hev_Limit;
-                     begin
-                        if Kind = Subblock_Edge then
-                           declare
-                              A : constant Integer := Shift (Common_Adjust (Hev, I) + 1, 1);
-                           begin
-                              if not Hev then
-                                 D (I + Across) := To_Pixel (Q1 - 128 - A);
-                                 D (I - 2 * Across) := To_Pixel (P1 - 128 + A);
-                              end if;
-                           end;
-                        elsif Hev then
-                           declare
-                              Ignored : constant Integer := Common_Adjust (True, I);
-                           begin
-                              null;
-                           end;
-                        else
-                           declare
-                              W : constant Integer := Clamp_S (Clamp_S ((P1 - 128) - (Q1 - 128)) + 3 * (Q0v - P0));
-                              A : Integer;
-                           begin
-                              A := Clamp_S (Shift (27 * W + 63, 7));
-                              D (I) := To_Pixel (Q0v - 128 - A);
-                              D (I - Across) := To_Pixel (P0 - 128 + A);
-                              A := Clamp_S (Shift (18 * W + 63, 7));
-                              D (I + Across) := To_Pixel (Q1 - 128 - A);
-                              D (I - 2 * Across) := To_Pixel (P1 - 128 + A);
-                              A := Clamp_S (Shift (9 * W + 63, 7));
-                              D (I + 2 * Across) := To_Pixel (Q2 - 128 - A);
-                              D (I - 3 * Across) := To_Pixel (P2 - 128 + A);
-                           end;
-                        end if;
-                     end;
-                  end if;
-            end case;
-         end;
-         if Segment < Count then
-            I := I + Along;
-         end if;
+      for Part in 0 .. Count / 8 - 1 loop
+         Edge_Filters.Filter
+           (P.Data.all, Q0 + 8 * Part * Along, Across, Along, 8, Kind, Interfaces.Unsigned_16 (Edge),
+            Interfaces.Unsigned_16 (Interior), Interfaces.Unsigned_16 (Hev_Limit));
       end loop;
    end Filter_Edge;
 
@@ -1710,8 +1635,10 @@ package body Videolib.Internal.Codecs.VP8 is
                         PY    : constant Natural := Row * Size;
                         W     : constant Positive := Pl.Width;
                         Base  : constant Natural := PY * W + PX;
-                        MB_K  : constant Edge_Kind := (if Simple_Filter then Simple_Edge else Macroblock_Edge);
-                        Sub_K : constant Edge_Kind := (if Simple_Filter then Simple_Edge else Subblock_Edge);
+                        MB_K  : constant Edge_Filters.Filter_Kind :=
+                          (if Simple_Filter then Edge_Filters.Simple else Edge_Filters.Macroblock);
+                        Sub_K : constant Edge_Filters.Filter_Kind :=
+                          (if Simple_Filter then Edge_Filters.Simple else Edge_Filters.Narrow);
                      begin
                         if Col > 0 then
                            Filter_Edge (Pl, Base, 1, W, Size, MB_K, MB_Limit, Interior, Hev);

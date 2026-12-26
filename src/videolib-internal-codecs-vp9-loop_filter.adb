@@ -44,113 +44,6 @@ procedure Loop_Filter (Codec : in out VP9_Decoder; Env : in out Environment; Sta
       end loop;
    end Frame_Init;
 
-   --  Sample filtering process (section 8.8.5) at sample (X, Y) of a plane, across the edge before it.
-   procedure Filter_Samples
-     (Pl                     : in out Plane;
-      X, Y                   : Natural;
-      Limit, Blimit, Thresh  : Natural;
-      DX, DY                 : Natural;
-      Filter_Size            : Natural)
-   is
-      Data   : Pixel_Array renames Pl.Data.all;
-      Base   : constant Natural := Y * Pl.Stride + X;
-      Step   : constant Positive := DY * Pl.Stride + DX;
-      Reach  : constant Natural := (if Filter_Size = Tx_16x16 then 8 else 4);
-
-      --  The sample K positions after the edge (K >= 0 is q_K, K < 0 is p_(-K-1)).
-      function S (K : Integer) return Integer is (Integer (Data (Base + K * Step)))
-      with Pre => K >= -Integer (Reach) and then K < Integer (Reach);
-
-      function Filter4_Clamp (Value : Integer) return Integer is (Clip3 (-128, 127, Value));
-
-      Q0 : constant Integer := S (0);
-      Q1 : constant Integer := S (1);
-      Q2 : constant Integer := S (2);
-      Q3 : constant Integer := S (3);
-      P0 : constant Integer := S (-1);
-      P1 : constant Integer := S (-2);
-      P2 : constant Integer := S (-3);
-      P3 : constant Integer := S (-4);
-
-      Hev_Mask    : constant Boolean := abs (P1 - P0) > Thresh or else abs (Q1 - Q0) > Thresh;
-      Filter_Mask : constant Boolean :=
-        not (abs (P3 - P2) > Limit or else abs (P2 - P1) > Limit or else abs (P1 - P0) > Limit
-             or else abs (Q1 - Q0) > Limit or else abs (Q2 - Q1) > Limit or else abs (Q3 - Q2) > Limit
-             or else abs (P0 - Q0) * 2 + abs (P1 - Q1) / 2 > Blimit);
-
-      function Flat_Mask return Boolean is
-        (abs (P1 - P0) <= 1 and then abs (Q1 - Q0) <= 1 and then abs (P2 - P0) <= 1 and then abs (Q2 - Q0) <= 1
-         and then abs (P3 - P0) <= 1 and then abs (Q3 - Q0) <= 1);
-
-      function Flat_Mask2 return Boolean is
-        (abs (S (-8) - P0) <= 1 and then abs (S (7) - Q0) <= 1 and then abs (S (-7) - P0) <= 1
-         and then abs (S (6) - Q0) <= 1 and then abs (S (-6) - P0) <= 1 and then abs (S (5) - Q0) <= 1
-         and then abs (S (-5) - P0) <= 1 and then abs (S (4) - Q0) <= 1);
-
-      procedure Put (K : Integer; Value : Integer) is
-      begin
-         Data (Base + K * Step) := Interfaces.Unsigned_8 (Value);
-      end Put;
-
-      --  Narrow filter process (section 8.8.5.2).
-      procedure Narrow is
-         PS1     : constant Integer := P1 - 128;
-         PS0     : constant Integer := P0 - 128;
-         QS0     : constant Integer := Q0 - 128;
-         QS1     : constant Integer := Q1 - 128;
-         Filter  : Integer := (if Hev_Mask then Filter4_Clamp (PS1 - QS1) else 0);
-         Filter1 : Integer;
-         Filter2 : Integer;
-      begin
-         Filter := Filter4_Clamp (Filter + 3 * (QS0 - PS0));
-         Filter1 := Shift (Filter4_Clamp (Filter + 4), 3);
-         Filter2 := Shift (Filter4_Clamp (Filter + 3), 3);
-         Put (0, Filter4_Clamp (QS0 - Filter1) + 128);
-         Put (-1, Filter4_Clamp (PS0 + Filter2) + 128);
-         if not Hev_Mask then
-            Filter := Round2 (Filter1, 1);
-            Put (1, Filter4_Clamp (QS1 - Filter) + 128);
-            Put (-2, Filter4_Clamp (PS1 + Filter) + 128);
-         end if;
-      end Narrow;
-
-      --  Wide filter process (section 8.8.5.3): F[i] is Round2 of S(i) plus the sum of S(Clip3(-(n+1), n, i+j))
-      --  for j in -n .. n. The window sum for i + 1 is the one for i without its first term, Clip3 (i - n), and
-      --  with Clip3 (i + n + 1) added, so it is kept as a running sum: the same integers in linear time.
-      procedure Wide (Log2_Size : Positive) is
-         N       : constant Positive := 2 ** (Log2_Size - 1) - 1;
-         V       : array (-(N + 1) .. N) of Integer;
-         Results : array (-N .. N - 1) of Integer;
-         Window  : Integer := 0;
-
-         function At_Clipped (K : Integer) return Integer is (V (Clip3 (-(N + 1), N, K)));
-      begin
-         for K in V'Range loop
-            V (K) := S (K);
-         end loop;
-         for J in -N .. N loop
-            Window := Window + At_Clipped (J - N);
-         end loop;
-         for I in -N .. N - 1 loop
-            Results (I) := Round2 (Window + V (I), Log2_Size);
-            Window := Window - At_Clipped (I - N) + At_Clipped (I + N + 1);
-         end loop;
-         for I in -N .. N - 1 loop
-            Put (I, Results (I));
-         end loop;
-      end Wide;
-   begin
-      if not Filter_Mask then
-         return;
-      elsif Filter_Size = Tx_4x4 or else not Flat_Mask then
-         Narrow;
-      elsif Filter_Size = Tx_8x8 or else not Flat_Mask2 then
-         Wide (3);
-      else
-         Wide (4);
-      end if;
-   end Filter_Samples;
-
    --  What the superblock loop filter process decides for the samples of one 8x8 luma block on one edge. Every
    --  input of steps 2 to 16 of section 8.8.2 depends on x and y only through x >> 3 and y >> 3, given the
    --  plane, pass and edge, so the decision is made once per block.
@@ -216,8 +109,6 @@ procedure Loop_Filter (Codec : in out VP9_Decoder; Env : in out Environment; Sta
    procedure Filter_Superblock (Plane_Id : Plane_Index; Pass : Natural; Row, Col : Natural) is
       Sub_X    : constant Natural := (if Plane_Id > 0 then 1 else 0);
       Sub_Y    : constant Natural := Sub_X;
-      DX       : constant Natural := (if Pass = 0 then 1 else 0);
-      DY       : constant Natural := 1 - DX;
       Sub      : constant Natural := (if Pass = 0 then Sub_X else Sub_Y);
       Edge_Len : constant Positive := 64 / 2 ** (if Pass = 0 then Sub_Y else Sub_X);
    begin
@@ -228,27 +119,33 @@ procedure Loop_Filter (Codec : in out VP9_Decoder; Env : in out Environment; Sta
             Scale_Y : constant Positive := 2 ** Sub_Y;
             X_First : constant Natural := (if Pass = 0 then Col * 8 + Edge * 4 * Scale_X else Col * 8);
             Y_First : constant Natural := (if Pass = 0 then Row * 8 else Row * 8 + Edge * 4 * Scale_Y);
-            X_Step  : constant Natural := (if Pass = 0 then 0 else Scale_X);
-            Y_Step  : constant Natural := (if Pass = 0 then Scale_Y else 0);
-            Block_X, Block_Y : Integer := -1;
-            Current          : Decision;
-            Blimit, Thresh   : Natural := 0;
+            --  The samples of one 8x8 luma block on the edge, and the luma step from one block to the next.
+            Count   : constant Positive := (if Pass = 0 then 8 / Scale_Y else 8 / Scale_X);
+            X_Step  : constant Natural := (if Pass = 0 then 0 else 8);
+            Y_Step  : constant Natural := (if Pass = 0 then 8 else 0);
+            Pl      : Plane renames Cur.Planes (Plane_Id);
          begin
-            for I in 0 .. Edge_Len - 1 loop
+            for I in 0 .. Edge_Len / Count - 1 loop
                declare
-                  X : constant Natural := X_First + I * X_Step;
-                  Y : constant Natural := Y_First + I * Y_Step;
+                  X       : constant Natural := X_First + I * X_Step;
+                  Y       : constant Natural := Y_First + I * Y_Step;
+                  Current : constant Decision := Decide (Plane_Id, Pass, Edge, X, Y);
                begin
-                  if X / 8 /= Block_X or else Y / 8 /= Block_Y then
-                     Block_X := X / 8;
-                     Block_Y := Y / 8;
-                     Current := Decide (Plane_Id, Pass, Edge, X, Y);
-                     Blimit := 2 * (Current.Lvl + 2) + Current.Limit;
-                     Thresh := Current.Lvl / 16;
-                  end if;
+                  --  Sample filtering process (section 8.8.5) for all samples of the block on the edge.
                   if Current.Apply and then Current.Lvl > 0 then
-                     Filter_Samples (Cur.Planes (Plane_Id), X / Scale_X, Y / Scale_Y, Current.Limit, Blimit, Thresh,
-                                     DX, DY, Current.Filter_Size);
+                     Edge_Filters.Filter
+                       (Data     => Pl.Data.all,
+                        Q0       => Y / Scale_Y * Pl.Stride + X / Scale_X,
+                        Across   => (if Pass = 0 then 1 else Pl.Stride),
+                        Along    => (if Pass = 0 then Pl.Stride else 1),
+                        Count    => Count,
+                        Kind     => (case Current.Filter_Size is
+                                       when Tx_4x4 => Edge_Filters.Narrow,
+                                       when Tx_8x8 => Edge_Filters.Flat_8,
+                                       when others => Edge_Filters.Flat_16),
+                        Edge     => Interfaces.Unsigned_16 (2 * (Current.Lvl + 2) + Current.Limit),
+                        Interior => Interfaces.Unsigned_16 (Current.Limit),
+                        Hev      => Interfaces.Unsigned_16 (Current.Lvl / 16));
                   end if;
                end;
             end loop;

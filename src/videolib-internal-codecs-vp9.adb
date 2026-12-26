@@ -1,3 +1,5 @@
+with Videolib.Internal.Edge_Filters;
+with Interfaces;
 with Videolib.Internal.Row_Copies;
 with Ada.Unchecked_Deallocation;
 with Videolib.Colour;

@@ -1,6 +1,6 @@
-with Interfaces;
 with Videolib.Internal.Codecs.VP9_Tables;
 with Videolib.Internal.Worker_Pools;
+with Videolib.Internal.Sample_Filters;
 
 --  @summary
 --  VP9 profile 0 decoder (VP9 Bitstream and Decoding Process Specification v0.7).
@@ -53,7 +53,7 @@ private
    ---------------------------------------------------------------------------------------------------------------
    --  Pictures.
 
-   type Pixel_Array is array (Natural range <>) of Interfaces.Unsigned_8;
+   subtype Pixel_Array is Videolib.Internal.Sample_Filters.Pixel_Array;
    type Pixel_Access is access Pixel_Array;
 
    --  One plane, allocated to whole 64x64 superblocks (its chroma equivalent).

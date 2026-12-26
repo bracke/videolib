@@ -2,6 +2,17 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Faster decoding and rendering
+
+- Rendering, VP8 and VP9 inter prediction and loop filters, and the VP9 inverse DCT work on short runs of samples
+  of fixed length, whose bounds are checked once per run and which the compiler turns into vector instructions
+  (`Videolib.Internal.Row_Kernels`, `Sample_Filters`, `Edge_Filters`). Every check stays enabled and the samples
+  are unchanged.
+- VP9 blocks without coefficients are no longer transformed, and those with only a first one take a short path.
+- The FFV1 range decoder selects its next state without branches, and samples need no division.
+- `Colour.Has_Rows` and `Colour.To_RGBA` convert rows; they replace the type `Colour.Lookup`, `Prepare_Lookup`
+  and the `To_RGB` that used it.
+
 ### Robustness and coverage
 
 - A track fragment of a track ignored beyond `Max_Tracks` ends an MP4 with `Over_Limit` and a `Track_Limit`
@@ -54,7 +65,7 @@
 - Faster serial paths: VP9 unscaled inter prediction, tabulated transform angles and bit reversals, skipped
   all-zero transform rows, block-wise coefficient clearing, the wide loop filter and output copies; VP8 inter
   prediction fast paths; FFV1 line decoding and an inlined range coder; `Render_To` writes 8-bit planar frames directly with exact
-  separable chroma interpolation and `Videolib.Colour.Lookup` tables (equal to `Render`). Release builds
+  separable chroma interpolation and conversion of whole rows (equal to `Render`). Release builds
   inline across units (`-gnatn`); every check stays on.
 - `make_benchmark_samples` (28 reproducible datasets, FFmpeg offline, pinned SHA-256) and a new
   `benchmark_video` (demux, decode, render, end-to-end, first frame, seek, real-time drops, queue and memory

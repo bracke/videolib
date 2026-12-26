@@ -32,6 +32,12 @@ library project Videolib is
          when "release" =>
             --  -gnatn: inline subprograms marked Inline across units (no check is removed).
             for Default_Switches ("Ada") use Common_Switches & ("-g", "-O2", "-gnatn");
+            --  -O3 also vectorises loops whose gain -O2 deems uncertain.
+            for Switches ("videolib-internal-row_kernels.adb") use Common_Switches & ("-g", "-O3", "-gnatn");
+            for Switches ("videolib-internal-sample_filters.adb") use Common_Switches & ("-g", "-O3", "-gnatn");
+            for Switches ("videolib-internal-codecs-vp9_transforms.adb") use
+              Common_Switches & ("-g", "-O3", "-gnatn");
+            for Switches ("videolib-internal-edge_filters.adb") use Common_Switches & ("-g", "-O3", "-gnatn");
          when "coverage" =>
             for Default_Switches ("Ada") use Common_Switches & ("-g", "-O0", "-fprofile-arcs", "-ftest-coverage");
       end case;

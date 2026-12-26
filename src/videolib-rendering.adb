@@ -1,6 +1,8 @@
 with Ada.Containers;
 with Videolib.Pixel_Formats;
+with Interfaces;
 with Videolib.Internal.Memory_Budget;
+with Videolib.Internal.Row_Kernels;
 with Videolib.Internal.Work_Budget;
 
 package body Videolib.Rendering is
@@ -318,20 +320,40 @@ package body Videolib.Rendering is
          end Gray;
 
          procedure Colour_Planes (D1, D2, D3 : Byte_Array; L1, L2, L3 : Plane_Layout) is
-            type Tap_Array is array (0 .. VW - 1) of Tap;
-            type Sum_Array is array (0 .. L2.Width - 1) of Natural;
-            Taps     : Tap_Array;
-            Cb, Cr   : Sum_Array;
-            R, G, B  : Byte;
-            Table    : Lookup;
-            Tabulated : Boolean;
-            --  One output row, copied into Target as a whole.
-            Row_Pixels : Byte_Array (0 .. 4 * Byte_Offset (VW) - 1);
+            package Kernels renames Videolib.Internal.Row_Kernels;
+            CW      : constant Byte_Offset := Byte_Offset (L2.Width);
+            --  Chroma of the coded picture's width, and where the visible part starts in it.
+            Wide    : constant Byte_Offset := (if SX = 1 then 2 * CW else CW);
+            Left    : constant Byte_Offset := Byte_Offset (Info.Crop_Left);
+            --  Vertically interpolated chroma, its edges repeated on both sides.
+            Sum     : Kernels.Word_Array (-1 .. CW);
+            Cb, Cr  : Byte_Array (0 .. Wide - 1);
+            Rows    : constant Boolean := Has_Rows (Conv);
+            Weights : Kernels.Doubling;
+
+            --  The chroma of one plane at every column of luma row V belongs to.
+            procedure Interpolate (D : Byte_Array; L : Plane_Layout; V : Tap; Result : out Byte_Array) is
+               A : constant Byte_Offset := D'First + Byte_Offset (Byte_Count (V.I0) * L.Stride);
+               B : constant Byte_Offset := D'First + Byte_Offset (Byte_Count (V.I1) * L.Stride);
+            begin
+               Kernels.Blend (D (A .. A + CW - 1), D (B .. B + CW - 1), Interfaces.Unsigned_16 (V.W0),
+                              Interfaces.Unsigned_16 (V.W1), Sum (0 .. CW - 1));
+               if SX = 1 then
+                  Sum (-1) := Sum (0);
+                  Sum (CW) := Sum (CW - 1);
+                  Kernels.Double (Sum, Weights, Result);
+               else
+                  Kernels.Settle (Sum (0 .. CW - 1), Result);
+               end if;
+            end Interpolate;
          begin
-            Prepare_Lookup (Conv, Table, Tabulated);
-            for Column in Taps'Range loop
-               Taps (Column) := Tap_For (Info.Crop_Left + Column, SX, Across, L2.Width, Options.Chroma);
-            end loop;
+            --  The weights Tap_For gives the even and the odd columns.
+            Weights :=
+              (if Options.Chroma = Nearest_Chroma then (0, 4, 4, 0)
+               else (case Across is
+                        when Cosited_First  => (0, 4, 2, 2),
+                        when Centred        => (1, 3, 3, 1),
+                        when Cosited_Second => (2, 2, 4, 0)));
             for Row in 0 .. VH - 1 loop
                Check;
                if Status /= Ok then
@@ -340,41 +362,22 @@ package body Videolib.Rendering is
                declare
                   Y    : constant Natural := Info.Crop_Top + Row;
                   V    : constant Tap := Tap_For (Y, SY, Down, L2.Height, Options.Chroma);
-                  Luma : constant Byte_Offset :=
-                    D1'First + Byte_Offset (Byte_Count (Y) * L1.Stride + Byte_Count (Info.Crop_Left));
-                  B0   : constant Byte_Offset := D2'First + Byte_Offset (Byte_Count (V.I0) * L2.Stride);
-                  B1   : constant Byte_Offset := D2'First + Byte_Offset (Byte_Count (V.I1) * L2.Stride);
-                  R0   : constant Byte_Offset := D3'First + Byte_Offset (Byte_Count (V.I0) * L3.Stride);
-                  R1   : constant Byte_Offset := D3'First + Byte_Offset (Byte_Count (V.I1) * L3.Stride);
+                  Luma : constant Byte_Offset := D1'First + Byte_Offset (Byte_Count (Y) * L1.Stride) + Left;
                   To   : constant Byte_Offset := Target'First + Byte_Offset (Byte_Count (Row) * Target_Stride);
+                  R, G, B : Byte;
                begin
-                  for CX in Sum_Array'Range loop
-                     Cb (CX) := V.W0 * Natural (D2 (B0 + Byte_Offset (CX)))
-                                + V.W1 * Natural (D2 (B1 + Byte_Offset (CX)));
-                     Cr (CX) := V.W0 * Natural (D3 (R0 + Byte_Offset (CX)))
-                                + V.W1 * Natural (D3 (R1 + Byte_Offset (CX)));
-                  end loop;
-                  for Column in Taps'Range loop
-                     declare
-                        H : constant Tap := Taps (Column);
-                        At_Byte : constant Byte_Offset := 4 * Byte_Offset (Column);
-                     begin
-                        if Tabulated then
-                           To_RGB (Table, D1 (Luma + Byte_Offset (Column)),
-                                   Byte ((H.W0 * Cb (H.I0) + H.W1 * Cb (H.I1) + 8) / 16),
-                                   Byte ((H.W0 * Cr (H.I0) + H.W1 * Cr (H.I1) + 8) / 16), R, G, B);
-                        else
-                           To_RGB (Conv, Natural (D1 (Luma + Byte_Offset (Column))),
-                                   (H.W0 * Cb (H.I0) + H.W1 * Cb (H.I1) + 8) / 16,
-                                   (H.W0 * Cr (H.I0) + H.W1 * Cr (H.I1) + 8) / 16, R, G, B);
-                        end if;
-                        Row_Pixels (At_Byte) := R;
-                        Row_Pixels (At_Byte + 1) := G;
-                        Row_Pixels (At_Byte + 2) := B;
-                        Row_Pixels (At_Byte + 3) := 255;
-                     end;
-                  end loop;
-                  Target (To .. To + Row_Pixels'Length - 1) := Row_Pixels;
+                  Interpolate (D2, L2, V, Cb);
+                  Interpolate (D3, L3, V, Cr);
+                  if Rows then
+                     To_RGBA (Conv, D1 (Luma .. Luma + Byte_Offset (VW) - 1), Cb (Left .. Left + Byte_Offset (VW) - 1),
+                              Cr (Left .. Left + Byte_Offset (VW) - 1), Target (To .. To + 4 * Byte_Offset (VW) - 1));
+                  else
+                     for Column in 0 .. Byte_Offset (VW) - 1 loop
+                        To_RGB (Conv, Natural (D1 (Luma + Column)), Natural (Cb (Left + Column)),
+                                Natural (Cr (Left + Column)), R, G, B);
+                        Target (To + 4 * Column .. To + 4 * Column + 3) := [R, G, B, 255];
+                     end loop;
+                  end if;
                end;
             end loop;
          end Colour_Planes;

@@ -1,4 +1,5 @@
 with Interfaces;
+with Videolib.Internal.Sample_Filters;
 
 --  @summary
 --  The VP9 inverse transforms (VP9 Bitstream and Decoding Process Specification v0.7, section 8.7).
@@ -22,15 +23,22 @@ package Videolib.Internal.Codecs.VP9_Transforms is
    --  The base 2 logarithm of the block side: 2 (4x4) to 5 (32x32).
    subtype Log2_Size is Positive range 2 .. 5;
 
-   --  Replace Coefficients (Size * Size elements, Size = 2 ** Log2) by its inverse transform (section 8.7.2),
-   --  including the final rounding. Lossless selects the Walsh-Hadamard transform and requires Log2 = 2;
-   --  ADST requires Log2 <= 4.
-   procedure Inverse_2D
+   subtype Pixel_Array is Sample_Filters.Pixel_Array;
+
+   --  Add the inverse transform of Coefficients (Size * Size elements, Size = 2 ** Log2), with its final rounding
+   --  (section 8.7.2), to the Size * Size samples of Pixels whose rows start at First + I * Stride, and clamp them
+   --  to a byte. Only the first Rows rows of coefficients may differ from zero. Coefficients is used as working
+   --  space. Lossless selects the Walsh-Hadamard transform and requires Log2 = 2; ADST requires Log2 <= 4.
+   procedure Add_Inverse_2D
      (Coefficients : in out Block;
       Log2         : Log2_Size;
       Kind         : Transform_Type;
-      Lossless     : Boolean)
-   with Pre => Coefficients'First = 0 and then Coefficients'Length = 4 ** Log2
+      Lossless     : Boolean;
+      Rows         : Positive;
+      Pixels       : in out Pixel_Array;
+      First        : Natural;
+      Stride       : Positive)
+   with Pre => Coefficients'First = 0 and then Coefficients'Length = 4 ** Log2 and then Rows <= 2 ** Log2
                and then (if Lossless then Log2 = 2)
                and then (if Kind /= DCT_DCT and then not Lossless then Log2 <= 4);
 

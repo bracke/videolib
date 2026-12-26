@@ -77,6 +77,8 @@ is
    --  Coefficients of the transform block being decoded, in raster order, and the token energy cache.
    type Coefficient_Array is array (0 .. 1023) of Integer;
    Tokens      : Coefficient_Array := [others => 0];
+   --  The rows of the block up to the last one with a nonzero token, at least 1.
+   Token_Rows  : Positive := 1;
    Token_Cache : array (0 .. 1023) of Natural := [others => 0];
    Tx_Type     : VP9_Transforms.Transform_Type := VP9_Transforms.DCT_DCT;
 
@@ -1114,10 +1116,13 @@ is
    ---------------------------------------------------------------------------------------------------------------
    --  Inter prediction (section 8.5.2).
 
+   package Filters renames Videolib.Internal.Sample_Filters;
+
    procedure Predict_Inter (Plane_Id : Plane_Index; X, Y : Natural; W, BH : Positive; Block_Idx : Natural) is
       Sub      : constant Natural := (if Plane_Id > 0 then 1 else 0);
       Compound : constant Boolean := Ref_Frame (1) > Intra_Frame;
-      Preds    : array (0 .. 1) of Sample_Block;
+      --  The two predictions of a compound block, or a single one from a scaled reference.
+      Preds    : array (0 .. 1) of Filters.Window;
       Pl       : Plane renames Cur.Planes (Plane_Id);
       --  Whether a single prediction was written to the frame directly (no rounding step applies to it).
       Stored   : Boolean := False;
@@ -1201,8 +1206,6 @@ is
                   First_R : constant Natural := (if FY = 0 then 3 else 0);
                   Last_R  : constant Natural := (if FY = 0 then BH + 2 else BH + 6);
                   Inside  : constant Boolean := X_First >= 0 and then X_First + W - 1 + 7 <= Last_X;
-                  Taps_X  : array (0 .. 7) of Integer;
-                  Taps_Y  : array (0 .. 7) of Integer;
                   Direct  : constant Boolean := not Compound;
                begin
                   if Direct and then FX = 0 and then FY = 0 and then Inside then
@@ -1219,95 +1222,62 @@ is
                      Stored := True;
                      return;
                   end if;
-                  for T in 0 .. 7 loop
-                     Taps_X (T) := Subpel_Filters (Filter, FX, T);
-                     Taps_Y (T) := Subpel_Filters (Filter, FY, T);
-                  end loop;
-                  for R in First_R .. Last_R loop
-                     declare
-                        Src_Row : constant Natural := Clip3 (0, Last_Y, Row_Base + R) * RP.Stride;
+                  declare
+                     Stride : constant := Filters.Stride;
+                     --  The block with three samples before and four after it, in both directions.
+                     Around, Across, Final : Filters.Window;
+
+                     function Taps (Phase : Natural) return Filters.Tap_Set is
+                       [for T in Filters.Tap_Set'Range => Filters.Tap (Subpel_Filters (Filter, Phase, T))];
+
+                     procedure Store (From : Filters.Window; Start : Natural) is
                      begin
-                        if FX = 0 then
-                           if Inside then
-                              for Col in 0 .. W - 1 loop
-                                 Intermediate (R, Col) := Integer (Source (Src_Row + X_First + 3 + Col));
-                              end loop;
-                           else
-                              for Col in 0 .. W - 1 loop
-                                 Intermediate (R, Col) :=
-                                   Integer (Source (Src_Row + Clip3 (0, Last_X, X_First + 3 + Col)));
-                              end loop;
-                           end if;
-                        elsif Inside then
-                           for Col in 0 .. W - 1 loop
+                        if Direct then
+                           for R in 0 .. BH - 1 loop
                               declare
-                                 At_X : constant Natural := Src_Row + X_First + Col;
-                                 Sum  : Integer := 0;
+                                 To : constant Natural := (Y + R) * Pl.Stride + X;
+                                 At_Row : constant Natural := Start + R * Stride;
                               begin
-                                 for T in 0 .. 7 loop
-                                    Sum := Sum + Taps_X (T) * Integer (Source (At_X + T));
-                                 end loop;
-                                 Intermediate (R, Col) := Integer (Clip_Pixel (Round2 (Sum, 7)));
+                                 Pl.Data (To .. To + W - 1) := From (At_Row .. At_Row + W - 1);
                               end;
                            end loop;
+                           Stored := True;
                         else
-                           for Col in 0 .. W - 1 loop
-                              declare
-                                 Sum : Integer := 0;
-                              begin
-                                 for T in 0 .. 7 loop
-                                    Sum := Sum + Taps_X (T)
-                                      * Integer (Source (Src_Row + Clip3 (0, Last_X, X_First + Col + T)));
-                                 end loop;
-                                 Intermediate (R, Col) := Integer (Clip_Pixel (Round2 (Sum, 7)));
-                              end;
+                           for R in 0 .. BH - 1 loop
+                              Preds (List) (R * Stride .. R * Stride + W - 1) :=
+                                From (Start + R * Stride .. Start + R * Stride + W - 1);
                            end loop;
                         end if;
-                     end;
-                  end loop;
-                  if Direct then
-                     --  Intermediate values are already clipped pixels; the vertical pass clips its own.
-                     for R in 0 .. BH - 1 loop
+                     end Store;
+                  begin
+                     for R in First_R .. Last_R loop
                         declare
-                           Dst_Row : constant Natural := (Y + R) * Pl.Stride + X;
+                           Src_Row : constant Natural := Clip3 (0, Last_Y, Row_Base + R) * RP.Stride;
+                           To      : constant Natural := R * Stride;
                         begin
-                           for Col in 0 .. W - 1 loop
-                              if FY = 0 then
-                                 Pl.Data (Dst_Row + Col) := Interfaces.Unsigned_8 (Intermediate (R + 3, Col));
-                              else
-                                 declare
-                                    Sum : Integer := 0;
-                                 begin
-                                    for T in 0 .. 7 loop
-                                       Sum := Sum + Taps_Y (T) * Intermediate (R + T, Col);
-                                    end loop;
-                                    Pl.Data (Dst_Row + Col) := Clip_Pixel (Round2 (Sum, 7));
-                                 end;
-                              end if;
-                           end loop;
+                           if Inside then
+                              Around (To .. To + W + 6) := Source (Src_Row + X_First .. Src_Row + X_First + W + 6);
+                           else
+                              for Col in 0 .. W + 6 loop
+                                 Around (To + Col) := Source (Src_Row + Clip3 (0, Last_X, X_First + Col));
+                              end loop;
+                           end if;
                         end;
                      end loop;
-                     Stored := True;
-                     return;
-                  end if;
-                  for R in 0 .. BH - 1 loop
-                     if FY = 0 then
-                        for Col in 0 .. W - 1 loop
-                           Preds (List) (R, Col) := Intermediate (R + 3, Col);
-                        end loop;
+                     if FX = 0 and then FY = 0 then
+                        Store (Around, 3 * Stride + 3);
+                     elsif FY = 0 then
+                        Filters.Filter (Around, 3 * Stride, 1, Taps (FX), W, BH, Final);
+                        Store (Final, 0);
+                     elsif FX = 0 then
+                        Filters.Filter (Around, 3, Stride, Taps (FY), W, BH, Final);
+                        Store (Final, 0);
                      else
-                        for Col in 0 .. W - 1 loop
-                           declare
-                              Sum : Integer := 0;
-                           begin
-                              for T in 0 .. 7 loop
-                                 Sum := Sum + Taps_Y (T) * Intermediate (R + T, Col);
-                              end loop;
-                              Preds (List) (R, Col) := Integer (Clip_Pixel (Round2 (Sum, 7)));
-                           end;
-                        end loop;
+                        Filters.Filter (Around, 0, 1, Taps (FX), W, BH + 7, Across);
+                        Filters.Filter (Across, 0, Stride, Taps (FY), W, BH, Final);
+                        Store (Final, 0);
                      end if;
-                  end loop;
+                  end;
                end Predict_Unscaled;
             begin
                if Step_X = 16 and then Step_Y = 16 then
@@ -1356,12 +1326,13 @@ is
                            Sum : Integer := 0;
                         begin
                            if F = 0 then
-                              Preds (List) (R, Col) := Intermediate (R0 + 3, Col);
+                              Preds (List) (R * Filters.Stride + Col) :=
+                                Interfaces.Unsigned_8 (Intermediate (R0 + 3, Col));
                            else
                               for T in 0 .. 7 loop
                                  Sum := Sum + Subpel_Filters (Filter, F, T) * Intermediate (R0 + T, Col);
                               end loop;
-                              Preds (List) (R, Col) := Integer (Clip_Pixel (Round2 (Sum, 7)));
+                              Preds (List) (R * Filters.Stride + Col) := Clip_Pixel (Round2 (Sum, 7));
                            end if;
                         end;
                      end loop;
@@ -1374,13 +1345,27 @@ is
       if Stored then
          return;
       end if;
-      for R in 0 .. BH - 1 loop
-         for Col in 0 .. W - 1 loop
-            Pl.Data ((Y + R) * Pl.Stride + X + Col) :=
-              Interfaces.Unsigned_8 (if Compound then Round2 (Preds (0) (R, Col) + Preds (1) (R, Col), 1)
-                                     else Preds (0) (R, Col));
-         end loop;
-      end loop;
+      declare
+         Mean : Filters.Window;
+
+         procedure Store (From : Filters.Window) is
+         begin
+            for R in 0 .. BH - 1 loop
+               declare
+                  To : constant Natural := (Y + R) * Pl.Stride + X;
+               begin
+                  Pl.Data (To .. To + W - 1) := From (R * Filters.Stride .. R * Filters.Stride + W - 1);
+               end;
+            end loop;
+         end Store;
+      begin
+         if Compound then
+            Filters.Average (Preds (0), Preds (1), 0, 0, W, BH, Mean);
+            Store (Mean);
+         else
+            Store (Preds (0));
+         end if;
+      end;
    end Predict_Inter;
 
    ---------------------------------------------------------------------------------------------------------------
@@ -1448,6 +1433,7 @@ is
       --  permutation of 0 .. Seg_Eob - 1, and token contexts read Token_Cache, never Tokens, so zeroing the
       --  block first is the same as zeroing the positions after the last token.
       Tokens (0 .. Seg_Eob - 1) := [others => 0];
+      Token_Rows := 1;
       while Count < Seg_Eob loop
          declare
             Pos  : constant Natural := Scan_Position (Tx, Count);
@@ -1542,6 +1528,7 @@ is
                         Coef := Coef + Read_Bit (D, Cat_Probs (Cat, E)) * 2 ** (Num_Extra - 1 - E);
                      end loop;
                      Tokens (Pos) := (if Read_Bool (D, 128) then -Coef else Coef);
+                     Token_Rows := Natural'Max (Token_Rows, Pos / N + 1);
                   end;
                   Check_Eob := True;
                end if;
@@ -1579,27 +1566,14 @@ is
          DC_Quant := Dc_Qlookup (0, Clip3 (0, 255, Q_Index + H.Delta_UV_DC));
          AC_Quant := Ac_Qlookup (0, Clip3 (0, 255, Q_Index + H.Delta_UV_AC));
       end if;
-      if Denom = 1 then
-         for I in 0 .. N0 * N0 - 1 loop
-            Block (I) := Wide (Tokens (I)) * Wide (AC_Quant);
-         end loop;
-      else
-         for I in 0 .. N0 * N0 - 1 loop
-            Block (I) := Wide (Tokens (I)) * Wide (AC_Quant) / 2;
-         end loop;
-      end if;
-      Block (0) := Wide (Tokens (0)) * Wide (DC_Quant) / Wide (Denom);
-      VP9_Transforms.Inverse_2D (Block, Log2, Tx_Type, H.Lossless);
-      for I in 0 .. N0 - 1 loop
-         for J in 0 .. N0 - 1 loop
-            declare
-               Index : constant Natural := (Y + I) * Pl.Stride + X + J;
-               Sum   : constant Wide := Wide (Pl.Data (Index)) + Block (I * N0 + J);
-            begin
-               Pl.Data (Index) := (if Sum < 0 then 0 elsif Sum > 255 then 255 else Interfaces.Unsigned_8 (Sum));
-            end;
-         end loop;
+      --  Rows beyond Token_Rows hold no coefficient.
+      Block (Token_Rows * N0 .. Block'Last) := [others => 0];
+      for I in 0 .. Token_Rows * N0 - 1 loop
+         Block (I) := (if Tokens (I) = 0 then 0 else Wide (Tokens (I)) * Wide (AC_Quant) / Wide (Denom));
       end loop;
+      Block (0) := Wide (Tokens (0)) * Wide (DC_Quant) / Wide (Denom);
+      VP9_Transforms.Add_Inverse_2D
+        (Block, Log2, Tx_Type, H.Lossless, Token_Rows, Pl.Data.all, Y * Pl.Stride + X, Pl.Stride);
    end Reconstruct;
 
    --  residual (section 6.4.21), with the prediction calls of section 7.4.15.
@@ -1651,7 +1625,10 @@ is
                         end if;
                         if not Skip then
                            Nonzero := Read_Tokens (Plane_Id, Start_X, Start_Y, Tx, Block);
-                           Reconstruct (Plane_Id, Start_X, Start_Y, Tx);
+                           --  Without a coefficient every residue is zero.
+                           if Nonzero then
+                              Reconstruct (Plane_Id, Start_X, Start_Y, Tx);
+                           end if;
                         end if;
                      end if;
                      for I in 0 .. Step - 1 loop

@@ -217,38 +217,22 @@ package Videolib.Colour is
    --  @return True for Identity_Matrix.
    function Is_Identity (Item : Conversion) return Boolean;
 
-   --  The per-sample terms of an 8-bit YCbCr matrix conversion, so that converting a sample needs only table
-   --  reads, additions and a shift; the result is exactly that of To_RGB.
-   type Lookup is private;
-
-   --  Tabulate an 8-bit conversion.
+   --  Whether To_RGBA serves a conversion.
    --  @param Item The conversion.
-   --  @param Result The tables.
-   --  @param Usable False when Item is not an 8-bit YCbCr matrix conversion (identity, YCgCo or deeper
-   --  samples); To_RGB on Item serves those.
-   procedure Prepare_Lookup (Item : Conversion; Result : out Lookup; Usable : out Boolean);
+   --  @return True for an 8-bit YCbCr matrix conversion; False for identity, YCgCo and deeper samples.
+   function Has_Rows (Item : Conversion) return Boolean;
 
-   --  Convert one 8-bit sample triple with tabulated terms: the same values as To_RGB on the conversion they
-   --  were prepared from.
-   --  @param Table Tables for which Prepare_Lookup reported Usable.
-   --  @param Y The luma sample.
-   --  @param Cb The blue-difference sample.
-   --  @param Cr The red-difference sample.
-   --  @param R The red output.
-   --  @param G The green output.
-   --  @param B The blue output.
-   procedure To_RGB (Table : Lookup; Y, Cb, Cr : Byte; R, G, B : out Byte)
-     with Inline;
+   --  Convert a row of 8-bit samples to R, G, B, 255 quadruples: the values of To_RGB on each sample, faster.
+   --  @param Item A conversion for which Has_Rows is True.
+   --  @param Y The luma samples.
+   --  @param Cb The blue-difference samples, one for each luma sample.
+   --  @param Cr The red-difference samples, one for each luma sample.
+   --  @param Pixels The quadruples.
+   procedure To_RGBA (Item : Conversion; Y, Cb, Cr : Byte_Array; Pixels : out Byte_Array)
+     with Pre => Has_Rows (Item) and then Cb'Length = Y'Length and then Cr'Length = Y'Length
+                 and then Pixels'Length = 4 * Y'Length;
 
 private
-   --  Terms in units of 1/65536, rounding half included in Luma; every entry lies within +-2**29, so that three
-   --  of them add without overflow.
-   type Term_Table is array (Byte) of Integer;
-
-   type Lookup is record
-      Luma, R_Cr, G_Cb, G_Cr, B_Cb : Term_Table := [others => 0];
-   end record;
-
    type Conversion is record
       Identity : Boolean := False;
       YCgCo    : Boolean := False;
