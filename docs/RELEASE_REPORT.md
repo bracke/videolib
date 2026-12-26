@@ -7,7 +7,7 @@ ROADMAP.md). `check_all --release` fails while any milestone of the first releas
 
 | Gate | State |
 |---|---|
-| Builds (validation and release, static and static-pic), tests, smoke, example | passing (`check_all`) |
+| Builds (validation and release; static, static-pic and relocatable), tests, smoke, example | passing (`check_all`) |
 | Tooling self-test, support truth, documentation, dependency review | passing |
 | SPARK proof scope | passing (SPARK.md) |
 | Fuzz smoke | passing (0 failures) |

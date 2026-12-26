@@ -95,6 +95,26 @@ procedure Check_All is
       end;
    end Check_Toolchain;
 
+   --  M0-01: the whole closure builds in another library kind and the public API smoke consumer links with it.
+   --  The build tree is relocated under obj/kinds: several sibling crates use one directory for every kind, and
+   --  switching it in place would rebuild them under other users of those checkouts.
+   procedure Check_Library_Kind (Kind : String) is
+      Tree : constant String := Root & "/obj/kinds/" & Kind;
+   begin
+      Alr_Lane ("M0-01 library and smoke crate build (validation, " & Kind & ")", Root & "/public_api_smoke",
+                [A ("-n"), A ("build"), A ("--"), A ("--relocate-build-tree=" & Tree),
+                 A ("--root-dir=" & Ada.Directories.Containing_Directory (Root)),
+                 A ("-XLIBRARY_TYPE=" & Kind), A ("-XVIDEOLIB_LIBRARY_KIND=" & Kind),
+                 A ("-XAUDIOLIB_LIBRARY_KIND=" & Kind)]);
+      --  Elsewhere the shared libraries are not on the loader's path; there the build is the evidence.
+      if Is_Linux then
+         Report ("M0-01 public API smoke run passes (" & Kind & ")",
+                 Run ("smoke " & Kind, Root & "/public_api_smoke",
+                      Tree & "/" & Ada.Directories.Simple_Name (Root) & "/public_api_smoke/bin/public_api_smoke",
+                      [1 .. 0 => <>]));
+      end if;
+   end Check_Library_Kind;
+
    --  M0-01: library, tests, smoke crate and examples build from the pinned closure and their runs pass.
    procedure Check_Builds is
    begin
@@ -102,11 +122,8 @@ procedure Check_All is
                 [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_BUILD_MODE=validation")]);
       Alr_Lane ("M0-01 library builds (release, static)", Root,
                 [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_BUILD_MODE=release")]);
-      --  Blocked upstream: jpeglib.gpr and giflib.gpr fix Library_Kind to "static", and a shared or
-      --  static-pic library cannot import a static one (docs/ROADMAP.md).
-      Ada.Text_IO.Put_Line ("PENDING M0-01 static-pic and relocatable library kinds (blocked: jpeglib and giflib"
-                            & " build only static libraries)");
-      Pending := Pending + 1;
+      Check_Library_Kind ("static-pic");
+      Check_Library_Kind ("relocatable");
       Alr_Lane ("M0-01 test suite builds", Root & "/tests", [A ("-n"), A ("build")]);
       --  The external conformance corpora are fetched at test time, never committed (docs/TESTING.md).
       Report ("M7-01, M12-01 and M15-01 MP4, VP8 and VP9 conformance corpora fetched at their pinned versions and"

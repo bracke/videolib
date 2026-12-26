@@ -497,7 +497,9 @@ package body Videolib.Testing.Test_Audio is
       end if;
    end Wait_Worker;
 
-   --  Play a file to its end on a manual clock, taking every decoded audio buffer.
+   --  Play a file to its end on a manual clock, taking every decoded audio buffer. While the worker has neither a
+   --  frame nor audio ready the clock stands still; waiting for a frame alone would stall whenever the worker waits
+   --  for room in the audio queue.
    procedure Play_Audio
      (S      : in out PB.Session;
       C      : in out PB.Manual_Clock;
@@ -511,10 +513,14 @@ package body Videolib.Testing.Test_Audio is
       G      : Generation_Number;
       Start  : Tick;
       Buffer : Audiolib.Buffers.Buffer;
+      Before : Natural;
+      Steps  : Natural := 0;
+      use type Ada.Real_Time.Time;
+      Limit  : constant Ada.Real_Time.Time := Ada.Real_Time.Clock + Ada.Real_Time.Seconds (60);
    begin
       Status := Ok;
-      for Step in 1 .. 20_000 loop
-         Wait_Worker (S);
+      while Steps < 20_000 and then Ada.Real_Time.Clock < Limit loop
+         Before := Got.Packets;
          PB.Poll (S, F, St);
          loop
             PB.Next_Event (S, E, X);
@@ -534,7 +540,13 @@ package body Videolib.Testing.Test_Audio is
             return;
          end if;
          exit when St = End_Of_Stream and then X = End_Of_Stream;
-         C.Advance (Ms);
+         if PB.Has_Worker (S) and then X = Would_Block and then Got.Packets = Before and then PB.Buffer_Depth (S) = 0
+         then
+            delay 0.000_2;
+         else
+            C.Advance (Ms);
+            Steps := Steps + 1;
+         end if;
       end loop;
    end Play_Audio;
 

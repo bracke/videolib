@@ -2,6 +2,11 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Library kinds
+
+- The `static-pic` and `relocatable` kinds of `VIDEOLIB_LIBRARY_KIND` build, now that jpeglib and giflib select
+  their kind; `check_all` builds both in a relocated tree and runs the smoke consumer (docs/DEPENDENCIES.md).
+
 ### Audio decoding through audiolib (M22)
 
 - videolib depends on [audiolib](https://github.com/bracke/audiolib) (owner decision 2026-12-26) and decodes
