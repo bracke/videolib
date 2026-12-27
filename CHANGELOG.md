@@ -9,6 +9,13 @@
   picture to show. Without a sound output, or with `Sound => False`, it plays silently on elapsed time. hostkit
   comes in through audiolib; tested with PipeWire on Linux, compile-checked only on Windows and macOS.
 
+### AVC / H.264: interlaced, 10-bit, 4:2:2 and gray video
+
+- Interlaced AVC is decoded: field pictures, macroblock-adaptive frames and any mixture with frame pictures.
+- AVC of 9 and 10 bits is decoded, and gray and 4:2:2 AVC of 8 to 10 bits (High 10 and High 4:2:2 profiles).
+- Changed: `Rendering.Render_Options.Interlace` is `Interleaved_Fields` by default, so that interlaced video plays and
+  gets thumbnails. It was `Refuse_Interlaced`, which is still there for callers that deinterlace themselves.
+
 ### AC-3, ALAC, MP3 and MP2 audio, and Opus in MP4
 
 - AC-3 and Enhanced AC-3 audio in MP4, QuickTime and Matroska, and Opus in MP4, are decoded through audiolib. No patent

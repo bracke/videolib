@@ -63,7 +63,8 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
   before it is parsed; sample tables are never loaded whole, so a table of any length costs the same memory.
   Tracks beyond `Max_Tracks` are ignored with `Track_Limit`. Codec configurations are within
   `Max_Metadata_Field`.
-- AVC: each picture of the decoded picture buffer (at most 16, and the one being decoded) reserves 384 bytes of
+- AVC: each picture of the decoded picture buffer (at most 16, and the one being decoded) reserves 384 bytes (256 for gray and 512 for
+  4:2:2 video, and twice as much above 8 bits) of
   samples and its motion data per macroblock; the macroblock state, the parameter sets and the unescaped NAL unit are
   reserved too. All of it is released when the decoder is closed.
 - FFV1: the configured decoder reserves 2 bytes per sample of its planes and 64 bytes per slice raster cell,

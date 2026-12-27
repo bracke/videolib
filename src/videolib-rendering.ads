@@ -25,13 +25,13 @@ package Videolib.Rendering is
    --  5. The output size follows Options.Mode; when it differs from the oriented picture, Imagelib.Scale makes
    --     it (area average where it shrinks, bilinear where it grows).
    --
-   --  Transfer characteristics and primaries are not converted: SDR output of an HDR transfer is refused
-   --  unless Allow_HDR, primaries other than BT.709 are reported (Render_Primaries_Kept), interlaced pictures
-   --  are refused unless the caller accepts the fields interleaved. Every allocation is bounded by the limit
-   --  set and charged before it is made: Max_Side and Max_Frame_Pixels bound each picture, Max_Session_Memory
-   --  the converted, oriented and scaled pictures together, and Max_Work_Units the conversion, orientation
-   --  and scaling work. Cancellation is checked for every row converted or oriented; the one Imagelib.Scale
-   --  call is bounded by its charged size but runs to its end once started.
+   --  Transfer characteristics and primaries are not converted: SDR output of an HDR transfer is refused unless
+   --  Allow_HDR, primaries other than BT.709 are reported (Render_Primaries_Kept), interlaced pictures are rendered
+   --  with their fields interleaved and reported, unless the caller refuses them. Every allocation is bounded by the
+   --  limit set and charged before it is made: Max_Side and Max_Frame_Pixels bound each picture, Max_Session_Memory
+   --  the converted, oriented and scaled pictures together, and Max_Work_Units the conversion, orientation and
+   --  scaling work. Cancellation is checked for every row converted or oriented; the one Imagelib.Scale call is
+   --  bounded by its charged size but runs to its end once started.
 
    --  How the output size is chosen.
    --  @enum Display_Size The display size: the visible size, aspect-corrected and oriented as asked.
@@ -47,8 +47,9 @@ package Videolib.Rendering is
    type Chroma_Filter is (Linear_Chroma, Nearest_Chroma);
 
    --  What to do with a picture signalled as interlaced.
-   --  @enum Refuse_Interlaced Unsupported_Feature: videolib does not deinterlace.
-   --  @enum Interleaved_Fields Render the stored rows as they are (both fields interleaved), with a warning.
+   --  @enum Refuse_Interlaced Unsupported_Feature, for a caller that deinterlaces itself: videolib does not.
+   --  @enum Interleaved_Fields Render the stored rows as they are (both fields interleaved), with a warning;
+   --  motion shows as combed edges.
    type Interlace_Policy is (Refuse_Interlaced, Interleaved_Fields);
 
    --  How to render.
@@ -71,13 +72,14 @@ package Videolib.Rendering is
       Height         : Natural := 0;
       Upscale        : Boolean := False;
       Chroma         : Chroma_Filter := Linear_Chroma;
-      Interlace      : Interlace_Policy := Refuse_Interlaced;
+      Interlace      : Interlace_Policy := Interleaved_Fields;
       Allow_HDR      : Boolean := False;
       Colour         : Videolib.Colour.Colour_Description := Videolib.Colour.Unspecified;
       Token          : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
    end record;
 
-   --  The default options: display size, oriented and aspect-corrected, linear chroma, SDR only.
+   --  The default options: display size, oriented and aspect-corrected, linear chroma, SDR only, interlaced
+   --  pictures with their fields interleaved.
    --  @return The options.
    function Default_Options return Render_Options;
 

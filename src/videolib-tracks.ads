@@ -26,7 +26,7 @@ package Videolib.Tracks is
    --  Whether a video is interlaced.
    --  @enum Unknown_Scan Not signalled.
    --  @enum Progressive Progressive frames.
-   --  @enum Interlaced Interlaced fields; compressed interlaced streams are refused.
+   --  @enum Interlaced Interlaced fields. AVC decodes them; the other codecs refuse interlaced streams.
    type Scan_Type is (Unknown_Scan, Progressive, Interlaced);
 
    --  Bytes (codec private data).

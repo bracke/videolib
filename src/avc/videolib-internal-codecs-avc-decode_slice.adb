@@ -7,7 +7,7 @@ procedure Decode_Slice
    Result : out Outcome)
 is
    use AVC_Entropy;
-   use AVC_Samples;
+   use Samples;
 
    PPS       : Picture_Parameters renames Codec.Picture_Sets (Header.Picture_Set);
    Pic       : Picture renames Codec.Pool (Codec.Current);
@@ -15,12 +15,17 @@ is
    Contexts  : Context_Array renames Codec.Contexts.all;
    Motions   : Motion_Array renames Pic.Motions.all;
    Width     : constant Positive := Codec.Active.Width_MBs;
-   Total     : constant Positive := Width * Codec.Active.Height_MBs;
+   Total     : constant Positive := Width * Codec.Active.Height_MBs / (if Header.Field then 2 else 1);
    Slice     : constant Positive := Codec.Slices;
-   Luma      : Pixel_Array renames Pic.Planes (0).Data.all;
-   Luma_Stride   : constant Positive := Pic.Planes (0).Stride;
-   Chroma_Stride : constant Positive := Pic.Planes (1).Stride;
+   Luma      : Sample_Array renames Data_Of (Pic.Planes (0)).all;
    Arithmetic    : constant Boolean := PPS.Arithmetic;
+   Depth         : constant Positive := Codec.Active.Bit_Depth;
+   --  QpBdOffset of luma and chroma.
+   QP_Offset     : constant Natural := 6 * (Depth - 8);
+   --  Rows of 4x4 blocks in the chroma of a macroblock, which are two blocks wide, and the last plane.
+   Chroma_Rows   : constant Natural := 2 * Codec.Active.Chroma_Format;
+   Last_Plane    : constant Plane_Index := (if Chroma_Rows = 0 then 0 else 2);
+   subtype Chroma_Block is Natural range 0 .. 7;
 
    Engine    : Arithmetic_Decoder;
 
@@ -31,13 +36,9 @@ is
    type Block_Map is array (Block_Index) of Block_Index;
    Raster : constant Block_Map := [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15];
 
-   --  Clauses 8.5.6 and 8.5.7: the zig-zag scans to raster order.
-   Zig_Zag_4x4 : constant Block_Map := [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
-   type Scan_Map is array (Natural range 0 .. 63) of Natural range 0 .. 63;
-   Zig_Zag_8x8 : constant Scan_Map :=
-     [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7,
-      14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46,
-      53, 60, 61, 54, 47, 55, 62, 63];
+   --  Clauses 8.5.6 and 8.5.7: scanning order to raster order. Scaling lists always use the zig-zag scans.
+   Zig_Zag_4x4 : AVC_Tables.Small_List renames AVC_Tables.Zig_Zag_4x4;
+   Zig_Zag_8x8 : AVC_Tables.Small_List renames AVC_Tables.Zig_Zag_8x8;
 
    ---------------------------------------------------------------------------------------------------------------
    --  Scaling (8.5.9).
@@ -106,19 +107,46 @@ is
    ---------------------------------------------------------------------------------------------------------------
    --  The macroblock being decoded.
 
-   Address    : Natural := Header.First_MB;
+   --  Serial is mbAddr. Address is the place of the macroblock in every array of them: arrays are laid out as
+   --  the frame is, where the macroblock rows of the two fields of a field picture, and the top and bottom
+   --  macroblocks of the pairs of an adaptive frame, alternate.
+   Adaptive   : constant Boolean := Header.Adaptive;
+   Own_Parity : constant Parity := (if Header.Bottom then 1 else 0);
+   Serial     : Natural := (if Header.Adaptive then 2 else 1) * Header.First_MB;
+   Address    : Natural := 0;
+   --  The place in units of macroblocks of the field for field macroblocks, else of the frame.
    MB_X, MB_Y : Natural := 0;
+   --  Whether it is a field macroblock, and of which field.
+   MB_Field   : Boolean := Header.Field;
+   MB_Parity  : Parity := Own_Parity;
+   Luma_Stride   : Positive := Pic.Planes (0).Stride;
+   Chroma_Stride : Positive := Pic.Planes (1).Stride;
+
+   function Scan_4x4 (Position : Natural) return Natural is
+     (if MB_Field then AVC_Tables.Field_Scan_4x4 (Position) else AVC_Tables.Zig_Zag_4x4 (Position));
+   function Scan_8x8 (Position : Natural) return Natural is
+     (if MB_Field then AVC_Tables.Field_Scan_8x8 (Position) else AVC_Tables.Zig_Zag_8x8 (Position));
+
+   --  Neighbouring macroblocks (6.4.12). In an adaptive frame the left one depends on the row of 4x4 blocks:
+   --  Left_MB holds it for each row, with the row of its blocks in Left_Row, and Corner_MB and Corner_Row the
+   --  neighbour of the sample above and to the left of the first sample of each row.
    Has_A, Has_B, Has_C, Has_D : Boolean := False;
-   QP         : Integer range 0 .. 51 := Header.QP;
+   Index_B, Index_C : Integer := 0;
+   subtype Block_Row is Natural range 0 .. 3;
+   type Row_Indices is array (Block_Row) of Integer;
+   type Row_Rows is array (Block_Row) of Block_Row;
+   Left_MB, Corner_MB   : Row_Indices := [others => 0];
+   Left_Row, Corner_Row : Row_Rows := [others => 0];
+   QP         : Integer range -12 .. 51 := Header.QP;
    Changed_QP : Boolean := False;
 
    Coefficients : Residual (0 .. 255) := [others => 0];
-   Chroma_Coefficients : Residual (0 .. 127) := [others => 0];
+   Chroma_Coefficients : Residual (0 .. 255) := [others => 0];
    --  The blocks of Coefficients (by raster order, or 0, 4, 8, 12 for 8x8 blocks) and of
    --  Chroma_Coefficients (Cb then Cr) that hold anything.
    type Block_Flags is array (Natural range <>) of Boolean;
    Luma_Filled   : Block_Flags (Block_Index) := [others => False];
-   Chroma_Filled : Block_Flags (0 .. 7) := [others => False];
+   Chroma_Filled : Block_Flags (0 .. 15) := [others => False];
 
    Block : Coefficient_Block;
 
@@ -131,14 +159,88 @@ is
 
    function In_Slice (Other : Integer) return Boolean is (Other >= 0 and then MBs (Other).Slice = Slice);
 
+   --  Find the macroblock and its neighbours from Serial and, in an adaptive frame, MB_Field.
    procedure Locate is
+      Pair, Above, Row : Natural;
+
+      --  The macroblock and block row that hold a luma line of the pair at First.
+      procedure Find (First : Natural; Line : Natural; MB : out Integer; Block : out Block_Row) is
+      begin
+         if MBs (First).Field then
+            MB := First + (Line mod 2) * Width;
+            Block := Line / 8;
+         else
+            MB := First + (Line / 16) * Width;
+            Block := (Line mod 16) / 4;
+         end if;
+      end Find;
    begin
-      MB_X := Address mod Width;
-      MB_Y := Address / Width;
-      Has_A := MB_X > 0 and then In_Slice (Address - 1);
-      Has_B := In_Slice (Address - Width);
-      Has_C := MB_X < Width - 1 and then In_Slice (Address - Width + 1);
-      Has_D := MB_X > 0 and then In_Slice (Address - Width - 1);
+      if not Adaptive then
+         MB_X := Serial mod Width;
+         MB_Y := Serial / Width;
+         Address := (if Header.Field then (2 * MB_Y + Own_Parity) * Width + MB_X else Serial);
+         Row := (if Header.Field then 2 * Width else Width);
+         Has_A := MB_X > 0 and then In_Slice (Address - 1);
+         Has_B := In_Slice (Address - Row);
+         Has_C := MB_X < Width - 1 and then In_Slice (Address - Row + 1);
+         Has_D := MB_X > 0 and then In_Slice (Address - Row - 1);
+         Index_B := Address - Row;
+         Index_C := Address - Row + 1;
+         Left_MB := [others => Address - 1];
+         Left_Row := [0, 1, 2, 3];
+         Corner_MB := [0 => Address - Row - 1, others => Address - 1];
+         Corner_Row := [3, 0, 1, 2];
+         return;
+      end if;
+      MB_X := (Serial / 2) mod Width;
+      Row := (Serial / 2) / Width;
+      MB_Parity := Serial mod 2;
+      Pair := 2 * Row * Width + MB_X;
+      Address := Pair + MB_Parity * Width;
+      MB_Y := (if MB_Field then Row else 2 * Row + MB_Parity);
+      Luma_Stride := Pic.Planes (0).Stride * (if MB_Field then 2 else 1);
+      Chroma_Stride := Pic.Planes (1).Stride * (if MB_Field then 2 else 1);
+      Has_A := MB_X > 0 and then In_Slice (Pair - 1);
+      if Has_A then
+         for I in Block_Row loop
+            Find (Pair - 1, (if MB_Field then 8 * I + MB_Parity else 16 * MB_Parity + 4 * I),
+                  Left_MB (I), Left_Row (I));
+            if I > 0 then
+               Find (Pair - 1, (if MB_Field then 8 * I - 2 + MB_Parity else 16 * MB_Parity + 4 * I - 1),
+                     Corner_MB (I), Corner_Row (I));
+            end if;
+         end loop;
+      end if;
+      if not MB_Field and then MB_Parity = 1 then
+         Has_B := True;
+         Index_B := Pair;
+         Has_C := False;
+         Has_D := Has_A;
+         if Has_D then
+            Find (Pair - 1, 15, Corner_MB (0), Corner_Row (0));
+         end if;
+         return;
+      end if;
+      Has_B := In_Slice (Integer (Pair) - 2 * Width);
+      Has_C := MB_X < Width - 1 and then In_Slice (Integer (Pair) - 2 * Width + 1);
+      Has_D := MB_X > 0 and then In_Slice (Integer (Pair) - 2 * Width - 1);
+      if Row = 0 then
+         return;
+      end if;
+      Above := Pair - 2 * Width;
+      declare
+         --  The last line above, of the same field for a field macroblock.
+         Line   : constant Natural := (if MB_Field then 30 + MB_Parity else 31);
+         Unused : Block_Row;
+      begin
+         Find (Above, Line, Index_B, Unused);
+         if Has_C then
+            Find (Above + 1, Line, Index_C, Unused);
+         end if;
+         if Has_D then
+            Find (Above - 1, Line, Corner_MB (0), Corner_Row (0));
+         end if;
+      end;
    end Locate;
 
    procedure Begin_Macroblock is
@@ -146,6 +248,7 @@ is
       Locate;
       MBs (Address) :=
         (Slice        => Slice,
+         Field        => MB_Field,
          QP           => QP,
          Filter       => Header.Deblocking,
          Alpha_Offset => Header.Alpha_Offset,
@@ -158,16 +261,25 @@ is
       end if;
    end Begin_Macroblock;
 
-   function Bit (Value : Unsigned_32; Index : Natural) return Natural is
+   --  The first sample of the macroblock in a plane.
+   function Place_Of (P : Plane_Index) return Natural is
+     (if P = 0 then (if MB_Field and then MB_Parity = 1 then Pic.Planes (0).Stride else 0)
+                    + MB_Y * 16 * Luma_Stride + MB_X * 16
+      else (if MB_Field and then MB_Parity = 1 then Pic.Planes (P).Stride else 0)
+           + MB_Y * 4 * Chroma_Rows * Chroma_Stride + MB_X * 8);
+
+   function Bit (Value : Unsigned_64; Index : Natural) return Natural is
      (Natural (Shift_Right (Value, Index) and 1));
 
    ---------------------------------------------------------------------------------------------------------------
    --  Motion prediction (8.4.1). References and vectors of the macroblock and its neighbours, for both lists:
-   --  row and column -1 hold blocks of A, B, C (column 4) and D.
+   --  row and column -1 hold blocks of A, B, C (column 4) and D, scaled where a frame and a field
+   --  macroblock meet (8.4.1.3.1).
 
    Not_Available : constant := -2;
 
-   subtype Near is Integer range -1 .. 4;
+   --  Column -2 holds the blocks above and to the left of those in column 0.
+   subtype Near is Integer range -2 .. 4;
    type Near_References is array (List_Id, Near range -1 .. 3, Near) of Integer range -2 .. 31;
    type Near_Vectors is array (List_Id, Near range -1 .. 3, Near) of Motion_Vector;
    Refs    : Near_References;
@@ -176,27 +288,42 @@ is
    procedure Load_Neighbours (Last_List : List_Id) is
 
       procedure Load (List : List_Id; Row, Column : Near; There : Boolean; Other : Integer; B : Block_Index) is
+         Reference : Integer;
+         Vector    : Motion_Vector;
       begin
          if not There then
             Refs (List, Row, Column) := Not_Available;
             Vectors (List, Row, Column) := (0, 0);
          else
-            Refs (List, Row, Column) :=
-              Integer (Motions (Other).References (List, (B / 8) * 2 + (B mod 4) / 2));
-            Vectors (List, Row, Column) := Motions (Other).Vectors (List, B);
+            Reference := Integer (Motions (Other).References (List, (B / 8) * 2 + (B mod 4) / 2));
+            Vector := Motions (Other).Vectors (List, B);
+            if Adaptive and then Reference >= 0 and then MBs (Other).Field /= MB_Field then
+               if MB_Field then
+                  Reference := 2 * Reference;
+                  Vector.Y := Vector.Y / 2;
+               else
+                  Reference := Reference / 2;
+                  Vector.Y := 2 * Vector.Y;
+               end if;
+            end if;
+            Refs (List, Row, Column) := Reference;
+            Vectors (List, Row, Column) := Vector;
          end if;
       end Load;
    begin
       for List in 0 .. Last_List loop
          for I in 0 .. 3 loop
-            Load (List, I, -1, Has_A, Address - 1, I * 4 + 3);
-            Load (List, -1, I, Has_B, Address - Width, 12 + I);
+            Load (List, I, -1, Has_A, Left_MB (I), Left_Row (I) * 4 + 3);
+            Load (List, -1, I, Has_B, Index_B, 12 + I);
+            if I > 0 then
+               Load (List, I - 1, -2, Has_A, Corner_MB (I), Corner_Row (I) * 4 + 3);
+            end if;
             for J in 0 .. 4 loop
                Refs (List, I, J) := Not_Available;
             end loop;
          end loop;
-         Load (List, -1, 4, Has_C, Address - Width + 1, 12);
-         Load (List, -1, -1, Has_D, Address - Width - 1, 15);
+         Load (List, -1, 4, Has_C, Index_C, 12);
+         Load (List, -1, -1, Has_D, Corner_MB (0), Corner_Row (0) * 4 + 3);
       end loop;
    end Load_Neighbours;
 
@@ -214,6 +341,7 @@ is
    --  Neighbour C, or D in its place (8.4.1.3.2).
    function Corner (List : List_Id; X, Y : Block_Index; W : Positive) return Neighbour is
      (if Refs (List, Y - 1, X + W) /= Not_Available then At_Block (List, Y - 1, X + W)
+      elsif X = 0 and then Y > 0 then At_Block (List, Y - 1, -2)
       else At_Block (List, Y - 1, X - 1));
 
    --  Median prediction for the partition at block (X, Y), W blocks wide (8.4.1.3.1).
@@ -263,18 +391,54 @@ is
    --  8x8 blocks whose co-located block refers to a picture that is not in list 0.
    Direct_Lost       : array (Quarter_Index) of Boolean := [others => False];
 
-   type Scale_Factors is array (Reference_Index) of Integer;
-   Distance_Scale    : Scale_Factors := [others => 256];
-   Long_Reference    : Block_Flags (Reference_Index) := [others => False];
+   --  A macroblock refers to the entries of the lists or, as a field macroblock of an adaptive frame, to the
+   --  fields of their entries, two for each, the one of its own parity first (8.4.2.1).
+   type Point_Of_View is (As_Listed, From_Top, From_Bottom);
+
+   function View return Point_Of_View is
+     (if not (Adaptive and then MB_Field) then As_Listed elsif MB_Parity = 0 then From_Top else From_Bottom);
+
+   function Entry_Of (From : Point_Of_View; List : List_Id; Index : Reference_Index) return Reference_Picture is
+     (if From = As_Listed then Lists (List, Index)
+      else (Index => Lists (List, Index / 2).Index,
+            Part  => (if (Index mod 2 = 0) = (From = From_Top) then Top_Field else Bottom_Field)));
+
+   --  PicOrderCnt of a reference and of the current picture or field.
+   function Order_Of (Which : Reference_Picture) return Integer is
+     (case Which.Part is
+         when Whole        => Frame_Order (Codec.Pool (Which.Index)),
+         when Top_Field    => Codec.Pool (Which.Index).Orders (0),
+         when Bottom_Field => Codec.Pool (Which.Index).Orders (1));
+
+   function Own_Order (From : Point_Of_View) return Integer is
+     (case From is
+         when From_Top    => Pic.Orders (0),
+         when From_Bottom => Pic.Orders (1),
+         when As_Listed   => (if Header.Field then Pic.Orders (Own_Parity) else Frame_Order (Pic)));
+
+   function Is_Marked (Which : Reference_Picture; Kind : Reference_Marking) return Boolean is
+     (case Which.Part is
+         when Whole        => Is_Frame (Codec.Pool (Which.Index), Kind),
+         when Top_Field    => Codec.Pool (Which.Index).Markings (0) = Kind,
+         when Bottom_Field => Codec.Pool (Which.Index).Markings (1) = Kind);
+
+   --  A number that tells frames and single fields apart; that of a frame is a multiple of 4.
+   function Identity_Of (Which : Reference_Picture) return Integer_32 is
+     (4 * Codec.Pool (Which.Index).Identity + Picture_Part'Pos (Which.Part));
+
+   type Scale_Factors is array (Point_Of_View, Reference_Index) of Integer;
+   Distance_Scale    : Scale_Factors := [others => [others => 256]];
+   type Reference_Flags is array (Point_Of_View, Reference_Index) of Boolean;
+   Long_Reference    : Reference_Flags := [others => [others => False]];
 
    function Bounded (Low, High, Value : Integer) return Integer is
      (Integer'Max (Low, Integer'Min (High, Value)));
 
    --  DistScaleFactor (8-197, 8-201, 8-202) between list 0 picture First and list 1 picture Second.
-   function Scale_Factor (First, Second : Picture_Index) return Integer is
-      POC_0 : constant Integer := Codec.Pool (First).POC;
-      T_B   : constant Integer := Bounded (-128, 127, Pic.POC - POC_0);
-      T_D   : constant Integer := Bounded (-128, 127, Codec.Pool (Second).POC - POC_0);
+   function Scale_Factor (Own : Integer; First, Second : Reference_Picture) return Integer is
+      POC_0 : constant Integer := Order_Of (First);
+      T_B   : constant Integer := Bounded (-128, 127, Own - POC_0);
+      T_D   : constant Integer := Bounded (-128, 127, Order_Of (Second) - POC_0);
       T_X   : Integer;
       Value : Integer;
    begin
@@ -286,20 +450,55 @@ is
       return Bounded (-1_024, 1_023, (Value - Value mod 64) / 64);
    end Scale_Factor;
 
+   --  How the vertical motion of the co-located macroblock relates to the current one (Table 8-8).
+   type Vertical_Scale is (One_To_One, Frame_To_Field, Field_To_Frame);
+
    procedure Prepare_Direct is
-      Col_Index : constant Picture_Count := Lists (1, 0);
+      Col_Entry : constant Reference_Picture := Entry_Of (View, 1, 0);
+      Col_Index : constant Picture_Count := Col_Entry.Index;
       Inference : constant Boolean := Codec.Active.Direct_8x8;
+      Scale     : Vertical_Scale := One_To_One;
+      --  The co-located macroblock for the upper and for the lower half of the current one.
+      Col_MB    : array (Natural range 0 .. 1) of Natural := [others => Address];
+      Pair      : Natural := 0;
+      Half      : Parity := 0;
 
       function Lowest (A, B : Integer) return Integer is
         (if A >= 0 and then B >= 0 then Integer'Min (A, B) else Integer'Max (A, B));
 
       --  The block whose motion stands for block B.
       function Source_Block (B : Block_Index) return Block_Index is
-        (if not Inference then B else (B / 8) * 12 + ((B mod 4) / 2) * 3);
+        (if not Inference then B
+         else
+           (case Scale is
+               when One_To_One     => (B / 8) * 12,
+               when Frame_To_Field => (B / 8) * 8,
+               when Field_To_Frame => 8 * Half + 4 * (B / 8)) + ((B mod 4) / 2) * 3);
 
       --  The list whose motion the co-located block gives.
       function Used_List (Col : Motion; Quarter : Quarter_Index) return List_Id is
         (if Col.References (0, Quarter) >= 0 then 0 else 1);
+
+      --  The reference index of the current macroblock for the picture that a co-located block refers to
+      --  (MapColToList0), or -1.
+      function Mapped (Identity : Integer_32) return Integer is
+         Frame : constant Integer_32 := Identity / 4;
+         Part  : constant Integer_32 := Identity mod 4;
+         Wanted : constant Integer_32 :=
+           (if not Header.Field then 4 * Frame
+            elsif Scale = Frame_To_Field then 4 * Frame + 1 + Integer_32 (Own_Parity)
+            else Identity);
+      begin
+         for I in 0 .. Header.Active (0) - 1 loop
+            if Lists (0, I).Index /= No_Picture and then Identity_Of (Lists (0, I)) = Wanted then
+               return
+                 (if View = As_Listed then I
+                  elsif Scale = One_To_One and then Part /= 1 + Integer_32 (MB_Parity) then 2 * I + 1
+                  else 2 * I);
+            end if;
+         end loop;
+         return -1;
+      end Mapped;
    begin
       Direct_Lost := [others => False];
       if Col_Index = No_Picture or else Codec.Pool (Col_Index).Motions = null
@@ -310,141 +509,173 @@ is
          Direct_Vectors := [others => [others => (0, 0)]];
          return;
       end if;
-      declare
-         Col : Motion renames Codec.Pool (Col_Index).Motions (Address);
-      begin
-         if Header.Spatial_Direct then
-            declare
-               Reference : Reference_Pair;
-               Vector    : array (List_Id) of Motion_Vector := [others => (0, 0)];
-               Both_Zero : Boolean := False;
-               Still     : constant Boolean := Codec.Pool (Col_Index).Marking = Short_Term;
-            begin
+      if not Codec.Active.Frames_Only then
+         --  Tables 8-6 and 8-8. The two macroblocks of a pair, or of the same place in two fields, are fields
+         --  or frames together.
+         declare
+            Col      : Picture renames Codec.Pool (Col_Index);
+            Place    : constant Natural := Address mod Width;
+            Row      : constant Natural := Address / Width;
+            Col_Field : Boolean;
+         begin
+            Pair := (Row / 2) * 2 * Width + Place;
+            Half := Row mod 2;
+            Col_Field := Col.Motions (Pair + (if Col_Entry.Part = Bottom_Field then Width else 0)).Field;
+            if MB_Field and then Col_Field then
+               Col_MB := [others => Pair + Width * (if Col.Fields then (if Col_Entry.Part = Bottom_Field then 1 else 0)
+                                                    elsif Header.Field then Own_Parity else MB_Parity)];
+            elsif MB_Field then
+               Scale := Frame_To_Field;
+               Col_MB := [Pair, Pair + Width];
+            elsif Col_Field then
+               Scale := Field_To_Frame;
+               Col_MB :=
+                 [others => Pair
+                              + (if abs (Col.Orders (0) - Own_Order (As_Listed))
+                                    < abs (Col.Orders (1) - Own_Order (As_Listed)) then 0 else Width)];
+            end if;
+         end;
+      end if;
+      if Header.Spatial_Direct then
+         declare
+            Reference : Reference_Pair;
+            Vector    : array (List_Id) of Motion_Vector := [others => (0, 0)];
+            Both_Zero : Boolean := False;
+            Still     : constant Boolean := Is_Marked (Col_Entry, Short_Term);
+         begin
+            for List in List_Id loop
+               Reference (List) :=
+                 Lowest (Refs (List, 0, -1),
+                         Lowest (Refs (List, -1, 0), Corner (List, 0, 0, 4).Reference));
+            end loop;
+            if Reference (0) < 0 and then Reference (1) < 0 then
+               Reference := [0, 0];
+               Both_Zero := True;
+            else
                for List in List_Id loop
-                  Reference (List) :=
-                    Lowest (Refs (List, 0, -1),
-                            Lowest (Refs (List, -1, 0), Corner (List, 0, 0, 4).Reference));
+                  if Reference (List) >= 0 then
+                     Vector (List) := Predicted (List, 0, 0, 4, Reference (List));
+                  else
+                     Reference (List) := No_Reference;
+                  end if;
                end loop;
-               if Reference (0) < 0 and then Reference (1) < 0 then
-                  Reference := [0, 0];
-                  Both_Zero := True;
-               else
-                  for List in List_Id loop
-                     if Reference (List) >= 0 then
-                        Vector (List) := Predicted (List, 0, 0, 4, Reference (List));
-                     else
-                        Reference (List) := No_Reference;
-                     end if;
-                  end loop;
-               end if;
-               Direct_References := [others => Reference];
-               for B in Block_Index loop
-                  declare
-                     C       : constant Block_Index := Source_Block (B);
-                     Quarter : constant Quarter_Index := (C / 8) * 2 + (C mod 4) / 2;
-                     Used    : constant List_Id := Used_List (Col, Quarter);
-                     Zero    : constant Boolean :=
-                       Still and then not Col.Intra and then Col.References (Used, Quarter) = 0
-                       and then Col.Vectors (Used, C).X in -1 .. 1 and then Col.Vectors (Used, C).Y in -1 .. 1;
-                  begin
-                     for List in List_Id loop
-                        Direct_Vectors (List, B) :=
-                          (if Both_Zero or else Reference (List) < 0 or else (Reference (List) = 0 and then Zero)
-                           then (0, 0) else Vector (List));
-                     end loop;
-                  end;
-               end loop;
-            end;
-         else
+            end if;
+            Direct_References := [others => Reference];
             for B in Block_Index loop
                declare
+                  Col     : Motion renames Codec.Pool (Col_Index).Motions (Col_MB (B / 8));
                   C       : constant Block_Index := Source_Block (B);
                   Quarter : constant Quarter_Index := (C / 8) * 2 + (C mod 4) / 2;
                   Used    : constant List_Id := Used_List (Col, Quarter);
-                  Target  : Integer := 0;
-                  V       : Motion_Vector;
-                  Down    : Motion_Vector;
-
-                  function Stretched (Value : Integer_16) return Integer_16 is
-                     Product : constant Integer := Distance_Scale (Target) * Integer (Value) + 128;
-                  begin
-                     return Integer_16 (Bounded (-32_768, 32_767, (Product - Product mod 256) / 256));
-                  end Stretched;
-
-                  function Minus (A, B : Integer_16) return Integer_16 is
-                    (Integer_16 (Bounded (-32_768, 32_767, Integer (A) - Integer (B))));
+                  Zero    : constant Boolean :=
+                    Still and then not Col.Intra and then Col.References (Used, Quarter) = 0
+                    and then Col.Vectors (Used, C).X in -1 .. 1 and then Col.Vectors (Used, C).Y in -1 .. 1;
                begin
-                  if not Col.Intra then
-                     V := Col.Vectors (Used, C);
-                     Target := -1;
-                     for I in 0 .. Header.Active (0) - 1 loop
-                        if Lists (0, I) /= No_Picture
-                          and then Codec.Pool (Lists (0, I)).Identity = Col.Identities (Used, Quarter)
-                        then
-                           Target := I;
-                           exit;
-                        end if;
-                     end loop;
-                     if Target < 0 then
-                        Direct_Lost ((B / 8) * 2 + (B mod 4) / 2) := True;
-                        Target := 0;
-                     end if;
-                  end if;
-                  Direct_References ((B / 8) * 2 + (B mod 4) / 2) := [Target, 0];
-                  if Long_Reference (Target) then
-                     Direct_Vectors (0, B) := V;
-                     Direct_Vectors (1, B) := (0, 0);
-                  else
-                     Down := (Stretched (V.X), Stretched (V.Y));
-                     Direct_Vectors (0, B) := Down;
-                     Direct_Vectors (1, B) := (Minus (Down.X, V.X), Minus (Down.Y, V.Y));
-                  end if;
+                  for List in List_Id loop
+                     Direct_Vectors (List, B) :=
+                       (if Both_Zero or else Reference (List) < 0 or else (Reference (List) = 0 and then Zero)
+                        then (0, 0) else Vector (List));
+                  end loop;
                end;
             end loop;
-         end if;
-      end;
+         end;
+      else
+         for B in Block_Index loop
+            declare
+               Col     : Motion renames Codec.Pool (Col_Index).Motions (Col_MB (B / 8));
+               C       : constant Block_Index := Source_Block (B);
+               Quarter : constant Quarter_Index := (C / 8) * 2 + (C mod 4) / 2;
+               Used    : constant List_Id := Used_List (Col, Quarter);
+               Target  : Integer := 0;
+               V       : Motion_Vector;
+               Down    : Motion_Vector;
+
+               function Stretched (Value : Integer_16) return Integer_16 is
+                  Product : constant Integer := Distance_Scale (View, Target) * Integer (Value) + 128;
+               begin
+                  return Integer_16 (Bounded (-32_768, 32_767, (Product - Product mod 256) / 256));
+               end Stretched;
+
+               function Minus (A, B : Integer_16) return Integer_16 is
+                 (Integer_16 (Bounded (-32_768, 32_767, Integer (A) - Integer (B))));
+            begin
+               if not Col.Intra then
+                  V := Col.Vectors (Used, C);
+                  if Scale = Frame_To_Field then
+                     V.Y := V.Y / 2;
+                  elsif Scale = Field_To_Frame then
+                     V.Y := Integer_16 (Bounded (-32_768, 32_767, 2 * Integer (V.Y)));
+                  end if;
+                  Target := Mapped (Col.Identities (Used, Quarter));
+                  if Target < 0 then
+                     Direct_Lost ((B / 8) * 2 + (B mod 4) / 2) := True;
+                     Target := 0;
+                  end if;
+               end if;
+               Direct_References ((B / 8) * 2 + (B mod 4) / 2) := [Target, 0];
+               if Long_Reference (View, Target) then
+                  Direct_Vectors (0, B) := V;
+                  Direct_Vectors (1, B) := (0, 0);
+               else
+                  Down := (Stretched (V.X), Stretched (V.Y));
+                  Direct_Vectors (0, B) := Down;
+                  Direct_Vectors (1, B) := (Minus (Down.X, V.X), Minus (Down.Y, V.Y));
+               end if;
+            end;
+         end loop;
+      end if;
    end Prepare_Direct;
 
    ---------------------------------------------------------------------------------------------------------------
    --  Inter prediction (8.4.2).
 
-   type Implicit_Table is array (Natural range 0 .. 15, Natural range 0 .. 15) of Integer range -1_023 .. 1_023;
-   Implicit_Weights : Implicit_Table := [others => [others => 32]];
+   type Implicit_Table is
+     array (Point_Of_View, Reference_Index, Reference_Index) of Integer range -1_023 .. 1_023;
+   Implicit_Weights : Implicit_Table;
    Explicit : constant Boolean :=
      (Header.Kind = P_Slice and then PPS.Weighted_P) or else (Header.Kind = B_Slice and then PPS.Weighted_B = 1);
    Implicit : constant Boolean := Header.Kind = B_Slice and then PPS.Weighted_B = 2;
 
+   --  The entries of a list as seen from a point of view.
+   function Length (From : Point_Of_View; List : List_Id) return Natural is
+     (Integer'Min (32, Header.Active (List) * (if From = As_Listed then 1 else 2)));
+
    procedure Prepare_References is
-      Factor : Integer;
+      Factor        : Integer;
+      First, Second : Reference_Picture;
    begin
-      if Header.Kind /= B_Slice or else Lists (1, 0) = No_Picture then
+      if Header.Kind /= B_Slice or else Lists (1, 0).Index = No_Picture then
          return;
       end if;
-      for I in 0 .. Header.Active (0) - 1 loop
-         if Lists (0, I) /= No_Picture then
-            Distance_Scale (I) := Scale_Factor (Lists (0, I), Lists (1, 0));
-            Long_Reference (I) := Codec.Pool (Lists (0, I)).Marking = Long_Term
-              or else Codec.Pool (Lists (1, 0)).POC = Codec.Pool (Lists (0, I)).POC;
+      for From in As_Listed .. (if Adaptive then From_Bottom else As_Listed) loop
+         for I in 0 .. Length (From, 0) - 1 loop
+            First := Entry_Of (From, 0, I);
+            if First.Index /= No_Picture then
+               Second := Entry_Of (From, 1, 0);
+               Distance_Scale (From, I) := Scale_Factor (Own_Order (From), First, Second);
+               Long_Reference (From, I) := Is_Marked (First, Long_Term) or else Order_Of (Second) = Order_Of (First);
+            end if;
             if Implicit then
-               for J in 0 .. Header.Active (1) - 1 loop
-                  if Lists (1, J) /= No_Picture
-                    and then Codec.Pool (Lists (1, J)).POC /= Codec.Pool (Lists (0, I)).POC
-                    and then Codec.Pool (Lists (0, I)).Marking = Short_Term
-                    and then Codec.Pool (Lists (1, J)).Marking = Short_Term
+               for J in 0 .. Length (From, 1) - 1 loop
+                  Second := Entry_Of (From, 1, J);
+                  Implicit_Weights (From, I, J) := 32;
+                  if First.Index /= No_Picture and then Second.Index /= No_Picture
+                    and then Order_Of (Second) /= Order_Of (First)
+                    and then Is_Marked (First, Short_Term) and then Is_Marked (Second, Short_Term)
                   then
-                     Factor := Scale_Factor (Lists (0, I), Lists (1, J));
+                     Factor := Scale_Factor (Own_Order (From), First, Second);
                      Factor := (Factor - Factor mod 4) / 4;
                      if Factor in -64 .. 128 then
-                        Implicit_Weights (I, J) := Factor;
+                        Implicit_Weights (From, I, J) := Factor;
                      end if;
                   end if;
                end loop;
             end if;
-         end if;
+         end loop;
       end loop;
    end Prepare_References;
 
-   type Window_Pair is array (List_Id) of AVC_Samples.Window;
+   type Window_Pair is array (List_Id) of Samples.Window;
    Windows : Window_Pair;
 
    --  Predict the partition at block (X, Y) of W x H blocks, whose blocks share one motion.
@@ -455,36 +686,42 @@ is
       Used    : array (List_Id) of Boolean;
       Ref     : array (List_Id) of Natural := [0, 0];
 
-      procedure Combine (P : Plane_Index; Width, Height : AVC_Samples.Block_Width; At_Sample : Natural) is
+      --  The entry of the list that a reference index belongs to, which has its weights (8.4.2.3).
+      function Listed (List : List_Id) return Reference_Index is
+        (if View = As_Listed then Ref (List) else Ref (List) / 2);
+
+      procedure Combine (P : Plane_Index; Width, Height : Samples.Block_Width; At_Sample : Natural) is
          Target : Plane renames Pic.Planes (P);
+         Stride : constant Positive := (if P = 0 then Luma_Stride else Chroma_Stride);
          Log_WD : constant Natural := (if P = 0 then Header.Luma_Denominator else Header.Chroma_Denominator);
       begin
          if Used (0) and then Used (1) then
             if Explicit then
                declare
-                  W_0 : Weight_Entry renames Header.Weights (0, Ref (0), P);
-                  W_1 : Weight_Entry renames Header.Weights (1, Ref (1), P);
+                  W_0 : Weight_Entry renames Header.Weights (0, Listed (0), P);
+                  W_1 : Weight_Entry renames Header.Weights (1, Listed (1), P);
                begin
-                  Store_Weighted (Windows (0), Windows (1), W_0.Weight, W_1.Weight, W_0.Offset, W_1.Offset, Log_WD,
-                                  Width, Height, Target.Data.all, At_Sample, Target.Stride);
+                  Store_Weighted (Windows (0), Windows (1), W_0.Weight, W_1.Weight, W_0.Offset * 2 ** (Depth - 8),
+                                  W_1.Offset * 2 ** (Depth - 8), Log_WD, Width, Height, Data_Of (Target).all,
+                                  At_Sample, Stride, Depth);
                end;
-            elsif Implicit and then Implicit_Weights (Ref (0), Ref (1)) /= 32 then
-               Store_Weighted (Windows (0), Windows (1), 64 - Implicit_Weights (Ref (0), Ref (1)),
-                               Implicit_Weights (Ref (0), Ref (1)), 0, 0, 5, Width, Height, Target.Data.all,
-                               At_Sample, Target.Stride);
+            elsif Implicit and then Implicit_Weights (View, Ref (0), Ref (1)) /= 32 then
+               Store_Weighted (Windows (0), Windows (1), 64 - Implicit_Weights (View, Ref (0), Ref (1)),
+                               Implicit_Weights (View, Ref (0), Ref (1)), 0, 0, 5, Width, Height,
+                               Data_Of (Target).all, At_Sample, Stride, Depth);
             else
-               Store_Average (Windows (0), Windows (1), Width, Height, Target.Data.all, At_Sample, Target.Stride);
+               Store_Average (Windows (0), Windows (1), Width, Height, Data_Of (Target).all, At_Sample, Stride);
             end if;
          else
             declare
                List : constant List_Id := (if Used (0) then 0 else 1);
             begin
                if Explicit then
-                  Store_Weighted (Windows (List), Header.Weights (List, Ref (List), P).Weight,
-                                  Header.Weights (List, Ref (List), P).Offset, Log_WD, Width, Height,
-                                  Target.Data.all, At_Sample, Target.Stride);
+                  Store_Weighted (Windows (List), Header.Weights (List, Listed (List), P).Weight,
+                                  Header.Weights (List, Listed (List), P).Offset * 2 ** (Depth - 8), Log_WD,
+                                  Width, Height, Data_Of (Target).all, At_Sample, Stride, Depth);
                else
-                  Store (Windows (List), Width, Height, Target.Data.all, At_Sample, Target.Stride);
+                  Store (Windows (List), Width, Height, Data_Of (Target).all, At_Sample, Stride);
                end if;
             end;
          end if;
@@ -496,35 +733,46 @@ is
             Ref (List) := Natural (M.References (List, Quarter));
          end if;
       end loop;
-      for P in Plane_Index loop
+      for P in 0 .. Last_Plane loop
          declare
-            Size : constant Positive := (if P = 0 then 4 else 2);
+            --  Samples of a block across and down.
+            Size  : constant Positive := (if P = 0 then 4 else 2);
+            Tall  : constant Positive := (if P = 0 then 4 else Chroma_Rows);
          begin
             for List in List_Id loop
                if Used (List) then
                   declare
-                     Reference : Plane renames Codec.Pool (Lists (List, Ref (List))).Planes (P);
-                     View : constant Plane_View :=
-                       (Data   => Reference.Data,
-                        Stride => Reference.Stride,
+                     Which     : constant Reference_Picture := Entry_Of (View, List, Ref (List));
+                     Reference : Plane renames Codec.Pool (Which.Index).Planes (P);
+                     Fields    : constant Positive := (if Which.Part = Whole then 1 else 2);
+                     Source    : constant Plane_View :=
+                       (Data   => Data_Of (Reference),
+                        First  => (if Which.Part = Bottom_Field then Reference.Stride else 0),
+                        Stride => Fields * Reference.Stride,
                         Width  => Width * 4 * Size,
-                        Height => Codec.Active.Height_MBs * 4 * Size);
+                        Height => Codec.Active.Height_MBs * 4 * Tall / Fields);
+                     --  Table 8-10: 4:2:0 chroma lines of fields of different parity lie a quarter of a line apart.
+                     Shift  : constant Integer :=
+                       (if P = 0 or else Tall = 4 or else Which.Part = Whole
+                          or else Which.Part = Part_Of (MB_Parity) then 0
+                        elsif MB_Parity = 0 then -2 else 2);
                      --  Quarter samples for luma, eighths for chroma.
                      Column : constant Integer :=
                        (MB_X * 4 + X) * Size * (if P = 0 then 4 else 8) + Integer (M.Vectors (List, B).X);
                      Line   : constant Integer :=
-                       (MB_Y * 4 + Y) * Size * (if P = 0 then 4 else 8) + Integer (M.Vectors (List, B).Y);
+                       (MB_Y * 4 + Y) * Tall * (if P = 0 then 4 else 8)
+                       + Integer (M.Vectors (List, B).Y) * (if P > 0 and then Tall = 4 then 2 else 1) + Shift;
                   begin
                      if P = 0 then
-                        Interpolate_Luma (View, Column, Line, W * Size, H * Size, Windows (List));
+                        Interpolate_Luma (Source, Column, Line, W * Size, H * Tall, Depth, Windows (List));
                      else
-                        Interpolate_Chroma (View, Column, Line, W * Size, H * Size, Windows (List));
+                        Interpolate_Chroma (Source, Column, Line, W * Size, H * Tall, Windows (List));
                      end if;
                   end;
                end if;
             end loop;
-            Combine (P, W * Size, H * Size,
-                     (MB_Y * 4 + Y) * Size * Pic.Planes (P).Stride + (MB_X * 4 + X) * Size);
+            Combine (P, W * Size, H * Tall,
+                     Place_Of (P) + Y * Tall * (if P = 0 then Luma_Stride else Chroma_Stride) + X * Size);
          end;
       end loop;
    end Predict_Partition;
@@ -553,13 +801,17 @@ is
          for Quarter in Quarter_Index loop
             if M.References (List, Quarter) >= 0 then
                declare
-                  Which : constant Picture_Count := Lists (List, Natural (M.References (List, Quarter)));
+                  Index : constant Natural := Natural (M.References (List, Quarter));
+                  Which : Reference_Picture;
                begin
-                  if Which = No_Picture or else Codec.Pool (Which).Non_Existing then
+                  if Index < Length (View, List) then
+                     Which := Entry_Of (View, List, Index);
+                  end if;
+                  if Which.Index = No_Picture or else Codec.Pool (Which.Index).Non_Existing then
                      Bad ("reference to a picture that is not there", Missing_Reference);
                      return;
                   end if;
-                  M.Identities (List, Quarter) := Codec.Pool (Which).Identity;
+                  M.Identities (List, Quarter) := Identity_Of (Which);
                end;
             else
                M.Identities (List, Quarter) := No_Reference;
@@ -634,7 +886,7 @@ is
    --  B_Skip and B_Direct_16x16.
    procedure Predict_Direct_Macroblock is
    begin
-      Motions (Address) := (Intra => False, others => <>);
+      Motions (Address) := (Intra => False, Field => MB_Field, others => <>);
       Load_Neighbours (1);
       Prepare_Direct;
       for List in List_Id loop
@@ -656,7 +908,7 @@ is
       M      : Motion renames Motions (Address);
       Vector : Motion_Vector := (0, 0);
    begin
-      M := (Intra => False, others => <>);
+      M := (Intra => False, Field => MB_Field, others => <>);
       M.References := [0 => [others => 0], 1 => [others => No_Reference]];
       Load_Neighbours (0);
       if Refs (0, 0, -1) /= Not_Available and then Refs (0, -1, 0) /= Not_Available
@@ -676,8 +928,8 @@ is
 
    function Skip_Flag return Boolean is
       Increment : constant Natural :=
-        Boolean'Pos (Has_A and then not MBs (Address - 1).Skipped)
-        + Boolean'Pos (Has_B and then not MBs (Address - Width).Skipped);
+        Boolean'Pos (Has_A and then not MBs (Left_MB (0)).Skipped)
+        + Boolean'Pos (Has_B and then not MBs (Index_B).Skipped);
    begin
       return Next ((if Header.Kind = P_Slice then 11 else 24) + Increment) = 1;
    end Skip_Flag;
@@ -710,8 +962,8 @@ is
    begin
       case Header.Kind is
          when I_Slice =>
-            Increment := Boolean'Pos (Has_A and then MBs (Address - 1).Kind /= Intra_NxN)
-              + Boolean'Pos (Has_B and then MBs (Address - Width).Kind /= Intra_NxN);
+            Increment := Boolean'Pos (Has_A and then MBs (Left_MB (0)).Kind /= Intra_NxN)
+              + Boolean'Pos (Has_B and then MBs (Index_B).Kind /= Intra_NxN);
             return (if Next (3 + Increment) = 0 then 0 else Intra_Type_Rest (3, False));
          when P_Slice =>
             if Next (14) = 1 then
@@ -722,8 +974,8 @@ is
                return (if Next (17) = 0 then 2 else 1);
             end if;
          when B_Slice =>
-            Increment := Boolean'Pos (Has_A and then not MBs (Address - 1).Direct)
-              + Boolean'Pos (Has_B and then not MBs (Address - Width).Direct);
+            Increment := Boolean'Pos (Has_A and then not MBs (Left_MB (0)).Direct)
+              + Boolean'Pos (Has_B and then not MBs (Index_B).Direct);
             if Next (27 + Increment) = 0 then
                return 0;
             elsif Next (30) = 0 then
@@ -772,12 +1024,19 @@ is
 
    function Reference_CABAC (List : List_Id; Q : Quarter_Index) return Natural is
       Here : Coding_Context renames Contexts (Address);
+
+      --  Whether the reference index of a neighbour counts as above 0 (9-12 and 9-13).
+      function Beyond (Other : Natural; List : List_Id; Quarter : Quarter_Index) return Boolean is
+        (Contexts (Other).Beyond_Zero (List, Quarter)
+         and then not (Adaptive and then not MB_Field and then MBs (Other).Field
+                       and then Motions (Other).References (List, Quarter) <= 1));
+
       A    : constant Boolean :=
         (if Q mod 2 = 1 then Here.Beyond_Zero (List, Q - 1)
-         else Has_A and then Contexts (Address - 1).Beyond_Zero (List, Q + 1));
+         else Has_A and then Beyond (Left_MB (Q / 2 * 2), List, Left_Row (Q / 2 * 2) / 2 * 2 + 1));
       B    : constant Boolean :=
         (if Q >= 2 then Here.Beyond_Zero (List, Q - 2)
-         else Has_B and then Contexts (Address - Width).Beyond_Zero (List, Q + 2));
+         else Has_B and then Beyond (Index_B, List, Q + 2));
       Value : Natural := 0;
    begin
       if Next (54 + Boolean'Pos (A) + 2 * Boolean'Pos (B)) = 1 then
@@ -818,8 +1077,8 @@ is
 
    function Coded_Pattern_CABAC return Natural is
       Luma_Bits : Natural := 0;
-      Pattern_A : constant Natural := (if Has_A then MBs (Address - 1).Coded_Pattern else 15);
-      Pattern_B : constant Natural := (if Has_B then MBs (Address - Width).Coded_Pattern else 15);
+      Pattern_A : constant Natural := (if Has_A then MBs (Left_MB (0)).Coded_Pattern else 15);
+      Pattern_B : constant Natural := (if Has_B then MBs (Index_B).Coded_Pattern else 15);
 
       function Unset (Pattern, Index : Natural) return Natural is (1 - (Pattern / 2 ** Index) mod 2);
 
@@ -828,10 +1087,14 @@ is
       A, B      : Natural;
    begin
       for Q in Quarter_Index loop
-         A := (if Q mod 2 = 1 then Unset (Luma_Bits, Q - 1) else Unset (Pattern_A, Q + 1));
+         A := (if Q mod 2 = 1 then Unset (Luma_Bits, Q - 1) elsif not Has_A then 0
+               else Unset (MBs (Left_MB (Q)).Coded_Pattern, Left_Row (Q) / 2 * 2 + 1));
          B := (if Q >= 2 then Unset (Luma_Bits, Q - 2) else Unset (Pattern_B, Q + 2));
          Luma_Bits := Luma_Bits + Next (73 + A + 2 * B) * 2 ** Q;
       end loop;
+      if Chroma_Rows = 0 then
+         return Luma_Bits;
+      end if;
       if Next (77 + Boolean'Pos (Chroma_A > 0) + 2 * Boolean'Pos (Chroma_B > 0)) = 0 then
          return Luma_Bits;
       end if;
@@ -861,7 +1124,7 @@ is
 
    --  Read ref_idx_lX for the 8x8 blocks First .. First + Span - 1 step Step.
    procedure Read_Reference (List : List_Id; Q : Quarter_Index; Value : out Natural) is
-      Active : constant Natural := Header.Active (List);
+      Active : constant Natural := Length (View, List);
    begin
       if Active <= 1 then
          Value := 0;
@@ -887,12 +1150,23 @@ is
       if Arithmetic then
          declare
             B     : constant Block_Index := Y * 4 + X;
+
+            --  The difference of a neighbour in the units of this macroblock (9-15 to 9-17).
+            function Seen (Other : Natural; List : List_Id; Block : Block_Index) return Difference is
+               D : Difference := Contexts (Other).Differences (List, Block);
+            begin
+               if Adaptive and then MBs (Other).Field /= MB_Field then
+                  D.Y := (if MB_Field then D.Y / 2 else 2 * Unsigned_8'Min (D.Y, 127));
+               end if;
+               return D;
+            end Seen;
+
             Left  : constant Difference :=
               (if X > 0 then Here.Differences (List, B - 1)
-               elsif Has_A then Contexts (Address - 1).Differences (List, B + 3) else (0, 0));
+               elsif Has_A then Seen (Left_MB (Y), List, Left_Row (Y) * 4 + 3) else (0, 0));
             Above : constant Difference :=
               (if Y > 0 then Here.Differences (List, B - 4)
-               elsif Has_B then Contexts (Address - Width).Differences (List, B + 12) else (0, 0));
+               elsif Has_B then Seen (Index_B, List, X + 12) else (0, 0));
             Kept  : Difference;
          begin
             Across := Difference_CABAC (40, Natural (Left.X) + Natural (Above.X));
@@ -1073,9 +1347,14 @@ is
    ---------------------------------------------------------------------------------------------------------------
    --  Residuals (7.3.5.3).
 
-   --  QPc for a luma quantiser and a chroma offset (Table 8-15).
-   function Chroma_QP (Luma_QP, Offset : Integer) return Natural is
-     (Chroma_Quantiser (Bounded (0, 51, Luma_QP + Offset)));
+   --  QP'c of the macroblock for a chroma plane.
+   function Plane_QP (P : Positive) return Natural is
+     (Chroma_QP (MBs (Address).QP, (if P = 1 then PPS.Cb_Offset else PPS.Cr_Offset), Depth) + QP_Offset);
+
+   --  The row of 4x4 luma blocks that a chroma block lies beside, and the block of the macroblock to the left.
+   function Beside (Q : Chroma_Block) return Block_Row is ((Q / 2) * (4 / Chroma_Rows));
+   function Left_Chroma (Q : Chroma_Block) return Chroma_Block is
+     (Left_Row (Beside (Q)) / (4 / Chroma_Rows) * 2 + 1);
 
    --  nC for a luma block and a chroma AC block (9.2.1).
    function Average_Total (There_A, There_B : Boolean; A, B : Unsigned_8) return Natural is
@@ -1087,32 +1366,34 @@ is
         (B mod 4 > 0 or else Has_A,
          B >= 4 or else Has_B,
          (if B mod 4 > 0 then MBs (Address).Luma (B - 1)
-          elsif Has_A then MBs (Address - 1).Luma (B + 3) else 0),
+          elsif Has_A then MBs (Left_MB (B / 4)).Luma (Left_Row (B / 4) * 4 + 3) else 0),
          (if B >= 4 then MBs (Address).Luma (B - 4)
-          elsif Has_B then MBs (Address - Width).Luma (B + 12) else 0)));
+          elsif Has_B then MBs (Index_B).Luma (B + 12) else 0)));
 
-   function Chroma_Total_Context (P : Positive; Q : Quarter_Index) return Natural is
+   function Chroma_Total_Context (P : Positive; Q : Chroma_Block) return Natural is
      (Average_Total
         (Q mod 2 > 0 or else Has_A,
          Q >= 2 or else Has_B,
          (if Q mod 2 > 0 then MBs (Address).Chroma (P, Q - 1)
-          elsif Has_A then MBs (Address - 1).Chroma (P, Q + 1) else 0),
+          elsif Has_A then MBs (Left_MB (Beside (Q))).Chroma (P, Left_Chroma (Q)) else 0),
          (if Q >= 2 then MBs (Address).Chroma (P, Q - 2)
-          elsif Has_B then MBs (Address - Width).Chroma (P, Q + 2) else 0)));
+          elsif Has_B then MBs (Index_B).Chroma (P, Q + 2 * Chroma_Rows - 2) else 0)));
 
    --  coded_block_flag with its context (9.3.3.1.1.9): Flag is the bit of the block in Macroblock.Coded,
    --  Left and Above the bits of its neighbours, in this macroblock when Inside_A or Inside_B.
+   --  Row is the row of 4x4 blocks that the block starts at.
    function Is_Coded
-     (Category : Block_Category; Flag, Left, Above : Natural; Inside_A, Inside_B : Boolean) return Boolean
+     (Category : Block_Category; Flag, Left, Above : Natural; Inside_A, Inside_B : Boolean; Row : Block_Row := 0)
+      return Boolean
    is
       Here    : Macroblock renames MBs (Address);
       Missing : constant Natural := Boolean'Pos (Here.Kind /= Inter);
       A : constant Natural :=
         (if Inside_A then Bit (Here.Coded, Left)
-         elsif Has_A then Bit (MBs (Address - 1).Coded, Left) else Missing);
+         elsif Has_A then Bit (MBs (Left_MB (Row)).Coded, Left) else Missing);
       B : constant Natural :=
         (if Inside_B then Bit (Here.Coded, Above)
-         elsif Has_B then Bit (MBs (Address - Width).Coded, Above) else Missing);
+         elsif Has_B then Bit (MBs (Index_B).Coded, Above) else Missing);
    begin
       if Next (85 + 4 * Category + A + 2 * B) = 0 then
          return False;
@@ -1129,25 +1410,82 @@ is
          MBs (Address).Luma (B) := (if Category = Luma_DC then 0 else Total_Count (Block.Count));
       elsif Category = Luma_DC then
          Block.Count := 0;
-         if Is_Coded (Luma_DC, 24, 24, 24, False, False) then
-            Read_Block (Engine, Luma_DC, Block);
+         if Is_Coded (Luma_DC, 32, 32, 32, False, False) then
+            Read_Block (Engine, Luma_DC, MB_Field, Block);
          end if;
       else
          Block.Count := 0;
-         if Is_Coded (Category, B, (if B mod 4 > 0 then B - 1 else B + 3), (if B >= 4 then B - 4 else B + 12),
-                      B mod 4 > 0, B >= 4)
+         if Is_Coded (Category, B, (if B mod 4 > 0 then B - 1 else Left_Row (B / 4) * 4 + 3),
+                      (if B >= 4 then B - 4 else B + 12), B mod 4 > 0, B >= 4, B / 4)
          then
-            Read_Block (Engine, Category, Block);
+            Read_Block (Engine, Category, MB_Field, Block);
          end if;
       end if;
    end Read_Luma;
+
+   --  Transform and scale the chroma DC coefficients in Block (8.5.11).
+   procedure Keep_Chroma_DC (P : Positive) is
+      List  : constant Natural := P + (if MBs (Address).Kind = Inter then 3 else 0);
+      First : constant Natural := 128 * (P - 1);
+      C     : array (Chroma_Block) of Integer := [others => 0];
+   begin
+      if Chroma_Rows = 2 then
+         declare
+            QP_C  : constant Natural := Plane_QP (P);
+            Scale : constant Natural := Level_Scale_4x4 (List, QP_C mod 6, 0);
+
+            --  Equation 8-326.
+            function DC (F : Integer) return Coefficient is
+               Product : constant Integer_64 := Integer_64 (F) * Integer_64 (Scale) * 2 ** (QP_C / 6);
+            begin
+               return Confined ((Product - Product mod 32) / 32);
+            end DC;
+         begin
+            for K in 1 .. Block.Count loop
+               C (Block.Positions (K)) := Block.Levels (K);
+            end loop;
+            Chroma_Coefficients (First) := DC (C (0) + C (1) + C (2) + C (3));
+            Chroma_Coefficients (First + 16) := DC (C (0) - C (1) + C (2) - C (3));
+            Chroma_Coefficients (First + 32) := DC (C (0) + C (1) - C (2) - C (3));
+            Chroma_Coefficients (First + 48) := DC (C (0) - C (1) - C (2) + C (3));
+         end;
+      else
+         declare
+            --  Equations 8-305, 8-325 and 8-327 to 8-329.
+            QP_DC : constant Natural := Plane_QP (P) + 3;
+            Scale : constant Natural := Level_Scale_4x4 (List, QP_DC mod 6, 0);
+            Order : constant array (Chroma_Block) of Chroma_Block := [0, 2, 1, 4, 6, 3, 5, 7];
+            S, D, S_2, D_2 : Integer;
+         begin
+            for K in 1 .. Block.Count loop
+               C (Order (Block.Positions (K))) := Block.Levels (K);
+            end loop;
+            for J in 0 .. 1 loop
+               S := C (J) + C (2 + J);
+               D := C (J) - C (2 + J);
+               S_2 := C (4 + J) + C (6 + J);
+               D_2 := C (4 + J) - C (6 + J);
+               C (J) := S + S_2;
+               C (2 + J) := S - S_2;
+               C (4 + J) := D - D_2;
+               C (6 + J) := D + D_2;
+            end loop;
+            for I in 0 .. 3 loop
+               Chroma_Coefficients (First + 32 * I) := Scaled (C (2 * I) + C (2 * I + 1), Scale, QP_DC, 6);
+               Chroma_Coefficients (First + 32 * I + 16) := Scaled (C (2 * I) - C (2 * I + 1), Scale, QP_DC, 6);
+            end loop;
+         end;
+      end if;
+      Chroma_Filled (8 * (P - 1) .. 8 * (P - 1) + 2 * Chroma_Rows - 1) := [others => True];
+   end Keep_Chroma_DC;
 
    procedure Read_Residual is
       Here    : Macroblock renames MBs (Address);
       Pattern : constant Natural := Here.Coded_Pattern;
       Is_Inter : constant Natural := Boolean'Pos (Here.Kind = Inter);
       List    : constant Natural := 3 * Is_Inter;
-      M       : constant Natural := Here.QP mod 6;
+      Luma_QP : constant Natural := Here.QP + QP_Offset;
+      M       : constant Natural := Luma_QP mod 6;
       B       : Block_Index;
    begin
       if Here.Kind = Intra_16x16 then
@@ -1159,7 +1497,7 @@ is
                P, Q : Integer;
             begin
                for K in 1 .. Block.Count loop
-                  C (Zig_Zag_4x4 (Block.Positions (K))) := Block.Levels (K);
+                  C (Scan_4x4 (Block.Positions (K))) := Block.Levels (K);
                end loop;
                --  Equation 8-320.
                for I in 0 .. 3 loop
@@ -1184,7 +1522,7 @@ is
                end loop;
                for K in Block_Index loop
                   --  dcY is laid out as the blocks are (6.4.3 with Figure 6-10).
-                  Coefficients (16 * K) := Scaled (C (K), Level_Scale_4x4 (0, M, 0), Here.QP, 6);
+                  Coefficients (16 * K) := Scaled (C (K), Level_Scale_4x4 (0, M, 0), Luma_QP, 6);
                   Luma_Filled (K) := Coefficients (16 * K) /= 0;
                end loop;
             end;
@@ -1197,15 +1535,15 @@ is
                   First : constant Natural := 64 * Q;
 
                   procedure Keep (Position : Natural; Level : Integer) is
-                     Place : constant Natural := Zig_Zag_8x8 (Position);
+                     Place : constant Natural := Scan_8x8 (Position);
                   begin
-                     Coefficients (First + Place) := Scaled (Level, Level_Scale_8x8 (Is_Inter, M, Place), Here.QP, 6);
+                     Coefficients (First + Place) := Scaled (Level, Level_Scale_8x8 (Is_Inter, M, Place), Luma_QP, 6);
                   end Keep;
 
                   Any : Boolean := False;
                begin
                   if Arithmetic then
-                     Read_Block (Engine, Luma_8x8, Block);
+                     Read_Block (Engine, Luma_8x8, MB_Field, Block);
                      for K in 1 .. Block.Count loop
                         Keep (Block.Positions (K), Block.Levels (K));
                      end loop;
@@ -1239,10 +1577,10 @@ is
                      for K in 1 .. Block.Count loop
                         declare
                            Place : constant Block_Index :=
-                             Zig_Zag_4x4 (Block.Positions (K) + (if Here.Kind = Intra_16x16 then 1 else 0));
+                             Scan_4x4 (Block.Positions (K) + (if Here.Kind = Intra_16x16 then 1 else 0));
                         begin
                            Coefficients (16 * B + Place) :=
-                             Scaled (Block.Levels (K), Level_Scale_4x4 (List, M, Place), Here.QP, 4);
+                             Scaled (Block.Levels (K), Level_Scale_4x4 (List, M, Place), Luma_QP, 4);
                         end;
                      end loop;
                   end if;
@@ -1251,68 +1589,48 @@ is
          end if;
       end loop;
 
-      if Pattern >= 16 then
+      if Pattern >= 16 and then Chroma_Rows > 0 then
          for P in 1 .. 2 loop
             Block.Count := 0;
             if not Arithmetic then
-               Read_Block (Source, 4, 0, Block);
-            elsif Is_Coded (Chroma_DC, 24 + P, 24 + P, 24 + P, False, False) then
-               Read_Block (Engine, Chroma_DC, Block);
+               Read_Block (Source, 2 * Chroma_Rows, 0, Block);
+            elsif Is_Coded (Chroma_DC, 32 + P, 32 + P, 32 + P, False, False) then
+               Read_Block (Engine, Chroma_DC, MB_Field, Block, Tall => Chroma_Rows = 4);
             end if;
             if Block.Count > 0 then
-               declare
-                  QP_C  : constant Natural :=
-                    Chroma_QP (Here.QP, (if P = 1 then PPS.Cb_Offset else PPS.Cr_Offset));
-                  Scale : constant Natural := Level_Scale_4x4 (List + P, QP_C mod 6, 0);
-                  C     : array (Quarter_Index) of Integer := [others => 0];
-
-                  --  Equation 8-326.
-                  function DC (F : Integer) return Coefficient is
-                     Product : constant Integer_64 := Integer_64 (F) * Integer_64 (Scale) * 2 ** (QP_C / 6);
-                  begin
-                     return Confined ((Product - Product mod 32) / 32);
-                  end DC;
-               begin
-                  for K in 1 .. Block.Count loop
-                     C (Block.Positions (K)) := Block.Levels (K);
-                  end loop;
-                  Chroma_Coefficients (64 * P - 64) := DC (C (0) + C (1) + C (2) + C (3));
-                  Chroma_Coefficients (64 * P - 48) := DC (C (0) - C (1) + C (2) - C (3));
-                  Chroma_Coefficients (64 * P - 32) := DC (C (0) + C (1) - C (2) - C (3));
-                  Chroma_Coefficients (64 * P - 16) := DC (C (0) - C (1) - C (2) + C (3));
-                  Chroma_Filled (4 * P - 4 .. 4 * P - 1) := [others => True];
-               end;
+               Keep_Chroma_DC (P);
             end if;
          end loop;
       end if;
-      if Pattern >= 32 then
+      if Pattern >= 32 and then Chroma_Rows > 0 then
          for P in 1 .. 2 loop
-            for Q in Quarter_Index loop
+            for Q in 0 .. 2 * Chroma_Rows - 1 loop
                Block.Count := 0;
                if not Arithmetic then
                   Read_Block (Source, 15, Chroma_Total_Context (P, Q), Block);
                   Here.Chroma (P, Q) := Total_Count (Block.Count);
                else
                   declare
-                     First : constant Natural := 12 + 4 * P;
+                     First : constant Natural := 8 + 8 * P;
                   begin
-                     if Is_Coded (Chroma_AC, First + Q, First + (if Q mod 2 = 1 then Q - 1 else Q + 1),
-                                  First + (if Q >= 2 then Q - 2 else Q + 2), Q mod 2 = 1, Q >= 2)
+                     if Is_Coded (Chroma_AC, First + Q,
+                                  First + (if Q mod 2 = 1 then Q - 1 else Left_Chroma (Q)),
+                                  First + (if Q >= 2 then Q - 2 else Q + 2 * Chroma_Rows - 2), Q mod 2 = 1, Q >= 2,
+                                  Beside (Q))
                      then
-                        Read_Block (Engine, Chroma_AC, Block);
+                        Read_Block (Engine, Chroma_AC, MB_Field, Block);
                      end if;
                   end;
                end if;
                if Block.Count > 0 then
                   declare
-                     QP_C  : constant Natural :=
-                       Chroma_QP (Here.QP, (if P = 1 then PPS.Cb_Offset else PPS.Cr_Offset));
-                     First : constant Natural := 64 * (P - 1) + 16 * Q;
+                     QP_C  : constant Natural := Plane_QP (P);
+                     First : constant Natural := 128 * (P - 1) + 16 * Q;
                      Place : Block_Index;
                   begin
-                     Chroma_Filled (4 * (P - 1) + Q) := True;
+                     Chroma_Filled (8 * (P - 1) + Q) := True;
                      for K in 1 .. Block.Count loop
-                        Place := Zig_Zag_4x4 (Block.Positions (K) + 1);
+                        Place := Scan_4x4 (Block.Positions (K) + 1);
                         Chroma_Coefficients (First + Place) :=
                           Scaled (Block.Levels (K), Level_Scale_4x4 (List + P, QP_C mod 6, Place), QP_C, 4);
                      end loop;
@@ -1324,21 +1642,21 @@ is
    end Read_Residual;
 
    function Luma_Place (X, Y : Natural) return Natural is
-     ((MB_Y * 16 + Y) * Luma_Stride + MB_X * 16 + X);
+     (Place_Of (0) + Y * Luma_Stride + X);
 
    procedure Add_Luma is
    begin
       if MBs (Address).Transform_8x8 then
          for Q in Quarter_Index loop
             if Luma_Filled (4 * Q) then
-               Add_8x8 (Coefficients, 64 * Q, Luma, Luma_Place (8 * (Q mod 2), (Q / 2) * 8), Luma_Stride);
+               Add_8x8 (Coefficients, 64 * Q, Luma, Luma_Place (8 * (Q mod 2), (Q / 2) * 8), Luma_Stride, Depth);
                Luma_Filled (4 * Q) := False;
             end if;
          end loop;
       else
          for B in Block_Index loop
             if Luma_Filled (B) then
-               Add_4x4 (Coefficients, 16 * B, Luma, Luma_Place ((B mod 4) * 4, (B / 4) * 4), Luma_Stride);
+               Add_4x4 (Coefficients, 16 * B, Luma, Luma_Place ((B mod 4) * 4, (B / 4) * 4), Luma_Stride, Depth);
                Luma_Filled (B) := False;
             end if;
          end loop;
@@ -1349,8 +1667,9 @@ is
    begin
       for B in Chroma_Filled'Range loop
          if Chroma_Filled (B) then
-            Add_4x4 (Chroma_Coefficients, 16 * B, Pic.Planes (1 + B / 4).Data.all,
-                     (MB_Y * 8 + ((B mod 4) / 2) * 4) * Chroma_Stride + MB_X * 8 + 4 * (B mod 2), Chroma_Stride);
+            Add_4x4 (Chroma_Coefficients, 16 * B, Data_Of (Pic.Planes (1 + B / 8)).all,
+                     Place_Of (1 + B / 8) + ((B mod 8) / 2) * 4 * Chroma_Stride + 4 * (B mod 2), Chroma_Stride,
+                     Depth);
             Chroma_Filled (B) := False;
          end if;
       end loop;
@@ -1361,6 +1680,13 @@ is
 
    function Usable (There : Boolean; Other : Integer) return Boolean is
      (There and then not (PPS.Constrained_Intra and then MBs (Other).Kind = Inter));
+
+   --  Whether all samples to the left of the upper or the lower half may be used. Lines of a frame macroblock
+   --  next to a field pair belong to both of its macroblocks by turns.
+   function Left_Usable (Half : Natural) return Boolean is
+     (Usable (Has_A, Left_MB (2 * Half))
+      and then (not Adaptive or else not Has_A or else MB_Field or else not MBs (Left_MB (0)).Field
+                or else Usable (True, Left_MB (0) + Width)));
 
    type Mode_List is array (Block_Index) of Directional_Mode;
    Modes : Mode_List := [others => 2];
@@ -1392,8 +1718,8 @@ is
    begin
       for I in 0 .. Count - 1 loop
          B := Raster (I * Step);
-         Look (B mod 4 > 0, Has_A, Address - 1, B - 1, (B + 3) mod 16, A_Mode, A_There);
-         Look (B >= 4, Has_B, Address - Width, B - 4, (B + 12) mod 16, B_Mode, B_There);
+         Look (B mod 4 > 0, Has_A, Left_MB (B / 4), B - 1, Left_Row (B / 4) * 4 + 3, A_Mode, A_There);
+         Look (B >= 4, Has_B, Index_B, B - 4, (B + 12) mod 16, B_Mode, B_There);
          Mode := (if A_There and then B_There then Natural'Min (A_Mode, B_Mode) else 2);
          Use_Predicted := (if Arithmetic then Next (68) = 1 else Read_Flag (Source));
          if not Use_Predicted then
@@ -1418,10 +1744,9 @@ is
       Large : constant Boolean := Here.Transform_8x8;
       Size  : constant Positive := (if Large then 8 else 4);
       Edge  : Edge_Samples := [others => 128];
-      From_A : constant Boolean := Usable (Has_A, Address - 1);
-      From_B : constant Boolean := Usable (Has_B, Address - Width);
-      From_C : constant Boolean := Usable (Has_C, Address - Width + 1);
-      From_D : constant Boolean := Usable (Has_D, Address - Width - 1);
+      From_B : constant Boolean := Usable (Has_B, Index_B);
+      From_C : constant Boolean := Usable (Has_C, Index_C);
+      From_D : constant Boolean := Usable (Has_D, Corner_MB (0));
    begin
       for I in 0 .. (if Large then 3 else 15) loop
          declare
@@ -1429,10 +1754,11 @@ is
             X : constant Natural := (B mod 4) * 4;
             Y : constant Natural := (B / 4) * 4;
             P : constant Natural := Luma_Place (X, Y);
-            Left   : constant Boolean := X > 0 or else From_A;
+            Left   : constant Boolean := X > 0 or else Left_Usable (Y / 8);
             Above  : constant Boolean := Y > 0 or else From_B;
             Corner : constant Boolean :=
-              (if X > 0 and then Y > 0 then True elsif X > 0 then From_B elsif Y > 0 then From_A else From_D);
+              (if X > 0 and then Y > 0 then True elsif X > 0 then From_B
+               elsif Y > 0 then Usable (Has_A, Corner_MB (Y / 4)) else From_D);
             --  Whether the blocks above and to the right are decoded already.
             Right  : constant Boolean :=
               (if Y = 0 then (if X + Size < 16 then From_B else From_C)
@@ -1468,12 +1794,12 @@ is
             if Large then
                Smooth_Edge (Edge, Left, Above, Corner);
             end if;
-            Predict_Directional (Mode, Size, Edge, Left, Above, Luma, P, Luma_Stride);
+            Predict_Directional (Mode, Size, Edge, Left, Above, Luma, P, Luma_Stride, Depth);
             if Luma_Filled (Filled) then
                if Large then
-                  Add_8x8 (Coefficients, 64 * I, Luma, P, Luma_Stride);
+                  Add_8x8 (Coefficients, 64 * I, Luma, P, Luma_Stride, Depth);
                else
-                  Add_4x4 (Coefficients, 16 * B, Luma, P, Luma_Stride);
+                  Add_4x4 (Coefficients, 16 * B, Luma, P, Luma_Stride, Depth);
                end if;
                Luma_Filled (Filled) := False;
             end if;
@@ -1491,9 +1817,11 @@ is
 
    procedure Reconstruct_Intra_Blocks (Mode_16x16 : Natural) is
       Here  : Macroblock renames MBs (Address);
-      Left  : constant Boolean := Usable (Has_A, Address - 1);
-      Above : constant Boolean := Usable (Has_B, Address - Width);
-      Corner : constant Boolean := Usable (Has_D, Address - Width - 1);
+      Upper : constant Boolean := Left_Usable (0);
+      Lower : constant Boolean := Left_Usable (1);
+      Left  : constant Boolean := Upper and then Lower;
+      Above : constant Boolean := Usable (Has_B, Index_B);
+      Corner : constant Boolean := Usable (Has_D, Corner_MB (0));
       Luma_Mode : constant Block_Mode :=
         (case Mode_16x16 is when 0 => Vertical, when 1 => Horizontal, when 2 => DC, when others => Planar);
       Chroma_Mode : constant Block_Mode :=
@@ -1506,14 +1834,16 @@ is
          return;
       end if;
       if Here.Kind = Intra_16x16 then
-         Predict_Block (Luma_Mode, 16, Left, Above, Luma, Luma_Place (0, 0), Luma_Stride);
+         Predict_Block (Luma_Mode, 16, 16, Left, Above, Luma, Luma_Place (0, 0), Luma_Stride,
+                        Has_Lower_Left => Left, Depth => Depth);
          Add_Luma;
       else
          Reconstruct_NxN;
       end if;
-      for P in 1 .. 2 loop
-         Predict_Block (Chroma_Mode, 8, Left, Above, Pic.Planes (P).Data.all,
-                        MB_Y * 8 * Chroma_Stride + MB_X * 8, Chroma_Stride);
+      for P in 1 .. Last_Plane loop
+         Predict_Block (Chroma_Mode, 8, 4 * Chroma_Rows, (if Chroma_Mode = DC then Upper else Left), Above,
+                        Data_Of (Pic.Planes (P)).all, Place_Of (P), Chroma_Stride, Has_Lower_Left => Lower,
+                        Depth => Depth);
       end loop;
       Add_Chroma;
    end Reconstruct_Intra_Blocks;
@@ -1527,19 +1857,19 @@ is
       if Source.Position mod 8 /= 0 then
          Skip (Source, Natural (8 - Source.Position mod 8));
       end if;
-      if Source.Stop - Source.Position < 384 * 8 then
+      if Source.Stop - Source.Position < Natural_64 ((256 + 64 * Chroma_Rows) * Depth) then
          Bad ("pcm samples run past the slice");
          return;
       end if;
       for Y in 0 .. 15 loop
          for X in 0 .. 15 loop
-            Luma (Luma_Place (X, Y)) := Unsigned_8 (Read (Source, 8));
+            Luma (Luma_Place (X, Y)) := Sample (Read (Source, Depth));
          end loop;
       end loop;
-      for P in 1 .. 2 loop
-         for Y in 0 .. 7 loop
+      for P in 1 .. Last_Plane loop
+         for Y in 0 .. 4 * Chroma_Rows - 1 loop
             for X in 0 .. 7 loop
-               Pic.Planes (P).Data ((MB_Y * 8 + Y) * Chroma_Stride + MB_X * 8 + X) := Unsigned_8 (Read (Source, 8));
+               Data_Of (Pic.Planes (P)) (Place_Of (P) + Y * Chroma_Stride + X) := Sample (Read (Source, Depth));
             end loop;
          end loop;
       end loop;
@@ -1547,7 +1877,7 @@ is
       Here.Coded_Pattern := 47;
       Here.Luma := [others => 16];
       Here.Chroma := [others => [others => 16]];
-      Here.Coded := 16#07FF_FFFF#;
+      Here.Coded := Unsigned_64'Last;
       Changed_QP := False;
       if Arithmetic then
          AVC_Entropy.Start (Engine, Source);
@@ -1562,8 +1892,8 @@ is
    begin
       Here.Transform_8x8 :=
         (if Arithmetic
-         then Next (399 + Boolean'Pos (Has_A and then MBs (Address - 1).Transform_8x8)
-                    + Boolean'Pos (Has_B and then MBs (Address - Width).Transform_8x8)) = 1
+         then Next (399 + Boolean'Pos (Has_A and then MBs (Left_MB (0)).Transform_8x8)
+                    + Boolean'Pos (Has_B and then MBs (Index_B).Transform_8x8)) = 1
          else Read_Flag (Source));
    end Read_Transform_Flag;
 
@@ -1576,10 +1906,13 @@ is
             Here.Coded_Pattern := Coded_Pattern_CABAC;
          else
             declare
-               Code : constant Natural := Read_UE (Source, 47);
+               Code : constant Natural := Read_UE (Source, (if Chroma_Rows = 0 then 15 else 47));
             begin
                Here.Coded_Pattern :=
-                 (if Here.Kind = Inter then AVC_Tables.Inter_Coded_Block_Pattern (Code)
+                 (if Chroma_Rows = 0 then
+                   (if Here.Kind = Inter then AVC_Tables.Inter_Luma_Pattern (Code)
+                    else AVC_Tables.Intra_Luma_Pattern (Code))
+                  elsif Here.Kind = Inter then AVC_Tables.Inter_Coded_Block_Pattern (Code)
                   else AVC_Tables.Intra_Coded_Block_Pattern (Code));
             end;
          end if;
@@ -1589,12 +1922,12 @@ is
       end if;
       if Here.Coded_Pattern > 0 or else Here.Kind = Intra_16x16 then
          Change := (if Arithmetic then QP_Delta_CABAC else Read_SE (Source));
-         if Change not in -26 .. 25 then
+         if Change not in -26 - QP_Offset / 2 .. 25 + QP_Offset / 2 then
             Bad ("quantiser change out of range");
             return;
          end if;
          Changed_QP := Change /= 0;
-         QP := (QP + Change + 52) mod 52;
+         QP := (QP + Change + 52 + 2 * QP_Offset) mod (52 + QP_Offset) - QP_Offset;
          Here.QP := QP;
          Read_Residual;
       else
@@ -1605,7 +1938,7 @@ is
    procedure Read_Intra_Macroblock (Kind : Natural) is
       Here : Macroblock renames MBs (Address);
    begin
-      Motions (Address) := (Intra => True, others => <>);
+      Motions (Address) := (Intra => True, Field => MB_Field, others => <>);
       if Kind > 25 then
          Bad ("reserved macroblock type");
          return;
@@ -1623,9 +1956,11 @@ is
       else
          Here.Coded_Pattern := (((Kind - 1) / 4) mod 3) * 16 + (if Kind >= 13 then 15 else 0);
       end if;
-      if Arithmetic then
-         if Next (64 + Boolean'Pos (Has_A and then MBs (Address - 1).Chroma_Mode > 0)
-                  + Boolean'Pos (Has_B and then MBs (Address - Width).Chroma_Mode > 0)) = 1
+      if Chroma_Rows = 0 then
+         null;
+      elsif Arithmetic then
+         if Next (64 + Boolean'Pos (Has_A and then MBs (Left_MB (0)).Chroma_Mode > 0)
+                  + Boolean'Pos (Has_B and then MBs (Index_B).Chroma_Mode > 0)) = 1
          then
             Here.Chroma_Mode := 1;
             while Here.Chroma_Mode < 3 and then Next (67) = 1 loop
@@ -1654,7 +1989,7 @@ is
             Read_Pattern_And_Residual (PPS.Transform_8x8 and then Codec.Active.Direct_8x8);
          end if;
       else
-         Motions (Address) := (Intra => False, others => <>);
+         Motions (Address) := (Intra => False, Field => MB_Field, others => <>);
          Load_Neighbours (1);
          if Header.Kind = P_Slice then
             case Kind is
@@ -1723,25 +2058,92 @@ is
       end if;
    end Skip_Macroblock;
 
-   Run : Natural;
-begin
-   Result := (others => <>);
-   Prepare_Scales;
-   Prepare_References;
-   if Arithmetic then
-      if Source.Position mod 8 /= 0 then
-         Skip (Source, Natural (8 - Source.Position mod 8));
+   ---------------------------------------------------------------------------------------------------------------
+   --  Pairs of macroblocks in an adaptive frame (7.3.4 and 7.4.4).
+
+   --  mb_field_decoding_flag where it is not sent: that of the pair to the left or above in the same slice.
+   procedure Infer_Field is
+      Pair : constant Integer := 2 * ((Serial / 2) / Width) * Width + (Serial / 2) mod Width;
+   begin
+      MB_Field :=
+        (if (Serial / 2) mod Width > 0 and then In_Slice (Pair - 1) then MBs (Pair - 1).Field
+         elsif In_Slice (Pair - 2 * Width) then MBs (Pair - 2 * Width).Field
+         else False);
+   end Infer_Field;
+
+   procedure Read_Field_Flag is
+      Pair : constant Integer := 2 * ((Serial / 2) / Width) * Width + (Serial / 2) mod Width;
+   begin
+      if Arithmetic then
+         MB_Field :=
+           Next (70 + Boolean'Pos ((Serial / 2) mod Width > 0 and then In_Slice (Pair - 1)
+                                   and then MBs (Pair - 1).Field)
+                 + Boolean'Pos (In_Slice (Pair - 2 * Width) and then MBs (Pair - 2 * Width).Field)) = 1;
+      else
+         MB_Field := Read_Flag (Source);
       end if;
-      AVC_Entropy.Set_Contexts (Engine, Header.Init_Column, Header.QP);
-      AVC_Entropy.Start (Engine, Source);
+   end Read_Field_Flag;
+
+   --  Whether the current macroblock, and with it the slice, lies inside the picture.
+   function Inside return Boolean is
+   begin
+      if Serial < Total then
+         return True;
+      end if;
+      Bad ("slice runs past the picture");
+      return False;
+   end Inside;
+
+   procedure Decode_Arithmetic is
+      Skipped     : Boolean := False;
+      --  The bottom macroblock of the pair is skipped, as was read ahead.
+      Next_Known  : Boolean := False;
+      Next_Skipped : Boolean := False;
+      Flag_Known  : Boolean := False;
+   begin
       loop
-         if Address >= Total then
-            Address := Total - 1;
-            Bad ("slice runs past the picture");
-            exit;
+         exit when not Inside;
+         if Adaptive and then Serial mod 2 = 0 then
+            Infer_Field;
+            Flag_Known := False;
+            Next_Known := False;
+            if Header.Kind = I_Slice then
+               Read_Field_Flag;
+               Flag_Known := True;
+            end if;
          end if;
          Begin_Macroblock;
-         if Header.Kind /= I_Slice and then Skip_Flag then
+         if Header.Kind = I_Slice then
+            Skipped := False;
+         elsif Next_Known then
+            Skipped := Next_Skipped;
+         else
+            Skipped := Skip_Flag;
+         end if;
+         if Adaptive and then Header.Kind /= I_Slice and then Serial mod 2 = 0 then
+            if Skipped then
+               --  The motion of this macroblock depends on the flag of the pair, which follows the skip flag of
+               --  the bottom macroblock unless that is skipped, too.
+               MBs (Address).Skipped := True;
+               Serial := Serial + 1;
+               Begin_Macroblock;
+               Next_Skipped := Skip_Flag;
+               Next_Known := True;
+               MBs (Address).Slice := 0;
+               if not Next_Skipped then
+                  Read_Field_Flag;
+                  Flag_Known := True;
+               end if;
+               Serial := Serial - 1;
+            else
+               Read_Field_Flag;
+               Flag_Known := True;
+            end if;
+            Begin_Macroblock;
+         elsif Adaptive and then not Skipped and then not Flag_Known then
+            Bad ("macroblock pair without its field flag");
+         end if;
+         if Skipped then
             Skip_Macroblock;
          else
             Read_Macroblock;
@@ -1750,25 +2152,40 @@ begin
             Bad ("slice data ends early");
          end if;
          exit when Result.Kind /= Fine;
-         Address := Address + 1;
-         exit when Terminate_Bin (Engine);
+         Serial := Serial + 1;
+         if not Adaptive or else Serial mod 2 = 0 then
+            exit when Terminate_Bin (Engine);
+         end if;
       end loop;
-   else
+   end Decode_Arithmetic;
+
+   procedure Decode_Variable_Length is
+      Run        : Natural;
+      Flag_Known : Boolean := False;
+   begin
       Macroblocks : loop
          if Header.Kind /= I_Slice then
-            Run := Read_UE (Source, Total - Address);
+            Run := Read_UE (Source, Integer'Max (0, Total - Serial));
             for I in 1 .. Run loop
+               if Adaptive and then Serial mod 2 = 0 then
+                  Infer_Field;
+                  Flag_Known := False;
+                  if I = Run and then More_Data (Source) then
+                     --  The bottom macroblock is not skipped: its flag, which comes next, holds for both.
+                     MB_Field := Natural (Shift_Right (Peek (Source), 31)) = 1;
+                  end if;
+               end if;
                Begin_Macroblock;
                Skip_Macroblock;
                exit Macroblocks when Result.Kind /= Fine;
-               Address := Address + 1;
+               Serial := Serial + 1;
             end loop;
             exit Macroblocks when Run > 0 and then not More_Data (Source);
          end if;
-         if Address >= Total then
-            Address := Total - 1;
-            Bad ("slice runs past the picture");
-            exit Macroblocks;
+         exit Macroblocks when not Inside;
+         if Adaptive and then (Serial mod 2 = 0 or else not Flag_Known) then
+            Read_Field_Flag;
+            Flag_Known := Serial mod 2 = 0;
          end if;
          Begin_Macroblock;
          Read_Macroblock;
@@ -1776,12 +2193,33 @@ begin
             Bad ("invalid or truncated slice data");
          end if;
          exit Macroblocks when Result.Kind /= Fine;
-         Address := Address + 1;
+         Serial := Serial + 1;
          exit Macroblocks when not More_Data (Source);
       end loop Macroblocks;
       if Source.Failed then
          Bad ("invalid or truncated slice data");
       end if;
+   end Decode_Variable_Length;
+begin
+   Result := (others => <>);
+   if Header.Field then
+      Luma_Stride := 2 * Luma_Stride;
+      Chroma_Stride := 2 * Chroma_Stride;
    end if;
-   Codec.Next_MB := Address;
+   Prepare_Scales;
+   Prepare_References;
+   if Arithmetic then
+      if Source.Position mod 8 /= 0 then
+         Skip (Source, Natural (8 - Source.Position mod 8));
+      end if;
+      AVC_Entropy.Set_Contexts (Engine, Header.Init_Column, Natural'Max (0, Header.QP));
+      AVC_Entropy.Start (Engine, Source);
+      Decode_Arithmetic;
+   else
+      Decode_Variable_Length;
+   end if;
+   if Adaptive and then Serial mod 2 = 1 then
+      Bad ("slice ends inside a pair of macroblocks");
+   end if;
+   Codec.Next_MB := Serial;
 end Decode_Slice;

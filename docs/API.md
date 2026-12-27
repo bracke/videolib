@@ -76,8 +76,9 @@ documented fallback), chroma interpolation at the signalled siting (`Linear_Chro
 (`Nearest_Chroma`), display orientation (`Orient`), sample aspect on the width (`Correct_Aspect`), then the
 output size of `Mode` (`Display_Size`, `Fit_Within` a box, enlarging only with `Upscale`, or `Exact_Size`)
 made by `Imagelib.Scale`. The report gives the size, the colour description used and the diagnostics. HDR
-transfers and interlaced pictures are refused unless `Allow_HDR` or `Interleaved_Fields` asks otherwise;
-primaries are reported, never converted.
+transfers are refused unless `Allow_HDR` asks otherwise. Interlaced pictures are rendered with both fields
+interleaved and a `Render_Interlaced` warning (moving edges look combed); `Refuse_Interlaced` refuses them, for
+callers that deinterlace themselves. Primaries are reported, never converted.
 
 ## Seeking and stepping
 

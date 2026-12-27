@@ -107,6 +107,10 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Level                 : Natural := 0;
       Id                    : SPS_Id := 0;
       Matrix                : Scaling_Matrix;
+      --  ChromaArrayType: 0 for gray pictures, 1 for 4:2:0, 2 for 4:2:2.
+      Chroma_Format         : Natural range 0 .. 2 := 1;
+      --  Of luma and of chroma.
+      Bit_Depth             : Positive range 8 .. 10 := 8;
       Frame_Num_Bits        : Natural range 0 .. 16 := 4;
       POC_Type              : Natural range 0 .. 2 := 0;
       POC_LSB_Bits          : Natural range 0 .. 16 := 4;
@@ -119,6 +123,9 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Gaps_Allowed          : Boolean := False;
       Width_MBs             : Positive := 1;
       Height_MBs            : Positive := 1;
+      --  frame_mbs_only_flag and mb_adaptive_frame_field_flag. Height_MBs counts the rows of a frame.
+      Frames_Only           : Boolean := True;
+      Adaptive_Coding       : Boolean := False;
       Direct_8x8            : Boolean := True;
       Crop_Left             : Natural := 0;
       Crop_Right            : Natural := 0;
@@ -158,7 +165,7 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Active_L1             : Positive range 1 .. 32 := 1;
       Weighted_P            : Boolean := False;
       Weighted_B            : Natural range 0 .. 2 := 0;
-      Initial_QP            : Integer range 0 .. 51 := 26;
+      Initial_QP            : Integer range -12 .. 51 := 26;
       Cb_Offset             : Integer range -12 .. 12 := 0;
       Cr_Offset             : Integer range -12 .. 12 := 0;
       Deblocking_Control    : Boolean := False;
@@ -222,6 +229,10 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Reference_Idc     : Natural range 0 .. 3 := 0;
       IDR               : Boolean := False;
       Frame_Num         : Natural := 0;
+      --  field_pic_flag and bottom_field_flag, and MbaffFrameFlag.
+      Field             : Boolean := False;
+      Bottom            : Boolean := False;
+      Adaptive          : Boolean := False;
       IDR_Id            : Natural := 0;
       POC_LSB           : Natural := 0;
       Delta_Bottom      : Integer := 0;
@@ -238,7 +249,7 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Marking_Count     : Natural range 0 .. Max_Marking_Commands := 0;
       Marking           : Marking_List;
       Init_Column       : AVC_Tables.Init_Column := 0;
-      QP                : Integer range 0 .. 51 := 26;
+      QP                : Integer range -12 .. 51 := 26;
       Deblocking        : Natural range 0 .. 2 := 0;
       Alpha_Offset      : Integer range -12 .. 12 := 0;
       Beta_Offset       : Integer range -12 .. 12 := 0;

@@ -339,20 +339,27 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       if Item.Profile in 100 | 110 | 122 | 244 | 44 | 118 | 128 then
          declare
             Format : constant Natural := Read_UE (Source, 3);
+            Luma, Chroma : Positive;
          begin
-            if Format /= 1 then
-               Refuse ("chroma_format_idc" & Format'Image & " (only 4:2:0 is supported)");
+            if Format = 3 then
+               Refuse ("4:4:4 chroma");
+            else
+               Item.Chroma_Format := Format;
             end if;
             if Format = 3 then
                Skip (Source, 1);
             end if;
-            if Read_UE (Source, 6) /= 0 or else Read_UE (Source, 6) /= 0 then
-               Refuse ("samples of more than 8 bits");
-               Item.Valid := not Source.Failed;
-               if Source.Failed then
-                  Result := Failure (Malformed, "invalid bit depth in sequence parameter set");
-               end if;
+            Luma := Read_UE (Source, 6) + 8;
+            Chroma := Read_UE (Source, 6) + 8;
+            if Source.Failed then
+               Result := Failure (Malformed, "invalid bit depth in sequence parameter set");
                return;
+            elsif Luma > 10 or else (Format > 0 and then Chroma > 10) then
+               Refuse ("samples of more than 10 bits");
+            elsif Format > 0 and then Chroma /= Luma then
+               Refuse ("luma and chroma samples of different depths");
+            else
+               Item.Bit_Depth := Luma;
             end if;
             if Read_Flag (Source) then
                Refuse ("lossless transform bypass");
@@ -390,16 +397,27 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       Item.Width_MBs := Read_UE (Source, Max_MBs - 1) + 1;
       Item.Height_MBs := Read_UE (Source, Max_MBs - 1) + 1;
       if not Read_Flag (Source) then
-         Refuse ("interlaced coding (frame_mbs_only_flag 0)");
+         Item.Frames_Only := False;
          Item.Height_MBs := Item.Height_MBs * 2;
-         Skip (Source, 1);
+         Item.Adaptive_Coding := Read_Flag (Source);
       end if;
       Item.Direct_8x8 := Read_Flag (Source);
+      if not Item.Frames_Only and then not Item.Direct_8x8 then
+         Result := Failure (Malformed, "interlaced sequence without direct_8x8_inference_flag");
+         return;
+      end if;
       if Read_Flag (Source) then
-         Item.Crop_Left := Read_UE (Source, Item.Width_MBs * 8) * 2;
-         Item.Crop_Right := Read_UE (Source, Item.Width_MBs * 8) * 2;
-         Item.Crop_Top := Read_UE (Source, Item.Height_MBs * 8) * 2;
-         Item.Crop_Bottom := Read_UE (Source, Item.Height_MBs * 8) * 2;
+         declare
+            --  Equations 7-19 to 7-22: a field row counts for two.
+            Unit_X : constant Positive := (if Item.Chroma_Format = 0 then 1 else 2);
+            Unit_Y : constant Positive :=
+              (if Item.Chroma_Format = 1 then 2 else 1) * (if Item.Frames_Only then 1 else 2);
+         begin
+            Item.Crop_Left := Read_UE (Source, Item.Width_MBs * 16) * Unit_X;
+            Item.Crop_Right := Read_UE (Source, Item.Width_MBs * 16) * Unit_X;
+            Item.Crop_Top := Read_UE (Source, Item.Height_MBs * 16) * Unit_Y;
+            Item.Crop_Bottom := Read_UE (Source, Item.Height_MBs * 16) * Unit_Y;
+         end;
          if Item.Crop_Left + Item.Crop_Right >= Item.Width_MBs * 16
            or else Item.Crop_Top + Item.Crop_Bottom >= Item.Height_MBs * 16
          then
@@ -462,7 +480,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          end if;
          Item.Weighted_B := Mode;
       end;
-      Item.Initial_QP := 26 + Read_SE (Source, -26, 25);
+      Item.Initial_QP := 26 + Read_SE (Source, -38, 25);
       if Read_SE (Source, -26, 25) = 0 then
          --  pic_init_qs_minus26 concerns SP and SI slices, which are refused where they occur.
          null;
@@ -509,10 +527,12 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       end loop;
    end Read_List_Changes;
 
-   procedure Read_Weights (Source : in out Bit_Source; Item : in out Slice_Header) is
+   procedure Read_Weights (Source : in out Bit_Source; Has_Chroma : Boolean; Item : in out Slice_Header) is
    begin
       Item.Luma_Denominator := Read_UE (Source, 7);
-      Item.Chroma_Denominator := Read_UE (Source, 7);
+      if Has_Chroma then
+         Item.Chroma_Denominator := Read_UE (Source, 7);
+      end if;
       for List in List_Id loop
          for I in 0 .. Item.Active (List) - 1 loop
             Item.Weights (List, I, 0) := (Weight => 2 ** Item.Luma_Denominator, Offset => 0);
@@ -523,7 +543,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
                Item.Weights (List, I, 0).Weight := Read_SE (Source, -128, 127);
                Item.Weights (List, I, 0).Offset := Read_SE (Source, -128, 127);
             end if;
-            if Read_Flag (Source) then
+            if Has_Chroma and then Read_Flag (Source) then
                for P in 1 .. 2 loop
                   Item.Weights (List, I, P).Weight := Read_SE (Source, -128, 127);
                   Item.Weights (List, I, P).Offset := Read_SE (Source, -128, 127);
@@ -614,6 +634,11 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
             return;
          end if;
          Item.Frame_Num := Read (Source, SPS.Frame_Num_Bits);
+         if not SPS.Frames_Only then
+            Item.Field := Read_Flag (Source);
+            Item.Bottom := Item.Field and then Read_Flag (Source);
+            Item.Adaptive := SPS.Adaptive_Coding and then not Item.Field;
+         end if;
          if IDR then
             Item.IDR_Id := Read_UE (Source, 65_535);
             if Item.Frame_Num /= 0 or else Reference_Idc = 0 or else Item.Kind /= I_Slice then
@@ -623,12 +648,12 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          end if;
          if SPS.POC_Type = 0 then
             Item.POC_LSB := Read (Source, SPS.POC_LSB_Bits);
-            if PPS.Bottom_POC_Present then
+            if PPS.Bottom_POC_Present and then not Item.Field then
                Item.Delta_Bottom := Read_SE (Source);
             end if;
          elsif SPS.POC_Type = 1 and then not SPS.Delta_Always_Zero then
             Item.Delta_POC (0) := Read_SE (Source);
-            if PPS.Bottom_POC_Present then
+            if PPS.Bottom_POC_Present and then not Item.Field then
                Item.Delta_POC (1) := Read_SE (Source);
             end if;
          end if;
@@ -647,7 +672,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
                   Item.Active (1) := Read_UE (Source, 31) + 1;
                end if;
             end if;
-            if Item.Active (0) > 16 or else Item.Active (1) > 16 then
+            if not Item.Field and then (Item.Active (0) > 16 or else Item.Active (1) > 16) then
                Result := Failure (Malformed, "more than 16 active references in a frame");
                return;
             end if;
@@ -659,7 +684,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
             if (PPS.Weighted_P and then Item.Kind = P_Slice)
               or else (PPS.Weighted_B = 1 and then Item.Kind = B_Slice)
             then
-               Read_Weights (Source, Item);
+               Read_Weights (Source, SPS.Chroma_Format > 0, Item);
             end if;
          end if;
          if Reference_Idc /= 0 then
@@ -668,8 +693,8 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          if PPS.Arithmetic and then Item.Kind /= I_Slice then
             Item.Init_Column := Read_UE (Source, 2) + 1;
          end if;
-         QP := PPS.Initial_QP + Read_SE (Source, -51, 51);
-         if QP not in 0 .. 51 then
+         QP := PPS.Initial_QP + Read_SE (Source, -63, 63);
+         if QP not in -6 * (SPS.Bit_Depth - 8) .. 51 then
             Result := Failure (Malformed, "slice quantiser out of range");
             return;
          end if;
@@ -683,7 +708,9 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          end if;
          if Source.Failed then
             Result := Failure (Malformed, "invalid or truncated slice header");
-         elsif Item.First_MB >= SPS.Width_MBs * SPS.Height_MBs then
+         elsif Item.First_MB
+           >= SPS.Width_MBs * SPS.Height_MBs / (if Item.Field or else Item.Adaptive then 2 else 1)
+         then
             Result := Failure (Malformed, "slice starts outside the picture");
          end if;
       end;
@@ -691,6 +718,8 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
 
    function Starts_Picture (Previous, Next : Slice_Header; POC_Type : Natural) return Boolean is
      (Previous.Frame_Num /= Next.Frame_Num
+      or else Previous.Field /= Next.Field
+      or else Previous.Bottom /= Next.Bottom
       or else (Previous.Picture_Set /= Next.Picture_Set and then Next.First_MB = 0)
       or else (Previous.Reference_Idc = 0) /= (Next.Reference_Idc = 0)
       or else Previous.IDR /= Next.IDR

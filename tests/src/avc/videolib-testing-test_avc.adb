@@ -63,9 +63,10 @@ package body Videolib.Testing.Test_AVC is
    --  Without and with B pictures.
    AVI_Streams : constant String_Vectors.Vector := ["CANL2_SVA_B.264", "CANL4_SVA_B.264"];
 
-   --  Different sizes and profiles.
+   --  Different sizes, profiles, sample formats and depths, frames and fields.
    Changing : constant String_Vectors.Vector :=
-     ["CANL4_SVA_B.264", "MIDR_MW_D.264", "FRExt_MMCO4_Sony_B.264", "CABA3_SVA_B.264"];
+     ["CANL4_SVA_B.264", "Hi422FR13_SONY_B.264", "MIDR_MW_D.264", "FRExt_MMCO4_Sony_B.264", "MR6_BT_B.h264",
+      "Hi422FR10_SONY_B.264", "CABA3_SVA_B.264"];
 
    ------------------------------------------------------------------------------------------------------------
    --  The external conformance corpus (docs/TESTING.md).
@@ -219,7 +220,7 @@ package body Videolib.Testing.Test_AVC is
          end loop;
       end Add_Plane;
    begin
-      for P in Videolib.Pixel_Formats.Plane_Number range 1 .. 3 loop
+      for P in 1 .. Videolib.Pixel_Formats.Plane_Count (Frames.Info (F).Layout.Format) loop
          Frames.Read_Plane (F, P, Add_Plane'Access);
       end loop;
       return GNAT.MD5.Digest (Own);
@@ -365,19 +366,19 @@ package body Videolib.Testing.Test_AVC is
    procedure Main_1 (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
    begin
-      Check_Group (External.AVC_Main, 1, 3, 41);
+      Check_Group (External.AVC_Main, 1, 3, 42);
    end Main_1;
 
    procedure Main_2 (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
    begin
-      Check_Group (External.AVC_Main, 2, 3, 41);
+      Check_Group (External.AVC_Main, 2, 3, 42);
    end Main_2;
 
    procedure Main_3 (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
    begin
-      Check_Group (External.AVC_Main, 3, 3, 41);
+      Check_Group (External.AVC_Main, 3, 3, 42);
    end Main_3;
 
    procedure High_1 (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -397,6 +398,42 @@ package body Videolib.Testing.Test_AVC is
    begin
       Check_Group (External.AVC_High, 3, 3, 18);
    end High_3;
+
+   procedure Interlaced_1 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (External.AVC_Interlaced, 1, 4, 67);
+   end Interlaced_1;
+
+   procedure Interlaced_2 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (External.AVC_Interlaced, 2, 4, 67);
+   end Interlaced_2;
+
+   procedure Interlaced_3 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (External.AVC_Interlaced, 3, 4, 67);
+   end Interlaced_3;
+
+   procedure Interlaced_4 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (External.AVC_Interlaced, 4, 4, 67);
+   end Interlaced_4;
+
+   procedure Deep_1 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (External.AVC_Deep, 1, 2, 20);
+   end Deep_1;
+
+   procedure Deep_2 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (External.AVC_Deep, 2, 2, 20);
+   end Deep_2;
 
    --  Streams with tools outside the subset are refused at their first packet, without a frame.
    procedure Refused_Tools (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -702,12 +739,20 @@ package body Videolib.Testing.Test_AVC is
       Sequence ((Level => 51, others => <>), Ok, "level 5.1");
 
       Sequence ((Profile => 88, Constraints => 0, others => <>), Unsupported_Feature, "Extended profile");
-      Sequence ((Profile => 110, Luma_Depth => 2, Colour_Depth => 2, others => <>), Unsupported_Feature, "10 bits");
-      Sequence ((Profile => 122, Chroma => 2, others => <>), Unsupported_Feature, "4:2:2");
+      Sequence ((Profile => 110, Luma_Depth => 2, Colour_Depth => 2, others => <>), Ok, "10 bits");
+      Sequence ((Profile => 110, Luma_Depth => 1, Colour_Depth => 1, others => <>), Ok, "9 bits");
+      Sequence ((Profile => 122, Chroma => 2, others => <>), Ok, "4:2:2");
+      Sequence ((Profile => 122, Chroma => 2, Luma_Depth => 2, Colour_Depth => 2, Progressive => False,
+                 others => <>), Ok, "interlaced 4:2:2 of 10 bits");
+      Sequence ((Profile => 110, Luma_Depth => 3, Colour_Depth => 3, others => <>), Unsupported_Feature, "11 bits");
+      Sequence ((Profile => 110, Luma_Depth => 2, Colour_Depth => 0, others => <>), Unsupported_Feature,
+                "luma deeper than chroma");
       Sequence ((Profile => 244, Chroma => 3, others => <>), Unsupported_Feature, "4:4:4");
-      Sequence ((Profile => 100, Chroma => 0, others => <>), Unsupported_Feature, "monochrome");
+      Sequence ((Profile => 100, Chroma => 0, others => <>), Ok, "gray");
+      Sequence ((Profile => 100, Chroma => 0, Luma_Depth => 2, Colour_Depth => 0, others => <>), Ok,
+                "gray of 10 bits, whose chroma depth does not count");
       Sequence ((Profile => 244, Bypass => True, others => <>), Unsupported_Feature, "lossless bypass");
-      Sequence ((Profile => 77, Constraints => 0, Progressive => False, others => <>), Unsupported_Feature,
+      Sequence ((Profile => 77, Constraints => 0, Progressive => False, others => <>), Ok,
                 "interlaced coding");
       Sequence ((Profile => 99, others => <>), Unsupported_Feature, "unknown profile");
 
@@ -728,7 +773,7 @@ package body Videolib.Testing.Test_AVC is
       Picture ((Sequence => 32, others => <>), Malformed, "sequence number 32 in a picture set");
       Picture ((List_0 => 32, others => <>), Malformed, "33 active references");
       Picture ((Bi_Mode => 3, others => <>), Malformed, "bi-prediction mode 3");
-      Picture ((QP => -27, others => <>), Malformed, "quantiser below 0");
+      Picture ((QP => -39, others => <>), Malformed, "quantiser below that of 10-bit video");
       Picture ((Chroma_QP => 13, others => <>), Malformed, "chroma quantiser offset 13");
 
       --  Every truncation of a record fails cleanly, and every single-bit error gives a status.
@@ -855,10 +900,17 @@ package body Videolib.Testing.Test_AVC is
                   R     : constant Outcome := Decode (Units, 1, Count);
                   Seen  : array (1 .. Count) of Boolean := [others => False];
                   Moved : Boolean := False;
+                  Laced : constant Boolean :=
+                    (for some E of External.AVC_Streams =>
+                       E.Name.all = Name.all and then E.Group in External.AVC_Interlaced);
+
+                  --  Whether unit U gave a frame, or is the second field of the frame of the unit before it.
+                  function Accounted (U : Positive) return Boolean is
+                    (Seen (U) or else (Laced and then U > 1 and then Seen (U - 1)));
                begin
                   Check_Status (R.Status, Ok, Name.all & ": decode");
                   --  Every access unit's picture leaves once, with that unit's time, IDR periods in order.
-                  Check (Natural (R.Times.Length) = Count, Name.all & ": a frame for every access unit");
+                  Check (Laced or else Natural (R.Times.Length) = Count, Name.all & ": a frame for every access unit");
                   for I in 1 .. Natural (R.Times.Length) loop
                      declare
                         Unit : constant Positive := Positive (R.Times.Element (I));
@@ -866,10 +918,11 @@ package body Videolib.Testing.Test_AVC is
                         Check (not Seen (Unit), Name.all & ": picture" & Unit'Image & " once");
                         Seen (Unit) := True;
                         Moved := Moved or else Unit /= I;
-                        Check (not Infos (Unit).IDR or else (for all J in 1 .. Unit - 1 => Seen (J)),
+                        Check (not Infos (Unit).IDR or else (for all J in 1 .. Unit - 1 => Accounted (J)),
                                Name.all & ": everything before IDR picture" & Unit'Image & " has left");
                      end;
                   end loop;
+                  Check ((for all U in 1 .. Count => Accounted (U)), Name.all & ": no picture is lost");
                   if Moved then
                      Reordered := Reordered + 1;
                   end if;
@@ -980,14 +1033,30 @@ package body Videolib.Testing.Test_AVC is
       Seq_Last : Byte_Offset := 0;
       Picture  : Byte_Array (1 .. 64) := [others => 0];
       Pic_Last : Byte_Offset := 0;
+      Width    : Positive := 176;
+      Height   : Positive := 144;
    end record;
 
-   function Input_Of (Name : String; Repeats : Positive := 3) return Movie_Input is
+   --  Paired joins the two field pictures of every frame, as files hold them.
+   function Input_Of (Name : String; Repeats : Positive := 3; Paired : Boolean := False) return Movie_Input is
       One     : Data_Vectors.Vector;
       One_Inf : Info_Vectors.Vector;
       Result  : Movie_Input;
    begin
       Split_File (Name, One, One_Inf);
+      if Paired then
+         declare
+            Units : Data_Vectors.Vector;
+            Infos : Info_Vectors.Vector;
+         begin
+            for I in 1 .. One.Last_Index / 2 loop
+               Units.Append (One (2 * I - 1) & One (2 * I));
+               Infos.Append (One_Inf (2 * I - 1));
+            end loop;
+            One := Units;
+            One_Inf := Infos;
+         end;
+      end if;
       for I in 1 .. Repeats loop
          Result.Units.Append_Vector (One);
          Result.Infos.Append_Vector (One_Inf);
@@ -1049,7 +1118,7 @@ package body Videolib.Testing.Test_AVC is
         F4.Box ("avcC", From (Configuration (Item.Sequence (1 .. Item.Seq_Last), Item.Picture (1 .. Item.Pic_Last),
                                              Size)));
    begin
-      V.Sample_Entry := F4.Visual_Entry (Format, 176, 144, Children => Boxed);
+      V.Sample_Entry := F4.Visual_Entry (Format, Item.Width, Item.Height, Children => Boxed);
       V.Composition := True;
       V.Ctts_Version := (if Signed then 1 else 0);
       for I in 1 .. Item.Units.Last_Index loop
@@ -1086,7 +1155,8 @@ package body Videolib.Testing.Test_AVC is
                           & Element (Codec_Private_Id,
                                      From (Configuration (Item.Sequence (1 .. Item.Seq_Last),
                                                           Item.Picture (1 .. Item.Pic_Last), Size)))
-                          & Element (Video_Id, UInt (Pixel_Width_Id, 176) & UInt (Pixel_Height_Id, 144))));
+                          & Element (Video_Id, UInt (Pixel_Width_Id, U64 (Item.Width))
+                                               & UInt (Pixel_Height_Id, U64 (Item.Height)))));
       Info   : constant Builder :=
         Element (Info_Id, UInt (Scale_Id, 1_000_000) & Float_64 (Duration_Id, Long_Float (Count * Step)));
       Head_Size : constant Natural := Length (Element (Seek_Head_Id, Seek (Cues_Id, 0), Size_Length => 2));
@@ -1264,6 +1334,63 @@ package body Videolib.Testing.Test_AVC is
       end loop;
    end Containers;
 
+   --  Field pairs that share a packet, and 10-bit 4:2:2 video, from files: pictures, times, seeks, thumbnails.
+   procedure Other_Formats (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+
+      procedure Check_Movie (Item : Movie_Input; Name : String; Interlaced : Boolean) is
+         Files : constant array (1 .. 2) of Data_Vectors.Vector :=
+           [[MP4_Of (Item, "isom", "avc1", 4, Signed => True)], [Matroska_Of (Item, 4)]];
+      begin
+         for I in Files'Range loop
+            declare
+               Data   : constant Byte_Array := Files (I).First_Element;
+               Label  : constant String := Name & (if I = 1 then " MP4" else " Matroska");
+               Image  : Imagelib.Image;
+               Report : Videolib.Thumbnails.Thumbnail_Report;
+               S      : Status_Code;
+            begin
+               Check_File (Data, Item, Label);
+               Check_File (Data, Item, Label & " on four workers", Workers => 4);
+               Check_Seeks (Data, Item, Label);
+               Videolib.Thumbnails.Extract_Memory (Data, Videolib.Thumbnails.Default_Request, Image, Report, S);
+               Check_Status (S, Ok, Label & ": thumbnail");
+               Check (Image.Width in 1 .. 256 and then Image.Height in 1 .. 256, Label & ": thumbnail size");
+            end;
+         end loop;
+         declare
+            D : Decoders.Decoder;
+            F : Frames.Frame;
+            S : Status_Code;
+         begin
+            Decoders.Configure (D, AVC_Track, MP4, Defaults, S, Workers => 1);
+            for I in 1 .. Item.Units.Last_Index loop
+               Decoders.Submit (D, Packet_Of (Item.Units (I), Tick (I)), S);
+               Decoders.Receive (D, F, S);
+               exit when S = Ok;
+            end loop;
+            Check (S = Ok and then Frames.Info (F).Interlaced = Interlaced, Name & ": interlacing is reported");
+            Decoders.Close (D);
+         end;
+      end Check_Movie;
+   begin
+      if not Require_Corpus then
+         return;
+      end if;
+      declare
+         Fields : Movie_Input := Input_Of ("MR6_BT_B.h264", Repeats => 2, Paired => True);
+         Deep   : Movie_Input := Input_Of ("Hi422FR13_SONY_B.264");
+      begin
+         Fields.Width := 192;
+         Fields.Height := 128;
+         Check (Fields.Digests.Length = 120, "a frame for every pair of fields" & Fields.Digests.Length'Image);
+         Check_Movie (Fields, "field pairs", Interlaced => True);
+         Deep.Width := 352;
+         Deep.Height := 288;
+         Check_Movie (Deep, "10-bit 4:2:2", Interlaced => False);
+      end;
+   end Other_Formats;
+
    --  New parameter sets in the stream: other sizes and profiles, and back.
    procedure Configuration_Changes (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -1352,7 +1479,9 @@ package body Videolib.Testing.Test_AVC is
 
    Seeds : constant Name_List :=
      [new String'("CANL4_SVA_B.264"), new String'("CABA3_SVA_B.264"), new String'("BASQP1_Sony_C.jsv"),
-      new String'("CACQP3_Sony_D.jsv"), new String'("MIDR_MW_D.264"), new String'("CABA1_SVA_B.264")];
+      new String'("CACQP3_Sony_D.jsv"), new String'("MIDR_MW_D.264"), new String'("CABA1_SVA_B.264"),
+      new String'("MR6_BT_B.h264"), new String'("CVSEFDFT3_Sony_E.jsv"), new String'("Hi422FR13_SONY_B.264"),
+      new String'("CAPAMA3_Sand_F.264")];
 
    procedure Damage (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -1559,10 +1688,17 @@ package body Videolib.Testing.Test_AVC is
       Register_Routine (T, High_1'Access, "M13-04 High conformance streams, part 1");
       Register_Routine (T, High_2'Access, "M13-04 High conformance streams, part 2");
       Register_Routine (T, High_3'Access, "M13-04 High conformance streams, part 3");
+      Register_Routine (T, Interlaced_1'Access, "M13-08 interlaced conformance streams, part 1");
+      Register_Routine (T, Interlaced_2'Access, "M13-08 interlaced conformance streams, part 2");
+      Register_Routine (T, Interlaced_3'Access, "M13-08 interlaced conformance streams, part 3");
+      Register_Routine (T, Interlaced_4'Access, "M13-08 interlaced conformance streams, part 4");
+      Register_Routine (T, Deep_1'Access, "M13-09 10-bit, 4:2:2 and gray conformance streams, part 1");
+      Register_Routine (T, Deep_2'Access, "M13-09 10-bit, 4:2:2 and gray conformance streams, part 2");
       Register_Routine (T, Refused_Tools'Access, "M13-04 conformance streams with other tools are refused");
       Register_Routine (T, Order_And_Drain'Access, "M13-05 every picture once, in order, with its packet's time");
       Register_Routine (T, Reset_And_Starts'Access, "M13-05 reset, and starts at I pictures of open groups");
       Register_Routine (T, Containers'Access, "M13-06 MP4, QuickTime, Matroska and AVI: pictures, times and seeks");
+      Register_Routine (T, Other_Formats'Access, "M13-08, M13-09 field pairs and 10-bit 4:2:2 from files");
       Register_Routine (T, Configuration_Changes'Access, "M13-06 parameter sets that change within a stream");
       Register_Routine (T, Playback_Sessions'Access, "M13-06 playback and session seeks in both modes");
       Register_Routine (T, Thumbnail_Pictures'Access, "M13-06 thumbnails from MP4, QuickTime, Matroska and AVI");

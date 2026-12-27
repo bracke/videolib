@@ -108,6 +108,7 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
 
    type Zeros_Table is array (Positive range 1 .. 15, Natural range 0 .. 511) of Short_Symbol;
    type Chroma_Zeros_Table is array (Positive range 1 .. 3, Natural range 0 .. 7) of Short_Symbol;
+   type Tall_Zeros_Table is array (Positive range 1 .. 7, Natural range 0 .. 31) of Short_Symbol;
    type Run_Table is array (Positive range 1 .. 6, Natural range 0 .. 7) of Short_Symbol;
 
    function Build_Zeros return Zeros_Table is
@@ -140,6 +141,21 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
       return Result;
    end Build_Chroma_Zeros;
 
+   function Build_Tall_Zeros return Tall_Zeros_Table is
+      Result : Tall_Zeros_Table;
+   begin
+      for Total in 1 .. 7 loop
+         for Index in 0 .. 31 loop
+            for Zeros in 0 .. 7 loop
+               if Prefix_Matches (Tall_Total_Zeros (Total, Zeros), Index, 5) then
+                  Result (Total, Index) := (Code_Length (Tall_Total_Zeros (Total, Zeros)), Zeros);
+               end if;
+            end loop;
+         end loop;
+      end loop;
+      return Result;
+   end Build_Tall_Zeros;
+
    function Build_Runs return Run_Table is
       Result : Run_Table;
    begin
@@ -157,6 +173,7 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
 
    Zeros_Codes        : constant Zeros_Table := Build_Zeros;
    Chroma_Zeros_Codes : constant Chroma_Zeros_Table := Build_Chroma_Zeros;
+   Tall_Zeros_Codes   : constant Tall_Zeros_Table := Build_Tall_Zeros;
    Run_Codes          : constant Run_Table := Build_Runs;
 
    function Leading_Zeros (Value : Unsigned_32) return Natural is
@@ -189,11 +206,8 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
          return Context_State (if Pre <= 63 then (63 - Pre) * 2 else (Pre - 64) * 2 + 1);
       end Initial;
    begin
-      for I in Low_Context loop
-         D.States (I) := Initial (Low_Contexts (Column, I));
-      end loop;
-      for I in High_Context loop
-         D.States (I) := Initial (High_Contexts (Column, I));
+      for I in Context_Index loop
+         D.States (I) := Initial (Initial_Contexts (Column, I));
       end loop;
    end Set_Contexts;
 
@@ -302,19 +316,26 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
    ---------------------------------------------------------------------------------------------------------------
 
    type Category_Offsets is array (Block_Category) of Context_Index;
-   --  Tables 9-34 and 9-40 together.
-   Significant_Base : constant Category_Offsets := [105, 105 + 15, 105 + 29, 105 + 44, 105 + 47, 402];
-   Last_Base        : constant Category_Offsets := [166, 166 + 15, 166 + 29, 166 + 44, 166 + 47, 417];
+   type Coding_Offsets is array (Boolean) of Category_Offsets;
+   --  Tables 9-34 and 9-40 together, for frame and for field coded macroblocks.
+   Significant_Base : constant Coding_Offsets :=
+     [False => [105, 105 + 15, 105 + 29, 105 + 44, 105 + 47, 402],
+      True  => [277, 277 + 15, 277 + 29, 277 + 44, 277 + 47, 436]];
+   Last_Base        : constant Coding_Offsets :=
+     [False => [166, 166 + 15, 166 + 29, 166 + 44, 166 + 47, 417],
+      True  => [338, 338 + 15, 338 + 29, 338 + 44, 338 + 47, 451]];
    Level_Base       : constant Category_Offsets := [227, 227 + 10, 227 + 20, 227 + 30, 227 + 39, 426];
 
    type Category_Sizes is array (Block_Category) of Positive;
    Sizes : constant Category_Sizes := [16, 15, 16, 4, 15, 64];
 
-   procedure Read_Block (D : in out Arithmetic_Decoder; Category : Block_Category; Block : out Coefficient_Block)
+   procedure Read_Block
+     (D : in out Arithmetic_Decoder; Category : Block_Category; Field : Boolean; Block : out Coefficient_Block;
+      Tall : Boolean := False)
    is
-      Size        : constant Positive := Sizes (Category);
-      Significant : constant Context_Index := Significant_Base (Category);
-      Last        : constant Context_Index := Last_Base (Category);
+      Size        : constant Positive := (if Tall then 8 else Sizes (Category));
+      Significant : constant Context_Index := Significant_Base (Field) (Category);
+      Last        : constant Context_Index := Last_Base (Field) (Category);
       Base        : constant Context_Index := Level_Base (Category);
       Count       : Natural range 0 .. 64 := 0;
       Ones        : Natural := 0;
@@ -324,10 +345,24 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
       --  The significance map (7.3.5.3.3).
       if Category = Luma_8x8 then
          for I in 0 .. Size - 2 loop
-            if Decision (D, Significant + Significant_8x8 (I)) = 1 then
+            if Decision
+                 (D, Significant + (if Field then Significant_Field_8x8 (I) else Significant_8x8 (I))) = 1
+            then
                Count := Count + 1;
                Block.Positions (Count) := I;
                if Decision (D, Last + Last_8x8 (I)) = 1 then
+                  Ended := True;
+                  exit;
+               end if;
+            end if;
+         end loop;
+      elsif Tall then
+         for I in 0 .. Size - 2 loop
+            --  Equation 9-22.
+            if Decision (D, Significant + Natural'Min (I / 2, 2)) = 1 then
+               Count := Count + 1;
+               Block.Positions (Count) := I;
+               if Decision (D, Last + Natural'Min (I / 2, 2)) = 1 then
                   Ended := True;
                   exit;
                end if;
@@ -427,7 +462,7 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
       else
          declare
             Class : constant Token_Class :=
-              (if Size = 4 then 3 elsif Context < 2 then 0 elsif Context < 4 then 1 else 2);
+              (if Size = 4 then 3 elsif Size = 8 then 4 elsif Context < 2 then 0 elsif Context < 4 then 1 else 2);
             Zeros : constant Natural := Leading_Zeros (Bits);
          begin
             if Zeros > 15 then
@@ -504,6 +539,7 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
          declare
             Code : constant Short_Symbol :=
               (if Size = 4 then Chroma_Zeros_Codes (Total, Natural (Shift_Right (Bits, 29)))
+               elsif Size = 8 then Tall_Zeros_Codes (Total, Natural (Shift_Right (Bits, 27)))
                else Zeros_Codes (Total, Natural (Shift_Right (Bits, 23))));
          begin
             if Code.Bits = 0 or else Code.Value + Total > Size then

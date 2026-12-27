@@ -102,7 +102,6 @@ package body Videolib_Tool_Support is
                   Options.Mode := Videolib.Rendering.Fit_Within;
                   Options.Width := 64;
                   Options.Height := 48;
-                  Options.Interlace := Videolib.Rendering.Interleaved_Fields;
                   Videolib.Rendering.Render (F, Image, Report, Shown, Options, Bounds);
                end;
             end if;

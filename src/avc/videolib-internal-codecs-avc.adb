@@ -5,6 +5,7 @@ with Videolib.Diagnostics;
 with Videolib.Frames;
 with Videolib.Pixel_Formats;
 with Videolib.Internal.Codecs.AVC_Entropy;
+with Videolib.Internal.Codecs.AVC_Samples;
 with Videolib.Internal.Codecs.AVC_Tables;
 with Videolib.Internal.Frame_Bridge;
 with Videolib.Internal.Packet_Bridge;
@@ -21,6 +22,7 @@ package body Videolib.Internal.Codecs.AVC is
    use Videolib.Diagnostics;
 
    procedure Free is new Ada.Unchecked_Deallocation (Pixel_Array, Pixel_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Deep_Array, Deep_Access);
    procedure Free is new Ada.Unchecked_Deallocation (Motion_Array, Motion_Access);
    procedure Free is new Ada.Unchecked_Deallocation (Macroblock_Array, Macroblock_Access);
    procedure Free is new Ada.Unchecked_Deallocation (Context_Array, Context_Access);
@@ -36,9 +38,28 @@ package body Videolib.Internal.Codecs.AVC is
      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
       29, 30, 31, 32, 32, 33, 34, 34, 35, 35, 36, 36, 37, 37, 37, 38, 38, 38, 39, 39, 39, 39];
 
-   type Reference_Lists is array (List_Id, Reference_Index) of Picture_Count;
+   --  QPc for qPI, which is negative for some samples of more than 8 bits (8-311).
+   function Chroma_QP (Luma_QP, Offset : Integer; Depth : Positive) return Integer is
+     (if Luma_QP + Offset < 0 then Integer'Max (-6 * (Depth - 8), Luma_QP + Offset)
+      else Chroma_Quantiser (Integer'Min (51, Luma_QP + Offset)));
+
+   function Pixels_Of (P : Plane) return Pixel_Access is (P.Data);
+   function Deep_Of (P : Plane) return Deep_Access is (P.Deep);
+
+   type Reference_Lists is array (List_Id, Reference_Index) of Reference_Picture;
 
    --  Decode the macroblocks of one slice into the current picture; Codec.Next_MB is where it ends.
+   generic
+      with package Samples is new AVC_Samples (<>);
+      type Sample_Access is access all Samples.Sample_Array;
+      with function Data_Of (P : Plane) return Sample_Access;
+   procedure Decode_Slice
+     (Codec  : in out AVC_Decoder;
+      Source : in out Bit_Source;
+      Header : Slice_Header;
+      Lists  : Reference_Lists;
+      Result : out Outcome);
+
    procedure Decode_Slice
      (Codec  : in out AVC_Decoder;
       Source : in out Bit_Source;
@@ -46,16 +67,39 @@ package body Videolib.Internal.Codecs.AVC is
       Lists  : Reference_Lists;
       Result : out Outcome) is separate;
 
+   procedure Decode_Pixel_Slice is new Decode_Slice (AVC_Planes.Pixel_Samples, Pixel_Access, Pixels_Of);
+   procedure Decode_Deep_Slice is new Decode_Slice (AVC_Planes.Deep_Samples, Deep_Access, Deep_Of);
+
    --  Filter the edges of macroblocks First .. Last of a row of the current picture (8.7). Those before First
    --  must be done, and in the row above those up to Last + 1.
-   procedure Deblock_Row (Codec : AVC_Decoder; Row, First, Last : Natural) is separate;
+   generic
+      with package Samples is new AVC_Samples (<>);
+      type Sample_Access is access all Samples.Sample_Array;
+      with function Data_Of (P : Plane) return Sample_Access;
+   procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural);
+
+   procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural) is separate;
+
+   procedure Deblock_Pixels is new Deblock_Row_Of (AVC_Planes.Pixel_Samples, Pixel_Access, Pixels_Of);
+   procedure Deblock_Deep is new Deblock_Row_Of (AVC_Planes.Deep_Samples, Deep_Access, Deep_Of);
+
+   procedure Deblock_Row (Codec : AVC_Decoder; Row, First, Last : Natural) is
+   begin
+      if Codec.Active.Bit_Depth = 8 then
+         Deblock_Pixels (Codec, Row, First, Last);
+      else
+         Deblock_Deep (Codec, Row, First, Last);
+      end if;
+   end Deblock_Row;
 
    --  Filter the whole picture, on the worker tasks when there are any. The rows follow each other at a
    --  distance of one macroblock, which gives the order that clause 8.7 asks for.
    procedure Deblock_Picture (Codec : AVC_Decoder) is
       use type Worker_Pools.Pool_Access;
       Width : constant Positive := Codec.Active.Width_MBs;
-      Rows  : constant Positive := Codec.Active.Height_MBs;
+      --  Rows of macroblocks of the field, or of pairs in an adaptive frame.
+      Rows  : constant Positive :=
+        Codec.Active.Height_MBs / (if Codec.Header.Field or else Codec.Header.Adaptive then 2 else 1);
       Step  : constant := 8;
    begin
       if (for all MB of Codec.Macroblocks.all => MB.Filter = 1) then
@@ -136,6 +180,7 @@ package body Videolib.Internal.Codecs.AVC is
    begin
       for P of Pic.Planes loop
          Free (P.Data);
+         Free (P.Deep);
       end loop;
       Free (Pic.Motions);
       if Pic.Bytes > 0 then
@@ -158,10 +203,11 @@ package body Videolib.Internal.Codecs.AVC is
    procedure Clear_State (Codec : in out AVC_Decoder) is
    begin
       for Pic of Codec.Pool loop
-         Pic.Marking := Unused;
+         Pic.Markings := [others => Unused];
          Pic.Waiting := False;
       end loop;
       Codec.Current := No_Picture;
+      Codec.Pending := No_Picture;
       Codec.Slices := 0;
       Codec.Next_MB := 0;
       Codec.Started := False;
@@ -201,8 +247,12 @@ package body Videolib.Internal.Codecs.AVC is
       Pic    : Picture renames Codec.Pool (Index);
       MBs    : constant Positive := Codec.Active.Width_MBs * Codec.Active.Height_MBs;
       Stride : constant Positive := Codec.Active.Width_MBs * 16;
+      Deep   : constant Boolean := Codec.Active.Bit_Depth > 8;
+      --  Samples of a macroblock in each chroma plane.
+      Chroma : constant Natural := (case Codec.Active.Chroma_Format is when 0 => 0, when 1 => 64, when 2 => 128);
       Bytes  : constant Byte_Count :=
-        Byte_Count (MBs) * (384 + Byte_Count (Motion'Max_Size_In_Storage_Elements));
+        Byte_Count (MBs) * (Byte_Count (256 + 2 * Chroma) * (if Deep then 2 else 1)
+                            + Byte_Count (Motion'Max_Size_In_Storage_Elements));
    begin
       Status := Ok;
       if Pic.Motions /= null then
@@ -213,9 +263,23 @@ package body Videolib.Internal.Codecs.AVC is
          return;
       end if;
       Pic.Bytes := Bytes;
-      Pic.Planes (0) := (Data => new Pixel_Array'(0 .. MBs * 256 - 1 => 0), Stride => Stride);
-      for P in Plane_Index range 1 .. 2 loop
-         Pic.Planes (P) := (Data => new Pixel_Array'(0 .. MBs * 64 - 1 => 0), Stride => Stride / 2);
+      for P in Plane_Index loop
+         declare
+            Size : constant Natural := MBs * (if P = 0 then 256 else Chroma);
+         begin
+            Pic.Planes (P).Stride := (if P = 0 then Stride else Stride / 2);
+            if Size = 0 then
+               null;
+            elsif Deep then
+               --  Filled in place, so that no copy of this size is ever on the stack.
+               Pic.Planes (P).Deep := new Deep_Array (0 .. Size - 1);
+               for Item of Pic.Planes (P).Deep.all loop
+                  Item := 0;
+               end loop;
+            else
+               Pic.Planes (P).Data := new Pixel_Array'(0 .. Size - 1 => 0);
+            end if;
+         end;
       end loop;
       Pic.Motions := new Motion_Array (0 .. MBs - 1);
    exception
@@ -242,7 +306,12 @@ package body Videolib.Internal.Codecs.AVC is
       Visible_Width  : constant Positive := SPS.Width_MBs * 16 - SPS.Crop_Left - SPS.Crop_Right;
       Visible_Height : constant Positive := SPS.Height_MBs * 16 - SPS.Crop_Top - SPS.Crop_Bottom;
    begin
-      Compute_Layout (YUV420_8, Visible_Width, Visible_Height, 8, Output_Alignment, Output, Status);
+      Compute_Layout
+        ((case SPS.Chroma_Format is
+             when 0 => (if SPS.Bit_Depth = 8 then Gray_8 else Gray_16),
+             when 1 => YUV_Format (1, 1, SPS.Bit_Depth > 8),
+             when 2 => YUV_Format (1, 0, SPS.Bit_Depth > 8)),
+         Visible_Width, Visible_Height, SPS.Bit_Depth, Output_Alignment, Output, Status);
       if Status /= Ok then
          return;
       end if;
@@ -253,20 +322,30 @@ package body Videolib.Internal.Codecs.AVC is
       declare
          Target : Byte_Array renames Storage.Data.all;
       begin
-         for P in Plane_Index loop
+         for P in Plane_Index range 0 .. Plane_Index (Plane_Count (Output.Format) - 1) loop
             declare
                Source : Plane renames Pic.Planes (P);
                O      : constant Plane_Layout := Output.Planes (Plane_Number (P + 1));
                Scale  : constant Positive := (if P = 0 then 1 else 2);
+               Down   : constant Positive := (if P = 0 or else SPS.Chroma_Format = 2 then 1 else 2);
             begin
                for Row in 0 .. O.Height - 1 loop
                   declare
                      To   : constant Byte_Offset := 1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride);
                      From : constant Natural :=
-                       (Row + SPS.Crop_Top / Scale) * Source.Stride + SPS.Crop_Left / Scale;
+                       (Row + SPS.Crop_Top / Down) * Source.Stride + SPS.Crop_Left / Scale;
                   begin
-                     Copy_Row (Source.Data (From .. From + O.Width - 1),
-                               Target (To .. To + Byte_Offset (O.Width) - 1));
+                     if SPS.Bit_Depth = 8 then
+                        Copy_Row (Source.Data (From .. From + O.Width - 1),
+                                  Target (To .. To + Byte_Offset (O.Width) - 1));
+                     else
+                        for X in 0 .. O.Width - 1 loop
+                           Target (To + 2 * Byte_Offset (X)) :=
+                             Ada.Streams.Stream_Element (Source.Deep (From + X) and 255);
+                           Target (To + 2 * Byte_Offset (X) + 1) :=
+                             Ada.Streams.Stream_Element (Shift_Right (Source.Deep (From + X), 8));
+                        end loop;
+                     end if;
                   end;
                end loop;
             end;
@@ -332,6 +411,7 @@ package body Videolib.Internal.Codecs.AVC is
          Info.Duration := Pic.Info.Duration;
          Info.Time_Base := Pic.Info.Time_Base;
          Info.Keyframe := Pic.Key;
+         Info.Interlaced := Pic.Interlaced;
          Sink.Emit (Frame_Bridge.Make (Info, Storage));
       end;
       Status := Ok;
@@ -341,7 +421,7 @@ package body Videolib.Internal.Codecs.AVC is
      ([for Pic of Codec.Pool => (if Pic.Waiting then 1 else 0)]'Reduce ("+", 0));
 
    function Stored_Count (Codec : AVC_Decoder) return Natural is
-     ([for Pic of Codec.Pool => (if Pic.Waiting or else Pic.Marking /= Unused then 1 else 0)]'Reduce ("+", 0));
+     ([for Pic of Codec.Pool => (if Pic.Waiting or else Is_Reference (Pic) then 1 else 0)]'Reduce ("+", 0));
 
    --  Output the waiting picture that comes first ("bumping", C.4.5.3).
    procedure Output_First
@@ -353,7 +433,7 @@ package body Videolib.Internal.Codecs.AVC is
       Status := Ok;
       for I in Picture_Index loop
          if Codec.Pool (I).Waiting
-           and then (First = No_Picture or else Codec.Pool (I).POC < Codec.Pool (First).POC)
+           and then (First = No_Picture or else Frame_Order (Codec.Pool (I)) < Frame_Order (Codec.Pool (First)))
          then
             First := I;
          end if;
@@ -397,7 +477,8 @@ package body Videolib.Internal.Codecs.AVC is
    ---------------------------------------------------------------------------------------------------------------
    --  Picture order count (8.2.1).
 
-   --  Set Codec.POC_MSB, Frame_Num_Offset, and the order counts of the frame with this header.
+   --  Set Codec.POC_MSB, Frame_Num_Offset, and the order counts of the frame with this header. Of a field only
+   --  its own count is meant.
    procedure Count_Order
      (Codec : in out AVC_Decoder; Header : Slice_Header; Top, Bottom : out Integer; Good : out Boolean)
    is
@@ -419,6 +500,7 @@ package body Videolib.Internal.Codecs.AVC is
                MSB := MSB - Integer_64 (Max_LSB);
             end if;
             Upper := MSB + Integer_64 (Header.POC_LSB);
+            --  A bottom field has the count that a top field would have; Delta_Bottom is then 0.
             Lower := Upper + Integer_64 (Header.Delta_Bottom);
             if abs MSB < Limit then
                Codec.POC_MSB := Integer (MSB);
@@ -491,7 +573,7 @@ package body Videolib.Internal.Codecs.AVC is
    procedure Number_Frames (Codec : in out AVC_Decoder; Frame_Num : Natural) is
    begin
       for Pic of Codec.Pool loop
-         if Pic.Marking = Short_Term then
+         if Has_Field (Pic, Short_Term) then
             Pic.Frame_Num_Wrap :=
               (if Pic.Frame_Num > Frame_Num then Pic.Frame_Num - 2 ** Codec.Active.Frame_Num_Bits
                else Pic.Frame_Num);
@@ -509,9 +591,9 @@ package body Videolib.Internal.Codecs.AVC is
          Count := 0;
          First := No_Picture;
          for I in Picture_Index loop
-            if I /= Codec.Current and then Codec.Pool (I).Marking /= Unused then
+            if I /= Codec.Current and then Is_Reference (Codec.Pool (I)) then
                Count := Count + 1;
-               if Codec.Pool (I).Marking = Short_Term
+               if Has_Field (Codec.Pool (I), Short_Term)
                  and then (First = No_Picture
                            or else Codec.Pool (I).Frame_Num_Wrap < Codec.Pool (First).Frame_Num_Wrap)
                then
@@ -523,16 +605,41 @@ package body Videolib.Internal.Codecs.AVC is
          if First = No_Picture then
             --  Only long-term pictures are left: the highest index goes.
             for I in Picture_Index loop
-               if I /= Codec.Current and then Codec.Pool (I).Marking = Long_Term
+               if I /= Codec.Current and then Is_Reference (Codec.Pool (I))
                  and then (First = No_Picture or else Codec.Pool (I).Long_Index > Codec.Pool (First).Long_Index)
                then
                   First := I;
                end if;
             end loop;
          end if;
-         Codec.Pool (First).Marking := Unused;
+         Codec.Pool (First).Markings := [others => Unused];
       end loop;
    end Slide_Window;
+
+   --  The reference with this picture number (8.2.4.1), or for Long_Term with this long-term picture number,
+   --  as pictures of the kind that Header starts see it: frames, or single fields.
+   function Located
+     (Codec : AVC_Decoder; Header : Slice_Header; Kind : Reference_Marking; Number : Integer)
+      return Reference_Picture
+   is
+      Same   : constant Parity := (if Header.Bottom then 1 else 0);
+      Wanted : constant Integer := (if Header.Field then (Number - Number mod 2) / 2 else Number);
+      Field  : constant Parity := (if Number mod 2 = 1 then Same else 1 - Same);
+   begin
+      for I in Picture_Index loop
+         declare
+            Pic : Picture renames Codec.Pool (I);
+         begin
+            if (if Header.Field then Pic.Markings (Field) = Kind
+                else I /= Codec.Current and then Is_Frame (Pic, Kind))
+              and then (if Kind = Short_Term then Pic.Frame_Num_Wrap else Pic.Long_Index) = Wanted
+            then
+               return (Index => I, Part => (if Header.Field then Part_Of (Field) else Whole));
+            end if;
+         end;
+      end loop;
+      return (others => <>);
+   end Located;
 
    --  Mark the current picture, a reference, and the others as its header says. Reset is set by
    --  memory_management_control_operation 5.
@@ -540,41 +647,43 @@ package body Videolib.Internal.Codecs.AVC is
       H   : Slice_Header renames Codec.Header;
       Pic : Picture renames Codec.Pool (Codec.Current);
 
-      procedure Free_Long_Index (Index : Natural) is
+      procedure Mark (Which : Reference_Picture; Marking : Reference_Marking) is
+      begin
+         for F in Parity loop
+            if Which.Part = Whole or else Which.Part = Part_Of (F) then
+               Codec.Pool (Which.Index).Markings (F) := Marking;
+            end if;
+         end loop;
+      end Mark;
+
+      --  Release a long-term frame index, except where the picture Except has it.
+      procedure Free_Long_Index (Index : Natural; Except : Picture_Count) is
       begin
          for I in Picture_Index loop
-            if I /= Codec.Current and then Codec.Pool (I).Marking = Long_Term
-              and then Codec.Pool (I).Long_Index = Index
-            then
-               Codec.Pool (I).Marking := Unused;
+            if I /= Except and then Codec.Pool (I).Long_Index = Index then
+               for M of Codec.Pool (I).Markings loop
+                  if M = Long_Term then
+                     M := Unused;
+                  end if;
+               end loop;
             end if;
          end loop;
       end Free_Long_Index;
 
-      function Located (Kind : Reference_Marking; Number : Integer) return Picture_Count is
-      begin
-         for I in Picture_Index loop
-            if I /= Codec.Current and then Codec.Pool (I).Marking = Kind
-              and then (if Kind = Short_Term then Codec.Pool (I).Frame_Num_Wrap else Codec.Pool (I).Long_Index)
-                         = Number
-            then
-               return I;
-            end if;
-         end loop;
-         return No_Picture;
-      end Located;
-
-      Which : Picture_Count;
-      Own   : Reference_Marking := Short_Term;
+      --  CurrPicNum.
+      Number : constant Natural := (if H.Field then 2 * H.Frame_Num + 1 else H.Frame_Num);
+      Which  : Reference_Picture;
+      Own    : Reference_Marking := Short_Term;
+      Self   : constant Reference_Picture := (Codec.Current, Structure_Of (H));
    begin
       Reset := False;
       if H.IDR then
          if H.Long_Term then
-            Pic.Marking := Long_Term;
+            Mark (Self, Long_Term);
             Pic.Long_Index := 0;
             Codec.Max_Long_Index := 0;
          else
-            Pic.Marking := Short_Term;
+            Mark (Self, Short_Term);
             Codec.Max_Long_Index := -1;
          end if;
          return;
@@ -583,41 +692,43 @@ package body Videolib.Internal.Codecs.AVC is
          for C of H.Marking (1 .. H.Marking_Count) loop
             case C.Operation is
                when 1 | 3 =>
-                  Which := (if C.Value < 2 ** 17 then Located (Short_Term, H.Frame_Num - C.Value - 1)
-                            else No_Picture);
+                  Which := Located (Codec, H, Short_Term, Number - C.Value - 1);
                   if C.Operation = 3 then
-                     --  The index may be that of the same picture only if it is long-term already.
-                     Free_Long_Index (C.Long_Idx);
+                     --  The other field of the same frame may have the index already.
+                     Free_Long_Index (C.Long_Idx, Except => (if H.Field then Which.Index else No_Picture));
                   end if;
-                  if Which /= No_Picture then
+                  if Which.Index /= No_Picture then
                      if C.Operation = 1 then
-                        Codec.Pool (Which).Marking := Unused;
+                        Mark (Which, Unused);
                      else
-                        Codec.Pool (Which).Marking := Long_Term;
-                        Codec.Pool (Which).Long_Index := C.Long_Idx;
+                        Mark (Which, Long_Term);
+                        Codec.Pool (Which.Index).Long_Index := C.Long_Idx;
                      end if;
                   end if;
                when 2 =>
-                  Free_Long_Index (C.Value);
+                  Which := Located (Codec, H, Long_Term, C.Value);
+                  if Which.Index /= No_Picture then
+                     Mark (Which, Unused);
+                  end if;
                when 4 =>
                   Codec.Max_Long_Index := C.Value - 1;
-                  for I in Picture_Index loop
-                     if I /= Codec.Current and then Codec.Pool (I).Marking = Long_Term
-                       and then Codec.Pool (I).Long_Index > Codec.Max_Long_Index
-                     then
-                        Codec.Pool (I).Marking := Unused;
+                  for Other of Codec.Pool loop
+                     if Other.Long_Index > Codec.Max_Long_Index then
+                        for M of Other.Markings loop
+                           if M = Long_Term then
+                              M := Unused;
+                           end if;
+                        end loop;
                      end if;
                   end loop;
                when 5 =>
-                  for I in Picture_Index loop
-                     if I /= Codec.Current then
-                        Codec.Pool (I).Marking := Unused;
-                     end if;
+                  for Other of Codec.Pool loop
+                     Other.Markings := [others => Unused];
                   end loop;
                   Codec.Max_Long_Index := -1;
                   Reset := True;
                when 6 =>
-                  Free_Long_Index (C.Long_Idx);
+                  Free_Long_Index (C.Long_Idx, Except => Codec.Current);
                   Own := Long_Term;
                   Pic.Long_Index := C.Long_Idx;
                when 0 =>
@@ -625,8 +736,11 @@ package body Videolib.Internal.Codecs.AVC is
             end case;
          end loop;
       end if;
-      Slide_Window (Codec);
-      Pic.Marking := Own;
+      --  The second field of a reference frame takes no further place.
+      if not Is_Reference (Pic) then
+         Slide_Window (Codec);
+      end if;
+      Mark (Self, Own);
    end Mark_References;
 
    ---------------------------------------------------------------------------------------------------------------
@@ -635,66 +749,118 @@ package body Videolib.Internal.Codecs.AVC is
    procedure Build_Lists
      (Codec : AVC_Decoder; Header : Slice_Header; Lists : out Reference_Lists; Result : out Outcome)
    is
-      --  One entry more than the longest list (8-37).
-      subtype Work_Index is Natural range 0 .. 32;
-      type Work_List is array (Work_Index) of Picture_Count;
+      --  One entry more than the longest list (8-37), and room for both fields of every picture.
+      subtype Work_Index is Natural range 0 .. 2 * Max_Pictures;
+      type Work_List is array (Work_Index) of Reference_Picture;
       type Order_Kind is (By_Number, By_Past, By_Future, By_Long_Index);
 
-      Current_POC : constant Integer := Codec.Pool (Codec.Current).POC;
+      Own_POC : constant Integer :=
+        (if Header.Field then Codec.Pool (Codec.Current).Orders (if Header.Bottom then 1 else 0)
+         else Frame_Order (Codec.Pool (Codec.Current)));
 
-      --  Append the pictures that the order concerns, first the one that comes first.
-      procedure Append (List : in out Work_List; Count : in out Natural; Order : Order_Kind) is
+      --  The frames a list is made from, in their order. For a field, the frames with one reference field or
+      --  more count, among them the one whose second field is being decoded.
+      type Frame_List is array (Positive range 1 .. Max_Pictures) of Picture_Index;
+
+      procedure Append (Frames : in out Frame_List; Count : in out Natural; Order : Order_Kind) is
          Start : constant Natural := Count;
+         Kind  : constant Reference_Marking := (if Order = By_Long_Index then Long_Term else Short_Term);
 
          function Belongs (Pic : Picture) return Boolean is
-           (case Order is
-               when By_Number     => Pic.Marking = Short_Term,
-               when By_Long_Index => Pic.Marking = Long_Term,
-               when others        =>
-                 Pic.Marking = Short_Term
-                 and then not (Pic.Non_Existing and then Codec.Active.POC_Type = 0)
-                 and then (Pic.POC < Current_POC) = (Order = By_Past));
+           ((if Header.Field then Has_Field (Pic, Kind) else Is_Frame (Pic, Kind))
+            and then
+              (case Order is
+                  when By_Number | By_Long_Index => True,
+                  when others                    =>
+                    not (Pic.Non_Existing and then Codec.Active.POC_Type = 0)
+                    and then (if Header.Field then Frame_Order (Pic) <= Own_POC else Frame_Order (Pic) < Own_POC)
+                               = (Order = By_Past)));
 
          function Rank (Pic : Picture) return Integer is
            (case Order is
                when By_Number     => -Pic.Frame_Num_Wrap,
-               when By_Past       => -Pic.POC,
-               when By_Future     => Pic.POC,
+               when By_Past       => -Frame_Order (Pic),
+               when By_Future     => Frame_Order (Pic),
                when By_Long_Index => Pic.Long_Index);
 
          Place : Natural;
       begin
          for I in Picture_Index loop
-            if I /= Codec.Current and then Belongs (Codec.Pool (I)) then
-               Place := Count;
-               while Place > Start and then Rank (Codec.Pool (List (Place - 1))) > Rank (Codec.Pool (I)) loop
-                  List (Place) := List (Place - 1);
+            if Belongs (Codec.Pool (I)) then
+               Place := Count + 1;
+               while Place > Start + 1 and then Rank (Codec.Pool (Frames (Place - 1))) > Rank (Codec.Pool (I)) loop
+                  Frames (Place) := Frames (Place - 1);
                   Place := Place - 1;
                end loop;
-               List (Place) := I;
+               Frames (Place) := I;
                Count := Count + 1;
             end if;
          end loop;
       end Append;
 
-      List  : array (List_Id) of Work_List := [others => [others => No_Picture]];
+      List  : array (List_Id) of Work_List;
       Count : array (List_Id) of Natural := [0, 0];
-      Max_Num : constant Integer := 2 ** Codec.Active.Frame_Num_Bits;
+
+      --  Append to a list the frames, or their fields of the marking given with alternating parity (8.2.4.2.5).
+      procedure Enter (L : List_Id; Frames : Frame_List; Length : Natural; Kind : Reference_Marking) is
+         Next : array (Parity) of Positive := [1, 1];
+         Turn : Parity := (if Header.Bottom then 1 else 0);
+
+         procedure Find (F : Parity) is
+         begin
+            while Next (F) <= Length and then Codec.Pool (Frames (Next (F))).Markings (F) /= Kind loop
+               Next (F) := Next (F) + 1;
+            end loop;
+         end Find;
+      begin
+         if not Header.Field then
+            for I in 1 .. Length loop
+               List (L) (Count (L)) := (Frames (I), Whole);
+               Count (L) := Count (L) + 1;
+            end loop;
+            return;
+         end if;
+         loop
+            Find (0);
+            Find (1);
+            exit when Next (0) > Length and then Next (1) > Length;
+            if Next (Turn) > Length then
+               Turn := 1 - Turn;
+            end if;
+            List (L) (Count (L)) := (Frames (Next (Turn)), Part_Of (Turn));
+            Count (L) := Count (L) + 1;
+            Next (Turn) := Next (Turn) + 1;
+            Turn := 1 - Turn;
+         end loop;
+      end Enter;
+
+      procedure Fill (L : List_Id; First, Second : Order_Kind) is
+         Frames : Frame_List := [others => 1];
+         Length : Natural := 0;
+      begin
+         Append (Frames, Length, First);
+         if Second /= First then
+            Append (Frames, Length, Second);
+         end if;
+         Enter (L, Frames, Length, Short_Term);
+         Length := 0;
+         Append (Frames, Length, By_Long_Index);
+         Enter (L, Frames, Length, Long_Term);
+      end Fill;
+
+      --  MaxPicNum and CurrPicNum.
+      Max_Num : constant Integer := 2 ** Codec.Active.Frame_Num_Bits * (if Header.Field then 2 else 1);
+      Own_Num : constant Integer := (if Header.Field then 2 * Header.Frame_Num + 1 else Header.Frame_Num);
    begin
       Result := (others => <>);
-      Lists := [others => [others => No_Picture]];
+      Lists := [others => [others => <>]];
       if Header.Kind = I_Slice then
          return;
       elsif Header.Kind = P_Slice then
-         Append (List (0), Count (0), By_Number);
-         Append (List (0), Count (0), By_Long_Index);
+         Fill (0, By_Number, By_Number);
       else
-         Append (List (0), Count (0), By_Past);
-         Append (List (0), Count (0), By_Future);
-         Append (List (0), Count (0), By_Long_Index);
-         Append (List (1), Count (1), By_Future);
-         Append (List (1), Count (1), By_Past);
-         Append (List (1), Count (1), By_Long_Index);
+         Fill (0, By_Past, By_Future);
+         Fill (1, By_Future, By_Past);
          if Count (1) > 1 and then List (0) = List (1) then
             List (1) (0) := List (0) (1);
             List (1) (1) := List (0) (0);
@@ -702,47 +868,33 @@ package body Videolib.Internal.Codecs.AVC is
       end if;
 
       for L in 0 .. (if Header.Kind = B_Slice then 1 else 0) loop
-         for I in Header.Active (L) .. 32 loop
-            List (L) (I) := No_Picture;
+         for I in Header.Active (L) .. Work_Index'Last loop
+            List (L) (I) := (others => <>);
          end loop;
          declare
             Changes : List_Changes renames Header.Changes (L);
-            Number  : Integer := Header.Frame_Num;
+            Number  : Integer := Own_Num;
             Place   : Natural := 0;
-            Which   : Picture_Count;
+            Which   : Reference_Picture;
             Next    : Natural;
-            Wanted  : Integer;
          begin
             for C of Changes.Commands (1 .. Changes.Count) loop
                if Place >= Header.Active (L) then
                   Result := Failure (Malformed, "more reference list changes than entries");
                   return;
                end if;
-               Which := No_Picture;
                if C.Operation = 2 then
-                  for I in Picture_Index loop
-                     if I /= Codec.Current and then Codec.Pool (I).Marking = Long_Term
-                       and then Codec.Pool (I).Long_Index = C.Value
-                     then
-                        Which := I;
-                     end if;
-                  end loop;
+                  Which := Located (Codec, Header, Long_Term, C.Value);
                else
                   if C.Value >= Max_Num then
                      Result := Failure (Malformed, "picture number difference out of range");
                      return;
                   end if;
                   Number := (Number + (if C.Operation = 0 then -(C.Value + 1) else C.Value + 1)) mod Max_Num;
-                  Wanted := (if Number > Header.Frame_Num then Number - Max_Num else Number);
-                  for I in Picture_Index loop
-                     if I /= Codec.Current and then Codec.Pool (I).Marking = Short_Term
-                       and then Codec.Pool (I).Frame_Num_Wrap = Wanted
-                     then
-                        Which := I;
-                     end if;
-                  end loop;
+                  Which :=
+                    Located (Codec, Header, Short_Term, (if Number > Own_Num then Number - Max_Num else Number));
                end if;
-               if Which = No_Picture then
+               if Which.Index = No_Picture then
                   Result := Failure (Missing_Reference, "reference list names a picture that is not there");
                   return;
                end if;
@@ -774,12 +926,16 @@ package body Videolib.Internal.Codecs.AVC is
    begin
       Codec.Current := No_Picture;
       for I in Picture_Index loop
-         if Codec.Pool (I).Marking = Unused and then not Codec.Pool (I).Waiting then
+         if not Is_Reference (Codec.Pool (I)) and then not Codec.Pool (I).Waiting then
             Codec.Current := I;
-            Codec.Next_Identity := (if Codec.Next_Identity = Integer_32'Last then 0 else Codec.Next_Identity + 1);
+            Codec.Next_Identity := (if Codec.Next_Identity = 2 ** 28 then 0 else Codec.Next_Identity + 1);
             Codec.Pool (I).Identity := Codec.Next_Identity;
             Codec.Pool (I).Non_Existing := False;
             Codec.Pool (I).Key := False;
+            Codec.Pool (I).Present := [others => False];
+            Codec.Pool (I).Fields := False;
+            Codec.Pool (I).Interlaced := False;
+            Codec.Pool (I).Long_Index := 0;
             return;
          end if;
       end loop;
@@ -811,7 +967,8 @@ package body Videolib.Internal.Codecs.AVC is
          return;
       end if;
       if Codec.Macroblocks = null or else Next.Width_MBs /= Codec.Active.Width_MBs
-        or else Next.Height_MBs /= Codec.Active.Height_MBs
+        or else Next.Height_MBs /= Codec.Active.Height_MBs or else Next.Bit_Depth /= Codec.Active.Bit_Depth
+        or else Next.Chroma_Format /= Codec.Active.Chroma_Format
       then
          Output_All (Codec, Env, Sink, Status);
          if Status /= Ok then
@@ -880,15 +1037,16 @@ package body Videolib.Internal.Codecs.AVC is
          begin
             Pic.Non_Existing := True;
             Pic.Frame_Num := Number;
-            Pic.POC := 0;
+            Pic.Present := [others => True];
+            Pic.Orders := [others => 0];
             if Codec.Active.POC_Type /= 0 then
                Count_Order (Codec, Header, Top, Bottom, Good);
-               Pic.POC := Integer'Min (Top, Bottom);
+               Pic.Orders := [Top, Bottom];
                Codec.Previous_Offset := Codec.Frame_Num_Offset;
             end if;
             Number_Frames (Codec, Number);
             Slide_Window (Codec);
-            Pic.Marking := Short_Term;
+            Pic.Markings := [others => Short_Term];
             Pic.Frame_Num_Wrap := Number;
          end;
          Codec.Current := No_Picture;
@@ -899,6 +1057,29 @@ package body Videolib.Internal.Codecs.AVC is
       end loop;
       Codec.Current := No_Picture;
    end Fill_Gap;
+
+   --  Let the frame go whose second field has not come: it is complete as it is.
+   procedure Release_Pending
+     (Codec : in out AVC_Decoder; Env : in out Environment; Sink : in out Frame_Sink'Class;
+      Status : out Status_Code) is
+   begin
+      Status := Ok;
+      if Codec.Pending /= No_Picture then
+         Codec.Pool (Codec.Pending).Waiting := not Codec.Dropping;
+         Codec.Pending := No_Picture;
+         Make_Room (Codec, Env, Sink, Status);
+      end if;
+   end Release_Pending;
+
+   --  Whether the field that Header starts is the second one of the frame that Codec.Pending names: of the
+   --  other parity, with the same frame_num, and a reference exactly when the first one is (7.4.1.2.4).
+   function Completes_Frame (Codec : AVC_Decoder; Header : Slice_Header) return Boolean is
+     (Codec.Pending /= No_Picture
+      and then Header.Field
+      and then not Header.IDR
+      and then Header.Bottom /= Codec.Header.Bottom
+      and then Header.Frame_Num = Codec.Pool (Codec.Pending).Frame_Num
+      and then (Header.Reference_Idc = 0) = (Codec.Header.Reference_Idc = 0));
 
    procedure Start_Picture
      (Codec  : in out AVC_Decoder;
@@ -913,7 +1094,15 @@ package body Videolib.Internal.Codecs.AVC is
       Top, Bottom : Integer;
       Good     : Boolean;
       Fresh    : constant Boolean := not Codec.Started;
+      Second   : constant Boolean := Completes_Frame (Codec, Header);
+      Own      : constant Parity := (if Header.Bottom then 1 else 0);
    begin
+      if not Second then
+         Release_Pending (Codec, Env, Sink, Status);
+         if Status /= Ok then
+            return;
+         end if;
+      end if;
       Status := Ok;
       if Header.IDR or else Fresh then
          if not Header.IDR and then Header.Kind /= I_Slice then
@@ -953,7 +1142,10 @@ package body Videolib.Internal.Codecs.AVC is
          end if;
       end if;
       Work_Budget.Charge
-        (Env.Work, Natural_64 (Codec.Active.Width_MBs) * Natural_64 (Codec.Active.Height_MBs) * 768, Status);
+        (Env.Work,
+         Natural_64 (Codec.Active.Width_MBs) * Natural_64 (Codec.Active.Height_MBs)
+         * (if Header.Field then 384 else 768),
+         Status);
       if Status /= Ok then
          return;
       end if;
@@ -963,7 +1155,12 @@ package body Videolib.Internal.Codecs.AVC is
          Fail (Env, Status, Codec_Bad_Bitstream, "picture order count out of range");
          return;
       end if;
-      Take_Picture (Codec);
+      if Second then
+         Codec.Current := Codec.Pending;
+         Codec.Pending := No_Picture;
+      else
+         Take_Picture (Codec);
+      end if;
       if Codec.Current = No_Picture then
          Fail (Env, Status, Codec_Bad_Bitstream, "no free frame buffer");
          return;
@@ -976,26 +1173,52 @@ package body Videolib.Internal.Codecs.AVC is
       declare
          Pic : Picture renames Codec.Pool (Codec.Current);
       begin
-         Pic.POC := Integer'Min (Top, Bottom);
-         Pic.Frame_Num := Header.Frame_Num;
-         Pic.Frame_Num_Wrap := Header.Frame_Num;
-         Pic.Key := Header.IDR or else Fresh;
-         Pic.Info := Info;
+         if not Header.Field then
+            Pic.Orders := [Top, Bottom];
+            Pic.Present := [others => True];
+         else
+            Pic.Orders (Own) := (if Header.Bottom then Bottom else Top);
+            Pic.Present (Own) := True;
+            Pic.Fields := True;
+            Pic.Interlaced := True;
+         end if;
+         if not Second then
+            Pic.Frame_Num := Header.Frame_Num;
+            Pic.Frame_Num_Wrap := Header.Frame_Num;
+            Pic.Key := Header.IDR or else Fresh;
+            Pic.Info := Info;
+         end if;
       end;
-      Codec.Bottom_Delta := Bottom - Top;
       if Fresh and then not Header.IDR then
-         Codec.Start_POC := Codec.Pool (Codec.Current).POC;
+         Codec.Start_POC := Frame_Order (Codec.Pool (Codec.Current));
       end if;
-      Codec.Dropping := Codec.Open_Start and then Codec.Pool (Codec.Current).POC < Codec.Start_POC;
+      if not Second then
+         Codec.Dropping := Codec.Open_Start and then Frame_Order (Codec.Pool (Codec.Current)) < Codec.Start_POC;
+      end if;
       Number_Frames (Codec, Header.Frame_Num);
       Codec.Header := Header;
       Codec.Slices := 0;
       Codec.Next_MB := 0;
-      for MB of Codec.Macroblocks.all loop
-         MB.Slice := 0;
+      --  The rows of a field alternate with those of the other one in every array of macroblocks.
+      for Row in 0 .. Codec.Active.Height_MBs - 1 loop
+         if not Header.Field or else Row mod 2 = Own then
+            for Column in 0 .. Codec.Active.Width_MBs - 1 loop
+               Codec.Macroblocks (Row * Codec.Active.Width_MBs + Column).Slice := 0;
+            end loop;
+         end if;
       end loop;
       Codec.Started := True;
    end Start_Picture;
+
+   --  Give up the picture in progress.
+   procedure Abandon_Picture (Codec : in out AVC_Decoder) is
+   begin
+      if Codec.Current /= No_Picture then
+         Codec.Pool (Codec.Current).Markings := [others => Unused];
+         Codec.Pool (Codec.Current).Waiting := False;
+         Codec.Current := No_Picture;
+      end if;
+   end Abandon_Picture;
 
    --  Filter, mark, store and output the picture whose slices are decoded.
    procedure Finish_Picture
@@ -1006,25 +1229,29 @@ package body Videolib.Internal.Codecs.AVC is
    is
       Pic   : Picture renames Codec.Pool (Codec.Current);
       H     : Slice_Header renames Codec.Header;
+      Own   : constant Parity := (if H.Bottom then 1 else 0);
       Reset : Boolean := False;
-      Top   : Integer;
    begin
       Status := Ok;
       if Codec.Dropping then
          Pic.Non_Existing := True;
       else
-         if Codec.Next_MB /= Codec.Active.Width_MBs * Codec.Active.Height_MBs then
-            Codec.Current := No_Picture;
+         if Codec.Next_MB
+           /= Codec.Active.Width_MBs * Codec.Active.Height_MBs / (if H.Field then 2 else 1)
+         then
+            Abandon_Picture (Codec);
             Fail (Env, Status, Codec_Bad_Bitstream, "picture without all of its macroblocks");
             return;
          end if;
          Deblock_Picture (Codec);
+         if H.Adaptive and then (for some Item of Codec.Macroblocks.all => Item.Field) then
+            Pic.Interlaced := True;
+         end if;
       end if;
 
       if H.Reference_Idc /= 0 then
          Mark_References (Codec, Reset);
       end if;
-      Top := Pic.POC + (if Codec.Bottom_Delta < 0 then -Codec.Bottom_Delta else 0);
       Codec.Previous_Num := H.Frame_Num;
       Codec.Previous_Offset := Codec.Frame_Num_Offset;
       if H.Reference_Idc /= 0 then
@@ -1035,16 +1262,30 @@ package body Videolib.Internal.Codecs.AVC is
       if Reset then
          --  8.2.1: the picture counts as frame 0 with order counts relative to itself.
          Output_All (Codec, Env, Sink, Status);
-         Top := Top - Pic.POC;
-         Pic.POC := 0;
+         if H.Field then
+            Pic.Orders (Own) := 0;
+         else
+            declare
+               First : constant Integer := Frame_Order (Pic);
+            begin
+               for O of Pic.Orders loop
+                  O := O - First;
+               end loop;
+            end;
+         end if;
          Pic.Frame_Num := 0;
          Pic.Frame_Num_Wrap := 0;
          Codec.Previous_Num := 0;
          Codec.Previous_Offset := 0;
          Codec.Previous_Reference_Num := 0;
          Codec.Previous_MSB := 0;
-         Codec.Previous_LSB := Top;
+         Codec.Previous_LSB := (if H.Bottom then 0 else Pic.Orders (0));
          Codec.Open_Start := False;
+      end if;
+      if H.Field and then not (Pic.Present (0) and then Pic.Present (1)) then
+         Codec.Pending := Codec.Current;
+         Codec.Current := No_Picture;
+         return;
       end if;
       Pic.Waiting := not Codec.Dropping;
       Codec.Current := No_Picture;
@@ -1052,16 +1293,6 @@ package body Videolib.Internal.Codecs.AVC is
          Make_Room (Codec, Env, Sink, Status);
       end if;
    end Finish_Picture;
-
-   --  Give up the picture in progress.
-   procedure Abandon_Picture (Codec : in out AVC_Decoder) is
-   begin
-      if Codec.Current /= No_Picture then
-         Codec.Pool (Codec.Current).Marking := Unused;
-         Codec.Pool (Codec.Current).Waiting := False;
-         Codec.Current := No_Picture;
-      end if;
-   end Abandon_Picture;
 
    procedure Decode_Slice_Unit
      (Codec  : in out AVC_Decoder;
@@ -1098,7 +1329,7 @@ package body Videolib.Internal.Codecs.AVC is
       Status := Ok;
       if Codec.Dropping then
          return;
-      elsif Header.First_MB /= Codec.Next_MB then
+      elsif Header.First_MB * (if Header.Adaptive then 2 else 1) /= Codec.Next_MB then
          if Codec.Active.Profile = 66 then
             Fail (Env, Status, Codec_Unsupported_Tool, "slices in arbitrary order", Unsupported_Feature);
          else
@@ -1113,7 +1344,11 @@ package body Videolib.Internal.Codecs.AVC is
       Codec.Slices := Codec.Slices + 1;
       Build_Lists (Codec, Header, Lists, Result);
       if Result.Kind = Fine then
-         Decode_Slice (Codec, Source, Header, Lists, Result);
+         if Codec.Active.Bit_Depth = 8 then
+            Decode_Pixel_Slice (Codec, Source, Header, Lists, Result);
+         else
+            Decode_Deep_Slice (Codec, Source, Header, Lists, Result);
+         end if;
       end if;
       Fail (Env, Status, Result);
    end Decode_Slice_Unit;
@@ -1471,7 +1706,10 @@ package body Videolib.Internal.Codecs.AVC is
       Sink   : in out Frame_Sink'Class;
       Status : out Status_Code) is
    begin
-      Output_All (Codec, Env, Sink, Status);
+      Release_Pending (Codec, Env, Sink, Status);
+      if Status = Ok then
+         Output_All (Codec, Env, Sink, Status);
+      end if;
    end Flush;
 
    overriding procedure Reset (Codec : in out AVC_Decoder; Env : in out Environment) is

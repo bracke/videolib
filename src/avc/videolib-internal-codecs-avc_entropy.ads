@@ -26,7 +26,7 @@ package Videolib.Internal.Codecs.AVC_Entropy is
    ---------------------------------------------------------------------------------------------------------------
    --  The arithmetic decoder (9.3.1.2 and 9.3.3.2).
 
-   subtype Context_Index is Natural range 0 .. 435;
+   subtype Context_Index is AVC_Tables.Context_Number;
 
    --  pStateIdx * 2 + valMPS.
    subtype Context_State is Unsigned_8 range 0 .. 127;
@@ -74,19 +74,23 @@ package Videolib.Internal.Codecs.AVC_Entropy is
    Luma_8x8 : constant Block_Category := 5;
 
    --  Everything of residual_block_cabac (7.3.5.3.3) after coded_block_flag. AC blocks have positions 0 .. 14.
-   procedure Read_Block (D : in out Arithmetic_Decoder; Category : Block_Category; Block : out Coefficient_Block);
+   --  Field says that the macroblock is field coded, which has contexts of its own, Tall that a chroma DC block
+   --  has the 2x4 coefficients of 4:2:2 video.
+   procedure Read_Block
+     (D : in out Arithmetic_Decoder; Category : Block_Category; Field : Boolean; Block : out Coefficient_Block;
+      Tall : Boolean := False);
 
    ---------------------------------------------------------------------------------------------------------------
    --  CAVLC.
 
    subtype Coefficient_Total is Natural range 0 .. 16;
 
-   --  residual_block_cavlc (7.3.5.3.2) of Size coefficients, 4 for a chroma DC block, with nC in Context.
+   --  residual_block_cavlc (7.3.5.3.2) of Size coefficients, 4 or 8 for a chroma DC block, with nC in Context.
    procedure Read_Block
      (Source  : in out AVC_Syntax.Bit_Source;
       Size    : Positive;
       Context : Natural;
       Block   : out Coefficient_Block)
-     with Pre => Size in 4 | 15 | 16 and then Context <= 16;
+     with Pre => Size in 4 | 8 | 15 | 16 and then Context <= 16;
 
 end Videolib.Internal.Codecs.AVC_Entropy;

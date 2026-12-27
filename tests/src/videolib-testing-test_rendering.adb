@@ -986,12 +986,14 @@ package body Videolib.Testing.Test_Rendering is
       Expect (With_Info (F, Info), Unsupported_Feature, Videolib.Diagnostics.Render_HDR, "HLG refused");
       Info := Videolib.Frames.Info (F);
       Info.Interlaced := True;
-      Expect (With_Info (F, Info), Unsupported_Feature, Videolib.Diagnostics.Render_Interlaced, "interlaced refused");
-      O := Default_Options;
-      O.Interlace := Interleaved_Fields;
-      Render (With_Info (F, Info), Image, Report, S, O);
+      Render (With_Info (F, Info), Image, Report, S);
       Check (S = Ok and then Has (Report.Diagnostics, Videolib.Diagnostics.Render_Interlaced),
-             "interleaved fields on request");
+             "interlaced pictures are rendered with their fields interleaved, and reported");
+      O := Default_Options;
+      O.Interlace := Refuse_Interlaced;
+      Render (With_Info (F, Info), Image, Report, S, O);
+      Check (S = Unsupported_Feature and then Has (Report.Diagnostics, Videolib.Diagnostics.Render_Interlaced),
+             "interlaced pictures are refused on request");
 
       --  An explicit matrix that is not converted gets no fallback; primaries are reported, not converted.
       Info := Videolib.Frames.Info (F);

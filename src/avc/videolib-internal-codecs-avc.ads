@@ -1,19 +1,19 @@
 with Interfaces;
 with Videolib.Internal.Buffers;
-with Videolib.Internal.Codecs.AVC_Samples;
+with Videolib.Internal.Codecs.AVC_Planes;
 with Videolib.Internal.Codecs.AVC_Syntax;
 
 --  @summary
---  The AVC (Rec. ITU-T H.264) decoder: progressive 8-bit 4:2:0 video of the Constrained Baseline, Main and
---  High profiles.
+--  The AVC (Rec. ITU-T H.264) decoder: progressive and interlaced video of 8 to 10 bits, gray, 4:2:0 or
+--  4:2:2, of the Constrained Baseline, Main, High, High 10 and High 4:2:2 profiles.
 --  @description
 --  Written from Rec. ITU-T H.264 (08/2024); clause numbers in the body refer to it. A packet holds one access
 --  unit, with start codes or length prefixes as its framing says; parameter sets come from the avcC record of
 --  the track or in the stream. Pictures leave in output order (clause C.4), so that a frame may follow only
 --  after later packets or Flush.
 --
---  Interlaced coding, flexible macroblock ordering, redundant pictures, data partitioning, switching slices,
---  other chroma formats and higher bit depths are refused as unsupported. NAL units of the scalable and
+--  Flexible macroblock ordering, redundant pictures, data partitioning, switching slices, 4:4:4 chroma and
+--  more than 10 bits are refused as unsupported. NAL units of the scalable and
 --  multiview extensions are ignored, as the Recommendation asks of decoders of these profiles: the base view
 --  or layer is decoded.
 package Videolib.Internal.Codecs.AVC is
@@ -53,11 +53,15 @@ private
    use Interfaces;
    use AVC_Syntax;
 
-   subtype Pixel_Array is AVC_Samples.Pixel_Array;
+   subtype Pixel_Array is AVC_Planes.Pixel_Array;
    type Pixel_Access is access all Pixel_Array;
+   subtype Deep_Array is AVC_Planes.Deep_Array;
+   type Deep_Access is access all Deep_Array;
 
+   --  Samples are in Data when they have 8 bits, else in Deep.
    type Plane is record
       Data   : Pixel_Access;
+      Deep   : Deep_Access;
       Stride : Positive := 1;
    end record;
    type Plane_Set is array (Plane_Index) of Plane;
@@ -80,9 +84,11 @@ private
 
    type Motion is record
       Intra      : Boolean := True;
+      --  Of a field macroblock.
+      Field      : Boolean := False;
       Vectors    : Vector_Set := [others => [others => (0, 0)]];
       References : Reference_Set := [others => [others => No_Reference]];
-      --  The Identity of the picture referred to.
+      --  Four times the Identity of the frame referred to, plus 1 or 2 for its top or bottom field.
       Identities : Identity_Set := [others => [others => No_Reference]];
    end record;
    type Motion_Array is array (Natural range <>) of Motion;
@@ -93,16 +99,29 @@ private
 
    type Reference_Marking is (Unused, Short_Term, Long_Term);
 
+   --  The top and the bottom field of a frame. Frames keep both states apart although they are decoded as one.
+   subtype Parity is Natural range 0 .. 1;
+   type Field_Markings is array (Parity) of Reference_Marking;
+   type Field_Orders is array (Parity) of Integer;
+   type Field_Flags is array (Parity) of Boolean;
+
    type Picture is record
       Planes       : Plane_Set;
       Motions      : Motion_Access;
       Bytes        : Byte_Count := 0;
       Identity     : Integer_32 := No_Reference;
-      Marking      : Reference_Marking := Unused;
+      Markings     : Field_Markings := [others => Unused];
+      --  The fields that are decoded, or being decoded.
+      Present      : Field_Flags := [others => False];
       Non_Existing : Boolean := False;
       --  Decoded and still to be output.
       Waiting      : Boolean := False;
-      POC          : Integer := 0;
+      --  TopFieldOrderCnt and BottomFieldOrderCnt.
+      Orders       : Field_Orders := [others => 0];
+      --  Decoded as two fields.
+      Fields       : Boolean := False;
+      --  Whether any part of it was coded as fields.
+      Interlaced   : Boolean := False;
       Frame_Num    : Natural := 0;
       Frame_Num_Wrap : Integer := 0;
       Long_Index   : Natural := 0;
@@ -117,6 +136,28 @@ private
    No_Picture : constant Picture_Count := 0;
    type Picture_Pool is array (Picture_Index) of Picture;
 
+   function Is_Reference (Pic : Picture) return Boolean is (for some M of Pic.Markings => M /= Unused);
+   function Has_Field (Pic : Picture; Kind : Reference_Marking) return Boolean is
+     (for some M of Pic.Markings => M = Kind);
+   function Is_Frame (Pic : Picture; Kind : Reference_Marking) return Boolean is
+     (for all M of Pic.Markings => M = Kind);
+
+   --  PicOrderCnt of a frame, a pair of fields or a field without its counterpart (8-1).
+   function Frame_Order (Pic : Picture) return Integer is
+     (if Pic.Present (0) and then Pic.Present (1) then Integer'Min (Pic.Orders (0), Pic.Orders (1))
+      elsif Pic.Present (1) then Pic.Orders (1)
+      else Pic.Orders (0));
+
+   --  What a reference index stands for: a frame or one field of it.
+   type Picture_Part is (Whole, Top_Field, Bottom_Field);
+   function Part_Of (Field : Parity) return Picture_Part is (if Field = 0 then Top_Field else Bottom_Field);
+   function Structure_Of (Header : Slice_Header) return Picture_Part is
+     (if not Header.Field then Whole elsif Header.Bottom then Bottom_Field else Top_Field);
+   type Reference_Picture is record
+      Index : Picture_Count := No_Picture;
+      Part  : Picture_Part := Whole;
+   end record;
+
    ---------------------------------------------------------------------------------------------------------------
    --  What later macroblocks and the deblocking filter need to know of a macroblock.
 
@@ -124,7 +165,7 @@ private
 
    subtype Total_Count is Unsigned_8 range 0 .. 16;
    type Luma_Totals is array (Block_Index) of Total_Count;
-   type Chroma_Totals is array (Positive range 1 .. 2, Quarter_Index) of Total_Count;
+   type Chroma_Totals is array (Positive range 1 .. 2, Natural range 0 .. 7) of Total_Count;
    type Mode_Set is array (Block_Index) of Integer_8;
 
    type Macroblock is record
@@ -132,19 +173,20 @@ private
       Slice          : Natural := 0;
       Kind           : Macroblock_Kind := Inter;
       Skipped        : Boolean := False;
+      Field          : Boolean := False;
       --  B_Skip or B_Direct_16x16.
       Direct         : Boolean := False;
       Transform_8x8  : Boolean := False;
-      QP             : Integer range 0 .. 51 := 0;
+      QP             : Integer range -12 .. 51 := 0;
       Coded_Pattern  : Natural range 0 .. 47 := 0;
       Chroma_Mode    : Natural range 0 .. 3 := 0;
       Intra_Modes    : Mode_Set := [others => 2];
       --  total_coeff of each 4x4 block (CAVLC).
       Luma           : Luma_Totals := [others => 0];
       Chroma         : Chroma_Totals := [others => [others => 0]];
-      --  coded_block_flag: luma 4x4 blocks in bits 0 .. 15, Cb and Cr AC in 16 .. 23, DC of Y, Cb, Cr in
-      --  24 .. 26 (CABAC).
-      Coded          : Unsigned_32 := 0;
+      --  coded_block_flag: luma 4x4 blocks in bits 0 .. 15, AC blocks of Cb from 16 and of Cr from 24, DC of Y,
+      --  Cb and Cr in 32 .. 34 (CABAC).
+      Coded          : Unsigned_64 := 0;
       --  The 4x4 luma blocks whose transform block has coefficients.
       Nonzero        : Unsigned_16 := 0;
       --  Deblocking parameters of its slice.
@@ -199,6 +241,8 @@ private
 
       --  The picture in progress.
       Current       : Picture_Count := No_Picture;
+      --  A frame whose second field may follow; it is not yet among the waiting ones.
+      Pending       : Picture_Count := No_Picture;
       Header        : Slice_Header;
       Slices        : Natural := 0;
       Next_MB       : Natural := 0;
@@ -218,7 +262,6 @@ private
       Previous_LSB           : Integer := 0;
       Frame_Num_Offset       : Integer := 0;
       POC_MSB                : Integer := 0;
-      Bottom_Delta           : Integer := 0;
       Max_Long_Index         : Integer := -1;
    end record;
 
