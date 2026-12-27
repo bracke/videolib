@@ -5,7 +5,7 @@ with Videolib.Tracks;
 --  @summary
 --  How much of an audio track a seek decodes before the samples it wants.
 --  @description
---  The packets of some codecs need earlier ones: AAC and AC-3 blocks overlap the next one, MPEG audio filters
+--  The packets of some codecs need earlier ones: AAC, AC-3 and DTS blocks overlap the next one, MPEG audio filters
 --  remember the frame before, and the data of an MP3 frame may start in earlier frames (its bit reservoir). A
 --  container walks back over that many packets; Videolib.Audio decodes them without delivering their samples.
 package Videolib.Internal.Audio_Lead is
@@ -25,14 +25,14 @@ package Videolib.Internal.Audio_Lead is
    --  @param Rate The sampling rate in hertz, 0 when it is unknown.
    --  @param Mono Whether the track has one channel.
    --  @param Cut Whether packets are pieces of a stream that start inside frames (AVI): one more is needed then.
-   --  @param History The blocks an AAC decoder needs before the packet it is to decode exactly (History).
+   --  @param History The packets an AAC or DTS decoder needs before the packet it is to decode exactly (History).
    --  @return The lead; nothing for a codec whose packets stand alone, and for Opus, whose container says it.
    function Lead_Of (Codec : Codec_Id; Rate : Natural_64; Mono : Boolean; Cut : Boolean := False;
                      History : Positive := 1) return Lead is
      (if Cut then (declare Whole : constant Lead := Lead_Of (Codec, Rate, Mono, History => History);
                    begin (Whole with delta Packets => Whole.Packets + (if Whole.Packets > 0 then 1 else 0)))
       else (case Codec is
-         when AAC => (Packets => History, others => 0),
+         when AAC | DTS => (Packets => History, others => 0),
          when AC3 | EAC3 | MP2 => (Packets => 1, others => 0),
          --  MPEG-2 frames of Layer III are half as long as those of MPEG-1, and refer back half as far.
          when MP3 =>
@@ -49,9 +49,15 @@ package Videolib.Internal.Audio_Lead is
    --  How many packets an AAC decoder needs before one it is to decode exactly: Long Term Prediction reads the last two
    --  blocks of output, and what a wrong start left there is gone after 128; the predictors of the Main profile settle
    --  when the stream resets them, all within 300 blocks; the merge filter of Scalable Sampling Rate reaches back two.
+   --  The predictors of a DTS stream that keeps them from frame to frame fade in about 24 frames.
    --  @param Track The track.
-   --  @return The number of packets: 1 for the Low Complexity profile and for other codecs.
+   --  @return The number of packets: 32 for DTS, 1 for the Low Complexity profile of AAC and for other codecs.
    function History (Track : Videolib.Tracks.Track_Info) return Positive;
+
+   --  The usual length of a packet of a codec with a History.
+   --  @param Codec AAC or DTS.
+   --  @return Its samples for each channel; a DTS frame may be longer or shorter.
+   function Packet_Samples (Codec : Codec_Id) return Positive is (if Codec = DTS then 512 else 1_024);
 
    --  The longest History.
    Max_History : constant := 360;

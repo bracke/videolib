@@ -115,6 +115,18 @@ package body Videolib_Fixtures.Audio_Interop is
       (S ("mkv_raw_eac3_51.mkv"), Matroska_File, EAC3_Codec, 44_100, 6, S ("A_EAC3"), Decoder_Output,
        S ("b92004ea4c6833ed9df651ceb5a6c7c7ca9971df56877cb083e0c0f745422226"),
        S ("2f540fed1983c5daef606286a03b2bb400e91ff4a5f9872dad90c0c4f5981d71"), 0),
+      (S ("mp4_mjpeg_dts_51.mp4"), MP4_File, DTS_Codec, 48_000, 6, S ("mp4a"), Decoder_Output,
+       S ("d8b74adb46e4d4cbc74096bf361f109f57f5f985b664e4f4f2719701d581a6ba"),
+       S ("ffce9ea99e1daa16279694fc4e8dce89de69c7fa6118a5623798b09f63a4bb25"), 0),
+      (S ("mov_raw_dts_stereo.mov"), MOV_File, DTS_Codec, 44_100, 2, S ("dtsc"), Decoder_Output,
+       S ("64b1f9caec58645266a8ee899ce5ad6b24db4fe2f00226126ee6ce8af32a23fc"),
+       S ("9198486ff12d9d2e28cb97f061f9c84cb9274abc03d967e45569290a75359862"), 0),
+      (S ("mkv_raw_dts_51.mkv"), Matroska_File, DTS_Codec, 48_000, 6, S ("A_DTS"), Decoder_Output,
+       S ("e0aab62ac03a37b927681a3e70a46cc637ee8666ce5ffcb94736f3e3b0819e57"),
+       S ("ffce9ea99e1daa16279694fc4e8dce89de69c7fa6118a5623798b09f63a4bb25"), 0),
+      (S ("avi_raw_dts_stereo.avi"), AVI_File, DTS_Codec, 48_000, 2, S ("A_MS/ACM"), Decoder_Output,
+       S ("8eb0d05ffd0b87a54983a80f50f485f9588b40c6810512ce53a3a0096180d1ee"),
+       S ("74503de2413aa7111cb2e69bd44375fe45512dcd3e56ecd3b2d94eebe8dd6341"), 0),
       (S ("mp4_mjpeg_opus_stereo.mp4"), MP4_File, Opus_Codec, 48_000, 2, S ("Opus"), Decoder_Output,
        S ("6db53f64c2133ff875836d9e4258da42be164b33d7cf7c8b32960c1a09ca607c"),
        S ("351636aa430ffd3c112e7437de65a9eec2b6d552f05f7a5bf989eaa7b9cf0547"), 0),
@@ -266,6 +278,7 @@ package body Videolib_Fixtures.Audio_Interop is
          when AAC_Encoding => "aac",
          when AC3_Codec => "ac3",
          when EAC3_Codec => "eac3",
+         when DTS_Codec => "dca",
          when ALAC_Codec => "alac",
          when MP3_Codec => "libmp3lame",
          when MP2_Codec => "mp2",
@@ -296,6 +309,7 @@ package body Videolib_Fixtures.Audio_Interop is
             when AAC_LTP_Codec => "AAC LTP",
             when AC3_Codec => "AC-3",
             when EAC3_Codec => "Enhanced AC-3",
+            when DTS_Codec => "DTS",
             when ALAC_Codec => "ALAC",
             when MP3_Codec => "MP3",
             when MP2_Codec => "MP2",
@@ -323,12 +337,13 @@ package body Videolib_Fixtures.Audio_Interop is
             when AAC_Encoding => "aac",
             when AC3_Codec => "ac3",
             when EAC3_Codec => "eac3",
+            when DTS_Codec => "dca",
             when MP3_Codec => "mp3float",
             when MP2_Codec => "mp2float",
             when others => "libvorbis 1.3.7")
       & " decoder output of " & Item.Name.all & " through FFmpeg 6.1.1, 32-bit float interleaved"
       & (if Item.Audio in Companded | ADPCM_Encoding then ""
-         elsif Item.Audio in AAC_Codec .. EAC3_Codec | MP3_Codec | MP2_Codec then ", codec delay removed"
+         elsif Item.Audio in AAC_Codec .. DTS_Codec | MP3_Codec | MP2_Codec then ", codec delay removed"
          else ", codec delay and end padding removed")
       & " | MIT (decoded offline from the videolib_fixtures signal) |");
 

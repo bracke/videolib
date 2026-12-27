@@ -17,6 +17,7 @@ package Videolib.Internal.Wave_Formats is
          when 16#0055# => MP3,
          when 16#00FF# | 16#1600# | 16#1610# | 16#706D# | 16#4143# => AAC,
          when 16#2000# => AC3,
+         when 16#2001# => DTS,
          when 16#F1AC# => FLAC,
          when 16#674F# .. 16#6751# | 16#676F# .. 16#6771# => Vorbis,
          when others => Other_Audio);

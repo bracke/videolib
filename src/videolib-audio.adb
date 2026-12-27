@@ -67,7 +67,7 @@ package body Videolib.Audio is
       if Track.Kind /= Videolib.Tracks.Audio_Track then
          Status := Invalid_Argument;
          return;
-      elsif Id = "" or else (Id = "mp4a" and then Track.Codec not in AAC | MP3) then
+      elsif Id = "" or else (Id = "mp4a" and then Track.Codec not in AAC | MP3 | DTS) then
          --  "mp4a" covers every MPEG-4 elementary stream; the container found out which it is.
          Status := Unsupported_Codec;
          return;
@@ -76,8 +76,8 @@ package body Videolib.Audio is
         --  Every layer of MPEG audio is decoded under one name.
         (Identifier   => (if (Id = "mp4a" and then Track.Codec = MP3) or else Id = ".mp2"
                              or else (Names_Wave_Format (Id) and then Track.Codec = MP3)
-                          then ".mp3" else Id),
-         Private_Data => (if Id = "mp4a"
+                          then ".mp3" elsif Id = "mp4a" and then Track.Codec = DTS then "dtsc" else Id),
+         Private_Data => (if Id = "mp4a" and then Track.Codec /= DTS
                           then Videolib.Internal.Audio_Lead.Specific_Configuration (Private_Bytes (Track))
                           else Private_Bytes (Track)),
          Sample_Rate  => (if Track.Audio.Rate_Known and then Track.Audio.Sample_Rate <= Natural_64 (Natural'Last)

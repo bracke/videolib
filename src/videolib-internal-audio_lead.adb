@@ -70,6 +70,7 @@ package body Videolib.Internal.Audio_Lead is
       Main      : constant := Max_History;
       Long_Term : constant := 128;
       Scalable  : constant := 2;
+      DTS_Lead  : constant := 32;
 
       --  By the object type that starts an AudioSpecificConfig: 1 is Main, 3 Scalable Sampling Rate, 4 Long Term
       --  Prediction.
@@ -81,7 +82,9 @@ package body Videolib.Internal.Audio_Lead is
       --  The bytes of a WAVEFORMATEX before its extension.
       Format_Bytes : constant := 18;
    begin
-      if Track.Codec /= AAC then
+      if Track.Codec = DTS then
+         return DTS_Lead;
+      elsif Track.Codec /= AAC then
          return 1;
       elsif Tag in "A_AAC/MPEG2/MAIN" | "A_AAC/MPEG4/MAIN" then
          return Main;

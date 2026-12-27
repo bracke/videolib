@@ -19,17 +19,17 @@ package Videolib.Audio is
    --  packet without a PTS follows the previous one, and so does a packet whose time lies within 1 ms and one
    --  sample of where the previous samples end: container timestamps are rounded (Matroska's to 1 ms), and a
    --  continuous stream stays sample-exact; a larger difference places the packet at its own time. Samples
-   --  before time 0 are decoded but not returned (RFC 9559: a negative timestamp is decoded, not played), and
-   --  a packet's Discard_Padding removes samples from its end (positive) or its start (negative). Decode
-   --  reports the media time of the first sample it returns. AAC and AC-3 blocks overlap: after Reset the first packet
-   --  only leads in to the next one and gives no samples, unless it is at or before time 0. An AVI packet of MP3, MP2,
-   --  AC-3 or AAC is a piece of a stream: it gives the samples of the frames that end in it, timed by where the first
-   --  of them starts, and after Reset leaves out those that lack the frames before them.
+   --  before time 0 are decoded but not returned (RFC 9559: a negative timestamp is decoded, not played), and a
+   --  packet's Discard_Padding removes samples from its end (positive) or its start (negative). Decode reports the
+   --  media time of the first sample it returns. AAC, AC-3 and DTS blocks overlap: after Reset the first packet only
+   --  leads in to the next one and gives no samples, unless it is at or before time 0. An AVI packet of MP3, MP2,
+   --  AC-3, DTS or AAC is a piece of a stream: it gives the samples of the frames that end in it, timed by where the
+   --  first of them starts, and after Reset leaves out those that lack the frames before them.
    --
    --  Identifiers: a Matroska CodecID (A_OPUS, A_VORBIS, A_FLAC, A_PCM/INT/LIT, A_PCM/INT/BIG,
-   --  A_PCM/FLOAT/IEEE, A_AAC, A_AC3, A_EAC3, A_MS/ACM), an ISO BMFF or QuickTime sample entry (mp4a with AAC,
-   --  ac-3, ec-3, Opus, fLaC, sowt, twos, raw, in24, in32, fl32, fl64, lpcm, ipcm, fpcm) or an AVI
-   --  WAVEFORMATEX (PCM, ADPCM, MP3, MP2, AC-3, AAC), as audiolib takes them; other codecs are refused
+   --  A_PCM/FLOAT/IEEE, A_AAC, A_AC3, A_EAC3, A_DTS, A_MS/ACM), an ISO BMFF or QuickTime sample entry (mp4a with AAC,
+   --  ac-3, ec-3, dtsc, dtsh, dtsl, Opus, fLaC, sowt, twos, raw, in24, in32, fl32, fl64, lpcm, ipcm, fpcm) or an AVI
+   --  WAVEFORMATEX (PCM, ADPCM, MP3, MP2, AC-3, DTS, AAC), as audiolib takes them; other codecs are refused
    --  (Unsupported_Codec).
    --  Videolib.Capabilities lists the verified bindings.
    --
@@ -80,7 +80,7 @@ package Videolib.Audio is
    --  @param Item The decoder; configured.
    --  @param Packet A packet of the configured track.
    --  @param Samples The decoded samples that lie on the media timeline (0 frames when the packet gives
-   --  none: a Vorbis priming packet, an AAC or AC-3 lead-in packet after Reset, or samples wholly before time 0 or
+   --  none: a Vorbis priming packet, an AAC, AC-3 or DTS lead-in packet after Reset, or samples wholly before time 0 or
    --  discarded).
    --  @param Start The media time in nanoseconds of the first sample in Samples.
    --  @param Status Ok; Malformed, Truncated or Integrity_Error for a damaged packet (no samples; the next

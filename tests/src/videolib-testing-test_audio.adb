@@ -100,6 +100,7 @@ package body Videolib.Testing.Test_Audio is
          when Audio.AAC_Encoding => AAC,
          when Audio.AC3_Codec => AC3,
          when Audio.EAC3_Codec => EAC3,
+         when Audio.DTS_Codec => DTS,
          when Audio.ALAC_Codec => ALAC,
          when Audio.MP3_Codec => MP3,
          when Audio.MP2_Codec => MP2,
@@ -110,7 +111,8 @@ package body Videolib.Testing.Test_Audio is
 
    --  Whether each packet of the encoding overlaps the next one, so that a seek starts one packet earlier.
    function Overlaps (Item : Audio.Case_Info) return Boolean is
-     (Item.Audio in Audio.AAC_Encoding | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.MP3_Codec | Audio.MP2_Codec);
+     (Item.Audio in Audio.AAC_Encoding | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.DTS_Codec | Audio.MP3_Codec
+        | Audio.MP2_Codec);
 
    --  Decoded samples, channel-major, with the timeline of the packets that gave them.
    package Sample_Vectors is new Ada.Containers.Vectors (Natural, Long_Float);
@@ -1259,7 +1261,8 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
       D.Configure (Video, Status);
       Check_Status (Status, Invalid_Argument, "configure with a video track");
       Check (not D.Is_Configured, "not configured");
-      Check (Videolib.Audio.Decodable (Audio_Of ("A_DTS", Other_Audio)) = Unsupported_Codec, "DTS is refused");
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_TRUEHD", Other_Audio)) = Unsupported_Codec,
+             "an unknown CodecID is refused");
       Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", Other_Audio)) = Unsupported_Codec,
              "another codec in mp4a is refused");
       --  MPEG audio needs no configuration, whatever its container calls it.
@@ -1328,12 +1331,48 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
       --  AC-3 needs no configuration when the container gives the rate and the channels; Opus in MP4 needs its dOps.
       Check (Videolib.Audio.Decodable (Audio_Of ("A_AC3", AC3)) = Ok, "A_AC3 without a configuration");
       Check (Videolib.Audio.Decodable (Audio_Of ("ec-3", EAC3)) = Ok, "ec-3 without a dec3");
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_DTS", DTS)) = Ok, "A_DTS without a first frame");
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_DTS/LOSSLESS", DTS)) = Ok, "DTS-HD plays as its core");
+      Check (Videolib.Audio.Decodable (Audio_Of ("dtsh", DTS)) = Ok and then
+             Videolib.Audio.Decodable (Audio_Of ("mp4a", DTS)) = Ok, "DTS in MP4 without a first frame");
+      Check (Videolib.Audio.Decodable (Audio_Of ("dtse", DTS)) = Unsupported_Feature
+             and then Videolib.Audio.Decodable (Audio_Of ("A_DTS/EXPRESS", DTS)) = Unsupported_Feature,
+             "DTS Express has no core");
       Check (Videolib.Audio.Decodable (Audio_Of ("Opus", Opus)) = Malformed, "Opus in MP4 without a dOps");
       Check (Videolib.Audio.Decodable (Audio_Of ("", Other_Audio)) = Unsupported_Codec, "no identifier");
       --  An Opus track without its identification header is damaged.
       Check (Videolib.Audio.Decodable (Audio_Of ("A_OPUS", Opus)) = Malformed, "A_OPUS without OpusHead");
       Check (Videolib.Audio.Identifier (Audio_Of ("wFormatTag 1", PCM_Audio)) = "A_MS/ACM", "AVI identifier");
       Check (Videolib.Audio.Identifier (Audio_Of ("raw ", PCM_Audio)) = "raw ", "a four-character code keeps spaces");
+      --  The first frame, and not the sample entry, says how many channels DTS in MP4 has.
+      declare
+         Data   : Bytes_Access := Load (Path ("mp4_mjpeg_dts_51.mp4"));
+         R      : Videolib.Readers.Reader;
+         Seen   : Natural := 0;
+      begin
+         for P in Data'First .. Data'Last - 21 loop
+            if Data (P .. P + 3) = [16#6D#, 16#70#, 16#34#, 16#61#] and then Data (P + 21) = 6 then
+               Data (P + 21) := 2;
+               Seen := Seen + 1;
+            end if;
+         end loop;
+         Check (Seen = 1, "one sound entry changed");
+         Videolib.Readers.Open_Memory
+           (R, Data.all, (Videolib.Readers.Default_Options with delta Include_Audio => True),
+            Videolib.Limits.Default_Limits,
+            Status);
+         Check_Status (Status, Ok, "an MP4 file whose DTS entry says two channels");
+         for T of Videolib.Readers.Inspect (R).Tracks loop
+            if T.Kind = Videolib.Tracks.Audio_Track then
+               Seen := Seen + 1;
+               D.Configure (T, Status);
+               Check_Status (Status, Ok, "its DTS track");
+               Check (T.Codec = DTS and then D.Description.Channels = 6, "the channels of the first frame");
+            end if;
+         end loop;
+         Check (Seen = 2, "one sound track");
+         Free (Data);
+      end;
       --  The capability table advertises exactly the bindings the samples verify, and Layer_One, and the feature.
       for Kind in Container_Kind loop
          for Codec in Codec_Id range PCM_Audio .. Other_Audio loop

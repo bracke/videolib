@@ -620,6 +620,8 @@ package body Videolib.Internal.Containers.Matroska is
          return AC3;
       elsif Id = "A_EAC3" then
          return EAC3;
+      elsif Id = "A_DTS" or else Starts ("A_DTS/") then
+         return DTS;
       elsif Id = "A_ALAC" then
          return ALAC;
       elsif Id = "A_MS/ACM" then
@@ -1092,8 +1094,9 @@ package body Videolib.Internal.Containers.Matroska is
       if State.History > 1 and then State.Default_Duration = 0 and then Track.Audio.Rate_Known
         and then Track.Audio.Sample_Rate > 0
       then
-         --  AAC with prediction: every packet is one block of 1024 samples.
-         State.Default_Duration := 1_024 * 1_000_000_000 / Track.Audio.Sample_Rate;
+         --  Every packet is one block of AAC, or one frame of DTS, which mostly has 512 samples.
+         State.Default_Duration :=
+           Natural_64 (Audio_Lead.Packet_Samples (Track.Codec)) * 1_000_000_000 / Track.Audio.Sample_Rate;
       end if;
       D.Tracks.Append (State);
       Info.Tracks.Append (Track);

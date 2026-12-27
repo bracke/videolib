@@ -118,7 +118,7 @@ package Videolib.Tracks is
    --  @field Codec The recognised codec.
    --  @field Codec_Tag The container's codec identifier: a FourCC, a Matroska CodecID or a sample entry.
    --  @field Codec_Private Codec configuration bytes (avcC, a Matroska CodecPrivate, a BITMAPINFOHEADER
-   --  tail), bounded.
+   --  tail; for DTS in MP4 and QuickTime the header of the first frame), bounded.
    --  @field Language A BCP 47 or ISO 639-2 language tag, or empty.
    --  @field Name A human-readable track name, or empty.
    --  @field Enabled Whether the container marks the track enabled.

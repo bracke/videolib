@@ -16,6 +16,8 @@
 - MP4 and QuickTime: after a seek, sound above 65.5 kHz starts exactly, although the sample entry cannot state the rate.
 - `Packets.Packet_Info.Lead_In` marks packets of other tracks that end before the time a seek reached: they are there for
   their decoder only.
+- DTS audio is decoded in Matroska, MP4, QuickTime and AVI: the core, up to 5.1 channels at 48 kHz, which DTS-ES, DTS 96/24 and
+  most DTS-HD tracks play as. DTS-HD tracks without a core are refused. `Videolib.DTS` is a new enumeration value.
 - ADPCM audio is decoded: Microsoft and IMA in AVI, Matroska and QuickTime, and QuickTime's `ima4`, also in files whose
   tables count single frames. `Videolib.ADPCM` is a new enumeration value.
 - Fixed: MP3 in a QuickTime entry that names its WAVE format (`ms` and 0x0055) was refused.

@@ -21,7 +21,7 @@
 - **Dependencies:** replace the path pins of imagelib, jpeglib, giflib, audiolib, zlib and textrender by released
   versions or pinned revisions, and build from a clean checkout without the sibling directories. The local zlib and
   textrender checkouts are newer than the reviewed revisions of DEPENDENCIES.md.
-- **Codec review:** the owner's approval for distributing the AVC, AAC, AC-3, ALAC, MP3 and MP2 decoders is open, and so is the question
+- **Codec review:** the owner's approval for distributing the AVC, AAC, AC-3, DTS, ALAC, MP3 and MP2 decoders is open, and so is the question
   whether the notice of 3GPP TS 26.410 restricts its use as a reference for AAC. The reviews of the other codecs are
   not recorded (CODEC_REVIEW.md).
 - **Benchmarks:** record the current revision on an otherwise idle machine; the owner then accepts the missed targets or

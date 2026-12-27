@@ -207,6 +207,7 @@ package body Videolib.Testing.Test_Recognition is
       Audio (16#0055#, MP3);
       Audio (16#00FF#, AAC);
       Audio (16#2000#, AC3);
+      Audio (16#2001#, DTS);
       Audio (16#F1AC#, FLAC);
       Audio (16#674F#, Vorbis);
       Audio (16#1234#, Other_Audio);

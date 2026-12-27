@@ -40,6 +40,7 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum FLAC_Codec FLAC, 16-bit.
    --  @enum Opus_Codec Opus (libopus).
    --  @enum Vorbis_Codec Vorbis (libvorbis).
+   --  @enum DTS_Codec DTS (FFmpeg's encoder).
    --  @enum MP3_Codec MPEG audio Layer III (LAME).
    --  @enum MP2_Codec MPEG audio Layer II (FFmpeg's encoder).
    --  @enum ADPCM_MS Microsoft ADPCM.
@@ -51,7 +52,8 @@ package Videolib_Fixtures.Audio_Interop is
    type Encoding is
      (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE,
       PCM_A_Law, PCM_Mu_Law, FLAC_Codec, Opus_Codec,
-      Vorbis_Codec, AAC_Codec, AAC_Main_Codec, AAC_LTP_Codec, AC3_Codec, EAC3_Codec, ALAC_Codec, MP3_Codec, MP2_Codec,
+      Vorbis_Codec, AAC_Codec, AAC_Main_Codec, AAC_LTP_Codec, AC3_Codec, EAC3_Codec, DTS_Codec, ALAC_Codec, MP3_Codec,
+      MP2_Codec,
       ADPCM_MS, ADPCM_DVI, ADPCM_QT);
 
    subtype Companded is Encoding range PCM_A_Law .. PCM_Mu_Law;
