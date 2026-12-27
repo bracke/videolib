@@ -291,8 +291,9 @@ package body Videolib.Testing.Test_Interop is
       (MP4, MJPEG), (QuickTime, MJPEG)];
 
    --  Verified beyond the required matrix with only this project's generated fixtures: FFmpeg cannot put VP8
-   --  in MP4, and no independent VP8-in-MP4 sample with clear terms is known (docs/FORMAT_SUPPORT.md).
-   Generated_Only : constant array (Positive range <>) of Binding := [1 => (MP4, VP8)];
+   --  in MP4, and no independent VP8-in-MP4 sample with clear terms is known (docs/FORMAT_SUPPORT.md). It has no
+   --  encoder for MPEG audio Layer I either; audiolib checks that decoder against the ISO streams.
+   Generated_Only : constant array (Positive range <>) of Binding := [(MP4, VP8), (Matroska, MP1)];
 
    --  The container and codec of an audio interop sample.
    function Audio_Binding (Item : Videolib_Fixtures.Audio_Interop.Case_Info) return Binding is
@@ -303,7 +304,7 @@ package body Videolib.Testing.Test_Interop is
              when A.Matroska_File => Matroska, when A.WebM_File => WebM, when A.AVI_File => AVI,
              when A.MP4_File => MP4, when A.MOV_File => QuickTime),
          (case Item.Audio is
-             when A.PCM_U8 .. A.PCM_F64BE => PCM_Audio,
+             when A.PCM_U8 .. A.PCM_Mu_Law => PCM_Audio,
              when A.FLAC_Codec => FLAC, when A.Opus_Codec => Opus, when A.Vorbis_Codec => Vorbis,
              when A.AAC_Encoding => AAC, when A.AC3_Codec => AC3, when A.EAC3_Codec => EAC3, when A.ALAC_Codec => ALAC,
              when A.MP3_Codec => MP3, when A.MP2_Codec => MP2));

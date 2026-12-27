@@ -2,6 +2,7 @@ with Ada.Characters.Handling;
 with Ada.Containers.Ordered_Sets;
 with Ada.Strings.Unbounded;
 with Interfaces;
+with Videolib.Internal.Wave_Formats;
 with Videolib.Pixel_Formats;
 with Videolib.Tracks;
 with Videolib.Internal.Byte_Readers;
@@ -280,17 +281,6 @@ package body Videolib.Internal.Containers.AVI is
       end if;
    end Map_Video;
 
-   function Audio_Codec_Of (Tag : Natural_64) return Codec_Id is
-     (case Tag is
-         when 16#0001# | 16#0003# => PCM_Audio,
-         when 16#0050# => MP2,
-         when 16#0055# => MP3,
-         when 16#00FF# | 16#1600# | 16#1610# | 16#706D# | 16#4143# => AAC,
-         when 16#2000# => AC3,
-         when 16#F1AC# => FLAC,
-         when 16#674F# .. 16#6751# | 16#676F# .. 16#6771# => Vorbis,
-         when others => Other_Audio);
-
    --  The text of a NUL-padded string chunk, at most Max bytes of it.
    procedure Read_Text
      (Env    : in out Environment;
@@ -526,7 +516,7 @@ package body Videolib.Internal.Containers.AVI is
                      Extra_Len := Strf_Size;
                   end if;
                   Extra_At := 0;
-                  Track.Codec := Audio_Codec_Of (Tag);
+                  Track.Codec := Videolib.Internal.Wave_Formats.Codec_Of_Tag (Tag);
                   S.Lead := Videolib.Internal.Audio_Lead.Lead_Of
                     (Track.Codec, Track.Audio.Sample_Rate, Mono => Track.Audio.Channels = 1, Cut => True);
                   Track.Codec_Tag := To_Unbounded_String ("wFormatTag" & Natural_64'Image (Tag));

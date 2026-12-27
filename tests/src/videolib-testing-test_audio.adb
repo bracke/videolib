@@ -11,6 +11,7 @@ with GNAT.SHA256;
 with Audiolib;
 with Audiolib.Buffers;
 with Audiolib.Descriptions;
+with Audiolib.Readers;
 with Videolib.Audio;
 with Videolib.Capabilities;
 with Videolib.Frames;
@@ -20,6 +21,7 @@ with Videolib.Packets;
 with Videolib.Playback;
 with Videolib.Readers;
 with Videolib.Seeking;
+with Videolib.Timestamps;
 with Videolib.Tracks;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
@@ -89,7 +91,7 @@ package body Videolib.Testing.Test_Audio is
 
    function Codec_Of (Encoding : Audio.Encoding) return Codec_Id is
      (case Encoding is
-         when Audio.PCM_U8 .. Audio.PCM_F64BE => PCM_Audio,
+         when Audio.PCM_U8 .. Audio.PCM_Mu_Law => PCM_Audio,
          when Audio.FLAC_Codec => FLAC,
          when Audio.Opus_Codec => Opus,
          when Audio.Vorbis_Codec => Vorbis,
@@ -332,6 +334,96 @@ package body Videolib.Testing.Test_Audio is
       end loop;
    end Samples_Decode;
 
+   --  A Matroska file of a picture and an A_MS/ACM track that holds the packets of an AVI sound stream.
+   function Repacked (Data : Byte_Array; Track : out Videolib.Tracks.Track_Info) return Byte_Array is
+      use MKV;
+      use Videolib_Fixtures.Matroska_Set;
+      subtype Builder is Videolib_Fixtures.Builder;
+      R      : Readers.Reader;
+      P      : Videolib.Packets.Packet;
+      S      : Status_Code;
+      Ids    : Videolib.Tracks.Track_Id_Vectors.Vector;
+      Blocks : Builder := UInt (Timestamp_Id, 0) & Simple (1, 0, Raw_Picture (0));
+   begin
+      Readers.Open_Memory (R, Data, (Readers.Default_Options with delta Include_Audio => True), Defaults, S);
+      Check_Status (S, Ok, "the AVI file opens");
+      Track := Audio_Track_Of (Readers.Inspect (R));
+      Ids.Append (Track.Id);
+      Readers.Select_Tracks (R, Ids, S);
+      loop
+         Readers.Next_Packet (R, P, S);
+         exit when S /= Ok;
+         declare
+            Info  : constant Videolib.Packets.Packet_Info := Videolib.Packets.Info (P);
+            Time  : Tick;
+            Frame : Builder;
+         begin
+            Videolib.Timestamps.To_Nanoseconds (Info.PTS.Value, Info.Time_Base, Time, S);
+            for B of Videolib.Packets.Payload (P) loop
+               Frame.U8 (Natural (B));
+            end loop;
+            Blocks := Blocks & Simple (2, Natural (Time / Ms), Frame);
+         end;
+      end loop;
+      Check_Status (S, End_Of_Stream, "the AVI packets");
+      declare
+         Setup : Byte_Array (1 .. Byte_Offset (Track.Codec_Private.Length));
+      begin
+         for K in Setup'Range loop
+            Setup (K) := Track.Codec_Private.Element (Natural (K) - 1);
+         end loop;
+         return Videolib_Fixtures.To_Array
+           (Wrap ("matroska",
+                  Basic_Info
+                  & Element
+                      (Tracks_Id,
+                       Element (Track_Entry_Id,
+                                UInt (Track_Number_Id, 1) & UInt (Track_UID_Id, 1) & UInt (Track_Type_Id, 1)
+                                & Str (Codec_Id_Id, "V_UNCOMPRESSED")
+                                & Element (Video_Id, UInt (Pixel_Width_Id, Raw_Width)
+                                                     & UInt (Pixel_Height_Id, Raw_Height)
+                                                     & Bin (Colour_Space_Id, [16#49#, 16#34#, 16#32#, 16#30#])))
+                       & Element (Track_Entry_Id,
+                                  UInt (Track_Number_Id, 2) & UInt (Track_UID_Id, 2) & UInt (Track_Type_Id, 2)
+                                  & Str (Codec_Id_Id, "A_MS/ACM") & Bin (Codec_Private_Id, Setup)
+                                  & Element (Audio_Id,
+                                             Float_64 (Sampling_Id, Long_Float (Track.Audio.Sample_Rate))
+                                             & UInt (Channels_Id, Interfaces.Unsigned_64 (Track.Audio.Channels)))))
+                  & Element (Cluster_Id, Blocks)));
+      end;
+   end Repacked;
+
+   procedure Wave_Formats (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      for Item of Audio.Cases loop
+         if Item.Box = Audio.AVI_File then
+            declare
+               Tag    : constant String := Item.Name.all & " in Matroska";
+               Data   : Bytes_Access := Load (Path (Item.Name.all));
+               First  : Decoded;
+               Second : Decoded;
+               Source : Videolib.Tracks.Track_Info;
+               Track  : Videolib.Tracks.Track_Info;
+            begin
+               Decode_File (Data.all, First, Track);
+               Decode_File (Repacked (Data.all, Source), Second, Track);
+               Check (Ada.Strings.Unbounded.Length (Second.Failure) = 0,
+                      Tag & ": " & Ada.Strings.Unbounded.To_String (Second.Failure));
+               Check (Track.Codec = Source.Codec and then Videolib.Audio.Identifier (Track) = "A_MS/ACM",
+                      Tag & ": codec " & Track.Codec'Image);
+               Check (Second.Format.Channels = Item.Channels and then Frame_Total (First) > 0
+                      and then Frame_Total (Second) = Frame_Total (First)
+                      and then (for all C in 1 .. Item.Channels =>
+                                  Sample_Vectors."=" (First.Samples (C), Second.Samples (C))),
+                      Tag & ": the samples of the AVI stream");
+               Check (Second.Worst_Gap <= 1, Tag & ": packets contiguous within" & Second.Worst_Gap'Image);
+               Free (Data);
+            end;
+         end if;
+      end loop;
+   end Wave_Formats;
+
    ------------------------------------------------------------------------------------------------------------
    --  M22-02
 
@@ -340,6 +432,84 @@ package body Videolib.Testing.Test_Audio is
    --  0, 10, 20 and 30 ms; Padding gives each block's DiscardPadding (0 for a SimpleBlock).
    type Padding_List is array (0 .. 3) of Interfaces.Integer_64;
    type Time_List is array (0 .. 3) of Natural;
+
+   --  MPEG audio Layer I, which FFmpeg cannot write: frames written by hand give the samples that audiolib gives for
+   --  them as a stream.
+   procedure Layer_One (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use MKV;
+      use Videolib_Fixtures.Matroska_Set;
+      subtype Builder is Videolib_Fixtures.Builder;
+      Stream : Builder;
+      Blocks : Builder := UInt (Timestamp_Id, 0) & Simple (1, 0, Raw_Picture (0));
+
+      --  384 kbit/s, 48 kHz, stereo: 384 bytes for 384 samples, 8 ms. Eight sub-bands with 5 bits per sample.
+      function Frame (Number : Natural) return Builder is
+         Result : Builder;
+      begin
+         for B of Byte_Array'([16#FF#, 16#FF#, 16#C4#, 16#00#]) loop
+            Result.U8 (Natural (B));
+         end loop;
+         for K in 0 .. 31 loop
+            Result.U8 (if K < 8 then 16#44# else 0);
+         end loop;
+         for K in 1 .. 4 loop
+            Result.U8 (16#51#);
+            Result.U8 (16#45#);
+            Result.U8 (16#14#);
+         end loop;
+         for K in 1 .. 384 - 48 loop
+            Result.U8 ((37 * K + 11 * Number * K) mod 251);
+         end loop;
+         return Result;
+      end Frame;
+
+      Want     : Decoded;
+      Got      : Decoded;
+      Track    : Videolib.Tracks.Track_Info;
+      Raw      : Audiolib.Readers.Reader;
+      Buffer   : Audiolib.Buffers.Buffer;
+      Raw_Status : Audiolib.Status_Code;
+      use type Audiolib.Status_Code;
+   begin
+      for K in 0 .. 19 loop
+         Stream := Stream & Frame (K);
+         Blocks := Blocks & Simple (2, 8 * K, Frame (K));
+      end loop;
+      Raw.Open_Memory (Videolib_Fixtures.To_Array (Stream), Raw_Status);
+      Check (Raw_Status = Audiolib.Ok, "the stream opens: " & Raw_Status'Image);
+      Want.Format := Raw.Description;
+      loop
+         Raw.Read (Buffer, 4_096, Raw_Status);
+         exit when Raw_Status /= Audiolib.Ok;
+         Append (Want, Buffer, 0);
+      end loop;
+      Decode_File
+        (Videolib_Fixtures.To_Array
+           (Wrap ("matroska",
+                  Basic_Info
+                  & Element
+                      (Tracks_Id,
+                       Element (Track_Entry_Id,
+                                UInt (Track_Number_Id, 1) & UInt (Track_UID_Id, 1) & UInt (Track_Type_Id, 1)
+                                & Str (Codec_Id_Id, "V_UNCOMPRESSED")
+                                & Element (Video_Id, UInt (Pixel_Width_Id, Raw_Width)
+                                                     & UInt (Pixel_Height_Id, Raw_Height)
+                                                     & Bin (Colour_Space_Id, [16#49#, 16#34#, 16#32#, 16#30#])))
+                       & Element (Track_Entry_Id,
+                                  UInt (Track_Number_Id, 2) & UInt (Track_UID_Id, 2) & UInt (Track_Type_Id, 2)
+                                  & Str (Codec_Id_Id, "A_MPEG/L1")
+                                  & Element (Audio_Id, Float_64 (Sampling_Id, 48_000.0) & UInt (Channels_Id, 2))))
+                  & Element (Cluster_Id, Blocks))),
+         Got, Track);
+      Check (Ada.Strings.Unbounded.Length (Got.Failure) = 0, Ada.Strings.Unbounded.To_String (Got.Failure));
+      Check (Track.Codec = MP1 and then Got.Packets = 20 and then Got.Worst_Gap <= 1,
+             "codec " & Track.Codec'Image & ", packets" & Got.Packets'Image & ", gap" & Got.Worst_Gap'Image);
+      Check (Frame_Total (Got) = 20 * 384 and then Frame_Total (Want) = Frame_Total (Got)
+             and then (for some V of Got.Samples (1) => abs V > 1.0E-3)
+             and then (for all C in 1 .. 2 => Sample_Vectors."=" (Got.Samples (C), Want.Samples (C))),
+             "the samples of the stream:" & Frame_Total (Got)'Image & Frame_Total (Want)'Image);
+   end Layer_One;
 
    function Padded_File (Padding : Padding_List; Times : Time_List := [0, 10, 20, 30]) return Byte_Array is
       use MKV;
@@ -956,6 +1126,7 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
       --  MPEG audio needs no configuration, whatever its container calls it.
       Check (Videolib.Audio.Decodable (Audio_Of ("A_MPEG/L3", MP3)) = Ok
              and then Videolib.Audio.Decodable (Audio_Of ("A_MPEG/L2", MP2)) = Ok
+             and then Videolib.Audio.Decodable (Audio_Of ("A_MPEG/L1", MP1)) = Ok
              and then Videolib.Audio.Decodable (Audio_Of ("mp4a", MP3)) = Ok
              and then Videolib.Audio.Decodable (Audio_Of (".mp3", MP3)) = Ok
              and then Videolib.Audio.Decodable (Audio_Of (".mp2", MP2)) = Ok
@@ -1023,12 +1194,13 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
       Check (Videolib.Audio.Decodable (Audio_Of ("A_OPUS", Opus)) = Malformed, "A_OPUS without OpusHead");
       Check (Videolib.Audio.Identifier (Audio_Of ("wFormatTag 1", PCM_Audio)) = "A_MS/ACM", "AVI identifier");
       Check (Videolib.Audio.Identifier (Audio_Of ("raw ", PCM_Audio)) = "raw ", "a four-character code keeps spaces");
-      --  The capability table advertises exactly the bindings the samples verify, and the feature.
+      --  The capability table advertises exactly the bindings the samples verify, and Layer_One, and the feature.
       for Kind in Container_Kind loop
          for Codec in Codec_Id range PCM_Audio .. Other_Audio loop
             Check ((Caps.Binding_Support (Kind, Codec) = Caps.Verified)
-                   = (for some Item of Audio.Cases =>
-                        Kind_Of (Item.Box) = Kind and then Codec_Of (Item.Audio) = Codec),
+                   = ((for some Item of Audio.Cases =>
+                         Kind_Of (Item.Box) = Kind and then Codec_Of (Item.Audio) = Codec)
+                      or else (Kind = Matroska and then Codec = MP1)),
                    Kind'Image & "/" & Codec'Image & ": advertised exactly when a sample verifies it");
          end loop;
       end loop;
@@ -1040,6 +1212,9 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
    begin
       Register_Routine (T, Samples_Decode'Access,
                         "M22-01 independent samples of each audio binding decode to their oracles on the timeline");
+      Register_Routine (T, Wave_Formats'Access,
+                        "M22-01 Matroska tracks described by a WAVE format decode as the AVI streams they hold");
+      Register_Routine (T, Layer_One'Access, "M22-01 MPEG audio Layer I in Matroska decodes as its stream");
       Register_Routine (T, Timeline_Trimming'Access,
                         "M22-02 codec delay and discard padding place and trim the decoded samples");
       Register_Routine (T, Playback_Samples'Access,

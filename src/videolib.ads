@@ -172,6 +172,7 @@ is
    --  @enum AAC AAC audio.
    --  @enum MP3 MPEG-1/2 layer III audio.
    --  @enum MP2 MPEG-1/2 layer II audio.
+   --  @enum MP1 MPEG-1/2 layer I audio.
    --  @enum Opus Opus audio.
    --  @enum Vorbis Vorbis audio.
    --  @enum FLAC FLAC audio.
@@ -188,7 +189,7 @@ is
      (Unknown_Codec,
       Raw_Video, MJPEG, GIF_Animation, FFV1, VP8, VP9, AVC, MPEG1_Video, MPEG2_Video,
       HEVC, AV1, Theora, MPEG4_Part2, Other_Video,
-      PCM_Audio, AAC, MP3, MP2, Opus, Vorbis, FLAC, AC3, EAC3, ALAC, Other_Audio,
+      PCM_Audio, AAC, MP3, MP2, MP1, Opus, Vorbis, FLAC, AC3, EAC3, ALAC, Other_Audio,
       Text_UTF8, WebVTT, Styled_Subtitle, Bitmap_Subtitle, Other_Subtitle);
 
    --  Video codecs.

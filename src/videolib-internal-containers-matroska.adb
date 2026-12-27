@@ -1,4 +1,5 @@
 with Ada.Strings.Unbounded;
+with Videolib.Internal.Wave_Formats;
 with Videolib.Colour;
 with Videolib.Pixel_Formats;
 with Videolib.Internal.Audio_Lead;
@@ -607,6 +608,8 @@ package body Videolib.Internal.Containers.Matroska is
          return MP3;
       elsif Id = "A_MPEG/L2" then
          return MP2;
+      elsif Id = "A_MPEG/L1" then
+         return MP1;
       elsif Id = "A_OPUS" then
          return Opus;
       elsif Id = "A_VORBIS" then
@@ -619,6 +622,8 @@ package body Videolib.Internal.Containers.Matroska is
          return EAC3;
       elsif Id = "A_ALAC" then
          return ALAC;
+      elsif Id = "A_MS/ACM" then
+         return Videolib.Internal.Wave_Formats.Codec_Of (Codec_Data);
       elsif Starts ("A_") then
          return Other_Audio;
       elsif Id = "S_TEXT/UTF8" then

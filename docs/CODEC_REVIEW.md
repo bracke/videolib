@@ -65,14 +65,14 @@ decoder, `Optional` without.
 | Test data | Three committed samples of this project's own signal, encoded offline |
 | Owner's approval for distribution | **Open** |
 
-## MP3 and MP2 (MPEG audio)
+## MP3, MP2 and MP1 (MPEG audio)
 
 | Question | Record |
 |---|---|
 | Source of the code | audiolib, written in Ada; minimp3 (CC0 1.0) was read as the description of the format, because ISO/IEC 11172-3 and 13818-3 are not freely available, and neither copied nor committed |
 | In the default build | **Yes**, with no option to leave it out |
 | Patent licence included | **None** |
-| Patents | The known patents on MP3 are generally considered expired since 2017; MP2 is older. This is from secondary sources and was not checked for any country |
+| Patents | The known patents on MP3 are generally considered expired since 2017; MP2 and MP1 are older. This is from secondary sources and was not checked for any country |
 | Test data | Five committed samples of this project's own signal, encoded offline by LAME and FFmpeg |
 | Owner's approval for distribution | **Open** |
 

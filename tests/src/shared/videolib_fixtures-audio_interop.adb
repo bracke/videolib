@@ -156,7 +156,25 @@ package body Videolib_Fixtures.Audio_Interop is
        S ("5ab26bdddc3972a4f2350cfc5f988a4b382f524925475a984b6b231f2ada2e15"), 0),
       (S ("mkv_raw_mp2_mono.mkv"), Matroska_File, MP2_Codec, 44_100, 1, S ("A_MPEG/L2"), Decoder_Output,
        S ("f64717c25e209d234f9da0df8538eb4682b81bd018ab3dfbccddd678a1a84ff7"),
-       S ("44e207435156ca059b1794ae9f5c3b8214cb1590e9e012d4ec6b516e15d83bfd"), 0)];
+       S ("44e207435156ca059b1794ae9f5c3b8214cb1590e9e012d4ec6b516e15d83bfd"), 0),
+      (S ("avi_raw_pcm_alaw.avi"), AVI_File, PCM_A_Law, 8_000, 1, S ("A_MS/ACM"), Decoder_Output,
+       S ("fbd5a1a853a5382cd0af6ae5de1a7917662ef3f542bddb8f5d767f0cc3caa651"),
+       S ("a0df39e895e1b16ddd8b1f9716f108ef30c4b50dfc9b513e93240d6c96e18952"), 0),
+      (S ("avi_raw_pcm_mulaw_stereo.avi"), AVI_File, PCM_Mu_Law, 44_100, 2, S ("A_MS/ACM"), Decoder_Output,
+       S ("66237bcf8babb6a39fd59a6ececbeb0ac5cbb931e2a4d413b3ccab228fb036b5"),
+       S ("57799500c0b8f81a9c121966ac12ddaa2f74e2ff7986e4571d2bc062759a7b59"), 0),
+      (S ("mov_raw_pcm_alaw_stereo.mov"), MOV_File, PCM_A_Law, 48_000, 2, S ("alaw"), Decoder_Output,
+       S ("908640c7eb5b7175ac535beaa80bac7254b1f89d7b4a03cd4eb42afc38e44cab"),
+       S ("ab8a4e0756b1b075671ee5dc8a221fa5522458cc8aef8b3f9528a06ce37632ff"), 0),
+      (S ("mov_raw_pcm_mulaw.mov"), MOV_File, PCM_Mu_Law, 8_000, 1, S ("ulaw"), Decoder_Output,
+       S ("7ad070d8621c9dcd0365c23f04bc873ab6a4cd8cc716108622ef5fcb656a600f"),
+       S ("1b71ac14784bd3b45894d51c49ccbe8ce645772167b563fd334977c461c1a949"), 0),
+      (S ("mkv_raw_pcm_alaw.mkv"), Matroska_File, PCM_A_Law, 16_000, 1, S ("A_MS/ACM"), Decoder_Output,
+       S ("88917143c03262e2b41ef70ae934ae5cf2f3d482add8f2dd3e7ff2616f88457d"),
+       S ("e9884a1ddf433350495b70e68bf29683eb0b12dae7b2ac3250e323694627c576"), 0),
+      (S ("mkv_raw_pcm_mulaw_stereo.mkv"), Matroska_File, PCM_Mu_Law, 48_000, 2, S ("A_MS/ACM"), Decoder_Output,
+       S ("154f72d54b6156aaea155f2b8e9ea66f4bf5576cd6efb4fc0eb4e71e3e1efd31"),
+       S ("23273672e0b9fdcd6f353e8edf36929b5b86eeda278bb9b059a452e4a781f7d5"), 0)];
 
    function Cases return Case_List is (Table);
 
@@ -214,6 +232,8 @@ package body Videolib_Fixtures.Audio_Interop is
          when PCM_S32BE => "pcm_s32be",
          when PCM_F32LE => "pcm_f32le",
          when PCM_F64BE => "pcm_f64be",
+         when PCM_A_Law => "pcm_alaw",
+         when PCM_Mu_Law => "pcm_mulaw",
          when FLAC_Codec => "flac",
          when Opus_Codec => "libopus",
          when Vorbis_Codec => "libvorbis",
@@ -237,6 +257,8 @@ package body Videolib_Fixtures.Audio_Interop is
             when PCM_S32BE => "32-bit big-endian PCM",
             when PCM_F32LE => "32-bit float PCM",
             when PCM_F64BE => "64-bit float big-endian PCM",
+            when PCM_A_Law => "A-law PCM",
+            when PCM_Mu_Law => "mu-law PCM",
             when FLAC_Codec => "FLAC",
             when Opus_Codec => "Opus",
             when Vorbis_Codec => "Vorbis",
@@ -265,14 +287,17 @@ package body Videolib_Fixtures.Audio_Interop is
      ("| " & Oracle_Name (Item) & " | " & Image (Size) & " | " & Item.Oracle_Digest.all & " | "
       & (case Item.Audio is
             when Opus_Codec => "libopus 1.4",
+            when Companded => Encoder_Name (Item.Audio),
             when AAC_Encoding => "aac",
             when AC3_Codec => "ac3",
             when EAC3_Codec => "eac3",
             when MP3_Codec => "mp3float",
             when MP2_Codec => "mp2float",
             when others => "libvorbis 1.3.7")
-      & " decoder output of " & Item.Name.all & " through FFmpeg 6.1.1, 32-bit float interleaved, codec delay "
-      & (if Item.Audio in AAC_Codec .. EAC3_Codec | MP3_Codec | MP2_Codec then "removed" else "and end padding removed")
+      & " decoder output of " & Item.Name.all & " through FFmpeg 6.1.1, 32-bit float interleaved"
+      & (if Item.Audio in Companded then ""
+         elsif Item.Audio in AAC_Codec .. EAC3_Codec | MP3_Codec | MP2_Codec then ", codec delay removed"
+         else ", codec delay and end padding removed")
       & " | MIT (decoded offline from the videolib_fixtures signal) |");
 
 end Videolib_Fixtures.Audio_Interop;

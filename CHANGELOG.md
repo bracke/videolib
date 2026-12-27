@@ -16,6 +16,10 @@
 - MP4 and QuickTime: after a seek, sound above 65.5 kHz starts exactly, although the sample entry cannot state the rate.
 - `Packets.Packet_Info.Lead_In` marks packets of other tracks that end before the time a seek reached: they are there for
   their decoder only.
+- A-law and mu-law audio in AVI, QuickTime and Matroska is decoded.
+- Matroska tracks described by a WAVE format (`A_MS/ACM`) are decoded with every format AVI sound has; they were refused.
+- MPEG audio Layer I in Matroska (`A_MPEG/L1`) is decoded. `Videolib.MP1` is a new enumeration value.
+- Enhanced AC-3 with enhanced coupling is decoded; it was refused.
 - ALAC (Apple Lossless) audio in MP4, QuickTime and Matroska is decoded through audiolib, exactly.
 - A seek in MP4 and QuickTime starts AC-3 one packet earlier, as it does AAC.
 
