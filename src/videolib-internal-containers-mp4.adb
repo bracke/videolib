@@ -114,7 +114,7 @@ package body Videolib.Internal.Containers.MP4 is
          Wanted : constant Byte_Offset :=
            (if Limit = Unbounded_End then 32 else Byte_Offset (Byte_Count'Min (32, Limit - Position)));
       begin
-         Read_Some (Env, Position, Head (0 .. Wanted - 1), Last, Status);
+         Read_Available (Env, Position, Head (0 .. Wanted - 1), Last, Status);
       end;
       if Status /= Ok then
          return;

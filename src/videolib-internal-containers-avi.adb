@@ -1409,7 +1409,7 @@ package body Videolib.Internal.Containers.AVI is
                Next : Byte_Array (1 .. 12);
                Last : Byte_Offset;
             begin
-               Read_Some (Env, D.Scan.Riff_End, Next, Last, Status);
+               Read_Available (Env, D.Scan.Riff_End, Next, Last, Status);
                if Status /= Ok then
                   return;
                elsif Last = Next'Last and then To_FCC (Next, 1) = "RIFF" and then To_FCC (Next, 9) = "AVIX" then

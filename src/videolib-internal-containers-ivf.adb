@@ -166,7 +166,7 @@ package body Videolib.Internal.Containers.IVF is
       Size := 0;
       Time := 0;
       Key := False;
-      Read_Some (Env, Offset, Bytes, Last, Status);
+      Read_Available (Env, Offset, Bytes, Last, Status);
       if Status /= Ok then
          return;
       elsif Last < Bytes'First then

@@ -203,7 +203,9 @@ package body Videolib.Testing.Test_Robustness is
       Fail_At   : Natural;
       Cancel_At : Natural;
       Result    : out Outcome;
-      Calls     : out Natural)
+      Calls     : out Natural;
+      Chunk     : Byte_Offset := 0;
+      Keep      : Boolean := False)
    is
       Input   : aliased Cancelling_Adapter (Data'Length);
       Source  : aliased Videolib.Sources.Source;
@@ -214,7 +216,7 @@ package body Videolib.Testing.Test_Robustness is
       Result := (others => <>);
       Input.Data := Data;
       --  Small enough that most fields are a call of their own, and at most some 400 calls per pass.
-      Input.Chunk := Byte_Offset'Max (4, Data'Length / 400);
+      Input.Chunk := (if Chunk > 0 then Chunk else Byte_Offset'Max (4, Data'Length / 400));
       Input.Fail_At_Call := Fail_At;
       Input.Fail_With := Io_Error;
       Input.Cancel_At := Cancel_At;
@@ -229,7 +231,7 @@ package body Videolib.Testing.Test_Robustness is
       Videolib.Readers.Testing.Accept_Any_Tracks (R);
       Videolib.Readers.Open (R, Source, Options, Videolib.Limits.Fuzz_Limits, Result.Status);
       if Result.Status = Ok then
-         Finish (R, Result, Keep => False);
+         Finish (R, Result, Keep => Keep);
       end if;
       Calls := Input.Calls;
       Videolib.Readers.Close (R);
@@ -299,6 +301,29 @@ package body Videolib.Testing.Test_Robustness is
    function Same (Left, Right : Videolib.Packets.Packet) return Boolean is
      (Videolib.Packets.Info (Left).Track = Videolib.Packets.Info (Right).Track
       and then Videolib.Packets.Payload (Left) = Videolib.Packets.Payload (Right));
+
+   --  A source that gives a few bytes at a time has the same packets as one that gives all: no field that comes in
+   --  parts is taken for the end of the file.
+   procedure Short_Reads (First, Second : String) is
+      Items : Seed_Vectors.Vector := Seeds (First, Second);
+      Calls : Natural;
+   begin
+      for Item of Items loop
+         declare
+            Whole : constant Outcome := Read_Memory (Item.Data.all, Videolib.Limits.Fuzz_Limits, Keep => True);
+            Got   : Outcome;
+         begin
+            for Chunk in Byte_Offset range 5 .. 7 loop
+               Read_Adapter (Item.Data.all, True, 0, 0, Got, Calls, Chunk => Chunk, Keep => True);
+               Check (Got.Status = Whole.Status and then Got.Packets.Last_Index = Whole.Packets.Last_Index
+                      and then (for all I in 1 .. Got.Packets.Last_Index => Same (Got.Packets (I), Whole.Packets (I))),
+                      Label (Item, "reads of" & Chunk'Image & " bytes:" & Got.Packets.Last_Index'Image & " of"
+                             & Whole.Packets.Last_Index'Image & " packets, " & Status_Image (Got.Status)));
+            end loop;
+         end;
+      end loop;
+      Release (Items);
+   end Short_Reads;
 
    --  The packets of a file cut short are those of the whole file, up to a point.
    procedure Truncated_Files (First, Second : String) is
@@ -581,6 +606,11 @@ package body Videolib.Testing.Test_Robustness is
    procedure Cancel_MKV is new Routine ("mkv", "webm", Cancelled_Reads);
    procedure Cancel_GIF is new Routine ("gif", "gif", Cancelled_Reads);
    procedure Cancel_Raw is new Routine ("y4m", "ivf", Cancelled_Reads);
+   procedure Short_AVI is new Routine ("avi", "avi", Short_Reads);
+   procedure Short_MP4 is new Routine ("mp4", "mov", Short_Reads);
+   procedure Short_MKV is new Routine ("mkv", "webm", Short_Reads);
+   procedure Short_GIF is new Routine ("gif", "gif", Short_Reads);
+   procedure Short_Raw is new Routine ("y4m", "ivf", Short_Reads);
    procedure Cut_AVI is new Routine ("avi", "avi", Truncated_Files);
    procedure Cut_MP4 is new Routine ("mp4", "mov", Truncated_Files);
    procedure Cut_MKV is new Routine ("mkv", "webm", Truncated_Files);
@@ -608,6 +638,11 @@ package body Videolib.Testing.Test_Robustness is
       Register_Routine (T, Fail_MKV'Access, "M1-02 Matroska: a read failure at call after call is an I/O error");
       Register_Routine (T, Fail_GIF'Access, "M1-02 GIF: a read failure at call after call is an I/O error");
       Register_Routine (T, Fail_Raw'Access, "M1-02 Y4M and IVF: a read failure at call after call is an I/O error");
+      Register_Routine (T, Short_AVI'Access, "M1-02 AVI: short reads give the same packets");
+      Register_Routine (T, Short_MP4'Access, "M1-02 MP4: short reads give the same packets");
+      Register_Routine (T, Short_MKV'Access, "M1-02 Matroska: short reads give the same packets");
+      Register_Routine (T, Short_GIF'Access, "M1-02 GIF: short reads give the same packets");
+      Register_Routine (T, Short_Raw'Access, "M1-02 Y4M and IVF: short reads give the same packets");
       Register_Routine (T, Cancel_AVI'Access, "M1-03 AVI: cancellation throughout the calls");
       Register_Routine (T, Cancel_MP4'Access, "M1-03 MP4: cancellation throughout the calls");
       Register_Routine (T, Cancel_MKV'Access, "M1-03 Matroska: cancellation throughout the calls");

@@ -76,7 +76,17 @@ package Videolib.Internal.Containers is
       Buffer : out Byte_Array;
       Status : out Status_Code);
 
-   --  Read up to Buffer'Length bytes at Offset, charging work; Last as for Sources.Read_At.
+   --  Read as many of the Buffer'Length bytes at Offset as the source has, charging work: fewer only at its end, or
+   --  when a live source has no more yet. Last as for Sources.Read_At.
+   procedure Read_Available
+     (Env    : in out Environment;
+      Offset : Byte_Count;
+      Buffer : out Byte_Array;
+      Last   : out Byte_Offset;
+      Status : out Status_Code);
+
+   --  Read up to Buffer'Length bytes at Offset, charging work; Last as for Sources.Read_At. A source may give fewer
+   --  bytes than it has: whoever takes that for the end of the data must use Read_Available.
    procedure Read_Some
      (Env    : in out Environment;
       Offset : Byte_Count;

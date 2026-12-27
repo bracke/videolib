@@ -44,6 +44,26 @@ package body Videolib.Internal.Containers is
       Videolib.Sources.Read_At (Env.Source.all, Offset, Buffer, Last, Status);
    end Read_Some;
 
+   procedure Read_Available
+     (Env    : in out Environment;
+      Offset : Byte_Count;
+      Buffer : out Byte_Array;
+      Last   : out Byte_Offset;
+      Status : out Status_Code)
+   is
+      Got : Byte_Offset;
+   begin
+      Read_Some (Env, Offset, Buffer, Last, Status);
+      while Status = Ok and then Last in Buffer'First .. Buffer'Last - 1 loop
+         Read_Some (Env, Offset + Byte_Count (Last - Buffer'First + 1), Buffer (Last + 1 .. Buffer'Last), Got, Status);
+         exit when Got <= Last;
+         Last := Got;
+      end loop;
+      if Status = Need_Input and then Last >= Buffer'First then
+         Status := Ok;
+      end if;
+   end Read_Available;
+
    procedure Read_Payload
      (Env     : in out Environment;
       Offset  : Byte_Count;

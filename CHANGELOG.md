@@ -2,6 +2,11 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Reading
+
+- Fixed: an MP4 or IVF file was read as if it ended early when a box or frame header lay across the end of the
+  64 KiB read buffer, or when a source gave its bytes in small pieces. Fragmented MP4 files were the most exposed.
+
 ### AAC audio
 
 - AAC-LC audio in MP4, QuickTime and Matroska is decoded through audiolib, mono to 7.1. HE-AAC is not. No patent
