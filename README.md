@@ -36,7 +36,7 @@ stepping, thumbnails, headless playback, subtitles and fragmented MP4. AVC
   lazy sample tables of any size, movie box first or last,
   signed composition offsets, simple edit lists, orientation, aspect and colour, and the packets of every
   track, decoding Motion JPEG, VP8 and VP9 in MP4 and raw RGB and Motion JPEG in QuickTime; other codecs (HEVC,
-  AAC, ...) are delivered as packets with their configuration, never decoded.
+  AC-3, ...) are delivered as packets with their configuration, never decoded.
 - Decodes VP8 (RFC 6386, versions 0 to 3) from IVF, WebM and Matroska: every frame type and prediction mode,
   golden and altref references, hidden frames, segmentation, loop filter, token partitions and size changes,
   bit-exact on the WebM project's 61 test vectors.
@@ -54,8 +54,8 @@ stepping, thumbnails, headless playback, subtitles and fragmented MP4. AVC
   (`Videolib.Subtitles`), and hands the packets of a selected audio track, with a caller-driven audio clock,
   to an external audio consumer.
 - Decodes audio tracks through [audiolib](https://github.com/bracke/audiolib) (`Videolib.Audio`,
-  `Playback.Next_Audio_Samples`): PCM, FLAC, Vorbis and Opus from Matroska, WebM, AVI, MP4 and QuickTime, on
-  the media timeline (codec delay and discard padding applied). Sound output is the application's;
+  `Playback.Next_Audio_Samples`): PCM, FLAC, Vorbis, Opus and AAC-LC from Matroska, WebM, AVI, MP4 and QuickTime,
+  on the media timeline (codec delay and discard padding applied). Sound output is the application's;
   `play_video FILE --audio-wav OUT.wav` decodes while playing and writes the audio as WAV.
 - Seeks frame-exactly (or to the nearest frame, or a sync point), steps forward and backward, and makes
   thumbnails by time or fraction of the duration (`Videolib.Seeking`, `Videolib.Thumbnails`).

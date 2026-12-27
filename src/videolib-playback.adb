@@ -1808,6 +1808,10 @@ package body Videolib.Playback is
                   return;
                end if;
                Item.Audio_Dec_On := True;
+               --  After a seek or a track change the decoder does not start at the start of the track.
+               if Item.Audio_Flushed > 0 then
+                  Item.Audio_Dec.Reset;
+               end if;
                Item.Audio_Dec_Gen := Item.Audio_Flushed;
             end;
          end if;

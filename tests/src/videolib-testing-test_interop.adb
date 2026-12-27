@@ -304,7 +304,8 @@ package body Videolib.Testing.Test_Interop is
              when A.MP4_File => MP4, when A.MOV_File => QuickTime),
          (case Item.Audio is
              when A.PCM_U8 .. A.PCM_F64BE => PCM_Audio,
-             when A.FLAC_Codec => FLAC, when A.Opus_Codec => Opus, when A.Vorbis_Codec => Vorbis));
+             when A.FLAC_Codec => FLAC, when A.Opus_Codec => Opus, when A.Vorbis_Codec => Vorbis,
+             when A.AAC_Codec => AAC));
    end Audio_Binding;
 
    --  Whether an independent sample of a binding exists: an interop sample (video or audio, M22), the FFV1

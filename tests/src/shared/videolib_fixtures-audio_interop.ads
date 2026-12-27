@@ -9,7 +9,7 @@
 --
 --  A case's oracle is the signal itself for PCM and FLAC: every decoded sample equals the source sample
 --  scaled to the decoded format, which the 16 to 24-bit and 16 to 32-bit float conversions make exact. For
---  Opus and Vorbis it is the decoded output of libopus and libvorbis through FFmpeg, committed beside the
+--  Opus, Vorbis and AAC it is the decoded output of libopus, libvorbis and FFmpeg, committed beside the
 --  sample as 32-bit float little-endian interleaved (Oracle_Name), with the codec delay and the end padding
 --  already removed: the decoded track must match it within 2**-14 and with the same length. FFmpeg is never
 --  run by the tests.
@@ -38,9 +38,10 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum FLAC_Codec FLAC, 16-bit.
    --  @enum Opus_Codec Opus (libopus).
    --  @enum Vorbis_Codec Vorbis (libvorbis).
+   --  @enum AAC_Codec AAC-LC (FFmpeg's encoder, without noise substitution, whose decoded values are random).
    type Encoding is
      (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE, FLAC_Codec, Opus_Codec,
-      Vorbis_Codec);
+      Vorbis_Codec, AAC_Codec);
 
    --  How decoded samples are checked.
    --  @enum Exact Every decoded sample equals the source signal as the encoding stores it (Stored).

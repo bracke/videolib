@@ -2,6 +2,14 @@
 
 ## 0.1.0-dev (unreleased)
 
+### AAC audio
+
+- AAC-LC audio in MP4, QuickTime and Matroska is decoded through audiolib, mono to 7.1. HE-AAC is not. No patent
+  licence is included (docs/CODEC_REVIEW.md).
+- The first sample of an audio track is no longer lost when its start time rounds to a nanosecond before 0.
+- A seek in MP4 and QuickTime starts AAC one block earlier, and the decoder uses that block only to lead in, so the
+  sound after a seek equals a linear decode.
+
 ### AVC (H.264) decoding
 
 - Progressive 8-bit 4:2:0 AVC of the Constrained Baseline, Main and High profiles in MP4, QuickTime, Matroska and AVI

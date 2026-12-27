@@ -166,6 +166,8 @@ package Videolib.Internal.Containers.MP4 is
       Signed_Ctts : Boolean := False;
       Base        : Videolib.Timestamps.Time_Base := Videolib.Timestamps.Seconds;
       Shift       : Tick := 0;
+      --  How much earlier than the landing a seek starts this track: one block for AAC, whose blocks overlap.
+      Lead_In     : Tick := 0;
       Framing     : Videolib.Packets.Payload_Framing := Videolib.Packets.Unframed;
       Next        : Cursor;
       --  Movie fragments.

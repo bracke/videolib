@@ -5,7 +5,9 @@ with Videolib.Timestamps;
 
 package body Videolib.Audio is
 
+   use type Byte;
    use type Byte_Offset;
+   use type Audiolib.Codec_Id;
    use type Audiolib.Descriptions.Sample_Kind;
    use type Videolib.Tracks.Track_Kind;
 
@@ -45,6 +47,66 @@ package body Videolib.Audio is
       return Result;
    end Private_Bytes;
 
+   --  The AudioSpecificConfig in an "esds" box: the DecoderSpecificInfo of the first elementary stream's decoder
+   --  configuration (ISO/IEC 14496-1 section 7.2.6); empty when the descriptors do not hold one.
+   function Specific_Configuration (Box : Byte_Array) return Byte_Array is
+      None : constant Byte_Array (1 .. 0) := [others => 0];
+      P    : Byte_Offset := Box'First + 4;  --  after the version and flags
+      Stop : Byte_Offset := Box'Last;
+
+      --  Enter the descriptor at P when it has this tag: P becomes its first content byte. Its end is not looked
+      --  at beyond Stop.
+      function Enter (Tag : Byte; Length : out Byte_Offset) return Boolean is
+      begin
+         Length := 0;
+         if P > Stop or else Box (P) /= Tag then
+            return False;
+         end if;
+         P := P + 1;
+         for K in 1 .. 4 loop
+            if P > Stop then
+               return False;
+            end if;
+            Length := Length * 128 + Byte_Offset (Box (P) mod 128);
+            P := P + 1;
+            exit when Box (P - 1) < 128;
+         end loop;
+         return Length <= Stop - P + 1;
+      end Enter;
+
+      Length : Byte_Offset;
+      Flags  : Byte;
+   begin
+      if Box'Length < 5 or else not Enter (3, Length) or else Length < 3 then
+         return None;
+      end if;
+      Stop := P + Length - 1;
+      --  ES_ID, then the flags and the fields they announce.
+      Flags := Box (P + 2);
+      P := P + 3;
+      if Flags >= 128 then
+         P := P + 2;
+      end if;
+      if (Flags / 64) mod 2 = 1 then
+         if P > Stop then
+            return None;
+         end if;
+         P := P + 1 + Byte_Offset (Box (P));
+      end if;
+      if (Flags / 32) mod 2 = 1 then
+         P := P + 2;
+      end if;
+      if not Enter (4, Length) or else Length < 13 then
+         return None;
+      end if;
+      Stop := P + Length - 1;
+      P := P + 13;
+      if not Enter (5, Length) then
+         return None;
+      end if;
+      return Box (P .. P + Length - 1);
+   end Specific_Configuration;
+
    --  The audiolib configuration of a track.
    procedure Configuration_Of
      (Track  : Videolib.Tracks.Track_Info;
@@ -59,13 +121,15 @@ package body Videolib.Audio is
       if Track.Kind /= Videolib.Tracks.Audio_Track then
          Status := Invalid_Argument;
          return;
-      elsif Id = "" then
+      elsif Id = "" or else (Id = "mp4a" and then Track.Codec /= AAC) then
+         --  "mp4a" covers every MPEG-4 elementary stream, MP3 included; the container found out which it is.
          Status := Unsupported_Codec;
          return;
       end if;
       Audiolib.Decoders.From_Container
         (Identifier   => Id,
-         Private_Data => Private_Bytes (Track),
+         Private_Data => (if Id = "mp4a" then Specific_Configuration (Private_Bytes (Track))
+                          else Private_Bytes (Track)),
          Sample_Rate  => (if Track.Audio.Rate_Known and then Track.Audio.Sample_Rate <= Natural_64 (Natural'Last)
                           then Natural (Track.Audio.Sample_Rate) else 0),
          Channels     => (if Track.Audio.Channels_Known then Track.Audio.Channels else 0),
@@ -132,6 +196,7 @@ package body Videolib.Audio is
       Item.Anchor_Ns := 0;
       Item.Anchor_Frames := 0;
       Item.Continuing := False;
+      Item.Lead_In := False;
       Item.Configured := True;
    end Configure;
 
@@ -243,6 +308,13 @@ package body Videolib.Audio is
       Begin_Ns := Tick (Time_Of (Begin_Frame));
       Item.Anchor_Frames := Begin_Frame + Wide (Total);
       Item.Continuing := True;
+      if Item.Lead_In then
+         Item.Lead_In := False;
+         if Begin_Ns > 0 then
+            Samples.Set_Frames (0);
+            return;
+         end if;
+      end if;
 
       --  Discard_Padding, then everything before time 0.
       if Info.Discard_Padding < 0 then
@@ -252,10 +324,12 @@ package body Videolib.Audio is
       end if;
       if Begin_Ns < 0 then
          declare
-            --  The first frame whose time is at least 0.
+            --  The first frame at time 0, to the nearest frame: times are whole nanoseconds, so the frame at 0 may
+            --  come out a nanosecond before it.
+            Half   : constant Wide := Second / (2 * Rate);
             Before : Wide := 0;
          begin
-            while Before < Wide (Total) and then Time_Of (Begin_Frame + Before) < 0 loop
+            while Before < Wide (Total) and then Time_Of (Begin_Frame + Before) < -Half loop
                Before := Before + 1;
             end loop;
             Front := Natural (Wide'Max (Wide (Front), Before));
@@ -263,13 +337,14 @@ package body Videolib.Audio is
       end if;
       Back := Natural'Min (Back, Total - Front);
       Keep (Samples, Front, Total - Front - Back);
-      Start := Tick (Time_Of (Begin_Frame + Wide (Front)));
+      Start := Tick (Wide'Max (0, Time_Of (Begin_Frame + Wide (Front))));
    end Decode;
 
    procedure Reset (Item : in out Audio_Decoder) is
    begin
       if Item.Configured then
          Item.Core.Reset;
+         Item.Lead_In := Item.Core.Description.Codec = Audiolib.AAC;
       end if;
       Item.Anchor_Ns := 0;
       Item.Anchor_Frames := 0;

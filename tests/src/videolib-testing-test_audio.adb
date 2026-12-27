@@ -44,6 +44,7 @@ package body Videolib.Testing.Test_Audio is
    package MKV renames Videolib_Fixtures.Matroska;
 
    use type Audio.Oracle_Kind;
+   use type Audio.Container;
    use type Audio.Encoding;
 
    function Name (T : Test) return AUnit.Message_String is
@@ -87,7 +88,8 @@ package body Videolib.Testing.Test_Audio is
          when Audio.PCM_U8 .. Audio.PCM_F64BE => PCM_Audio,
          when Audio.FLAC_Codec => FLAC,
          when Audio.Opus_Codec => Opus,
-         when Audio.Vorbis_Codec => Vorbis);
+         when Audio.Vorbis_Codec => Vorbis,
+         when Audio.AAC_Codec => AAC);
 
    --  Decoded samples, channel-major, with the timeline of the packets that gave them.
    package Sample_Vectors is new Ada.Containers.Vectors (Natural, Long_Float);
@@ -581,6 +583,24 @@ package body Videolib.Testing.Test_Audio is
                                      Got.Samples (Ch).Element (N) = Ref.Samples (Ch).Element (N))),
                       Tag & ": the samples of the reader path," & Frame_Total (Got)'Image & " frames");
                PB.Close (S);
+               --  AAC selected after Open, which starts the track as a seek does: the block before time 0 leads in.
+               if Item.Audio = Audio.AAC_Codec and then Item.Box /= Audio.Matroska_File then
+                  PB.Open_Memory (S, Data.all, Status, (PB.Default_Options with delta Mode => Mode),
+                                  Time => C'Unchecked_Access);
+                  Check_Status (Status, Ok, Tag & ": open for a later selection");
+                  PB.Select_Audio (S, Track.Id, Status);
+                  Check_Status (Status, Ok, Tag & ": select the audio");
+                  PB.Play (S, Status);
+                  Got := (others => <>);
+                  Play_Audio (S, C, Got, Status);
+                  Check_Status (Status, Ok, Tag & ": play the selected audio");
+                  Check (Frame_Total (Got) = Frame_Total (Ref) and then Got.First = Ref.First
+                         and then (for all Ch in 1 .. Item.Channels =>
+                                     (for all N in 0 .. Frame_Total (Ref) - 1 =>
+                                        Got.Samples (Ch).Element (N) = Ref.Samples (Ch).Element (N))),
+                         Tag & ": the selected audio is the reader path's," & Frame_Total (Got)'Image & " frames");
+                  PB.Close (S);
+               end if;
                Free (Data);
             end;
          end loop;
@@ -645,11 +665,14 @@ package body Videolib.Testing.Test_Audio is
                   Check (G = PB.Audio_Generation (S), Tag & ": of the new generation");
                   --  The first packet delivered after a seek starts at or before the target and within the
                   --  80 ms an Opus pre-roll needs.
-                  Check (Start <= Target + 25 * Ms and then Start >= Target - 100 * Ms,
+                  --  Matroska continues with the blocks after the landing, the first of which leads in for AAC.
+                  Check (Start <= Target + (if Item.Audio = Audio.AAC_Codec and then Item.Box = Audio.Matroska_File
+                                            then 50 * Ms else 25 * Ms)
+                         and then Start >= Target - 100 * Ms,
                          Tag & ": first sample after the seek at" & Start'Image);
-                  --  Lossless samples equal the reader path's at their media time, within the 1 ms resolution
+                  --  Lossless and AAC samples equal the reader path's at their media time, within the 1 ms resolution
                   --  of Matroska timestamps.
-                  if Item.Oracle = Audio.Exact then
+                  if Item.Oracle = Audio.Exact or else Item.Audio = Audio.AAC_Codec then
                      declare
                         At_Time : constant Integer :=
                           Integer ((Long_Long_Integer (Start - Ref.First) * Long_Long_Integer (Item.Rate)
@@ -704,8 +727,38 @@ package body Videolib.Testing.Test_Audio is
       D.Configure (Video, Status);
       Check_Status (Status, Invalid_Argument, "configure with a video track");
       Check (not D.Is_Configured, "not configured");
-      Check (Videolib.Audio.Decodable (Audio_Of ("A_AAC", AAC)) = Unsupported_Codec, "AAC is refused");
-      Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", AAC)) = Unsupported_Codec, "MP4 AAC is refused");
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_MPEG/L3", MP3)) = Unsupported_Codec, "MP3 is refused");
+      Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", MP3)) = Unsupported_Codec, "MP3 in MP4 is refused");
+      --  AAC needs its configuration, and only the Low Complexity profile is decoded.
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_AAC", AAC)) = Malformed, "A_AAC without a configuration");
+      Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", AAC)) = Malformed, "mp4a without an esds");
+      declare
+         --  Version and flags; ES descriptor with a dependency, a URL of 1 byte and an OCR stream; decoder
+         --  configuration (MPEG-4 audio); AudioSpecificConfig: AAC-LC, 44.1 kHz, stereo.
+         Esds : constant Byte_Array (1 .. 35) :=
+           [0, 0, 0, 0, 3, 16#80#, 28, 0, 1, 16#E0#, 0, 2, 1, 16#61#, 0, 3, 4, 17, 16#40#, 16#15#, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 5, 2, 16#12#, 16#10#];
+
+         function With_Esds (Data : Byte_Array) return Videolib.Tracks.Track_Info is
+         begin
+            return Result : Videolib.Tracks.Track_Info := Audio_Of ("mp4a", AAC) do
+               for B of Data loop
+                  Result.Codec_Private.Append (B);
+               end loop;
+            end return;
+         end With_Esds;
+
+         Changed : Byte_Array := Esds;
+      begin
+         Check (Videolib.Audio.Decodable (With_Esds (Esds)) = Ok, "an esds with every optional field");
+         for Last in Esds'First - 1 .. Esds'Last - 1 loop
+            Check (Videolib.Audio.Decodable (With_Esds (Esds (Esds'First .. Last))) = Malformed,
+                   "an esds cut after" & Last'Image);
+         end loop;
+         Changed (Changed'Last - 1) := 16#0A#;  --  object type 1, AAC Main
+         Check (Videolib.Audio.Decodable (With_Esds (Changed)) in Unsupported_Codec | Unsupported_Profile
+                                                                  | Unsupported_Feature, "AAC Main is refused");
+      end;
       Check (Videolib.Audio.Decodable (Audio_Of ("A_AC3", AC3)) = Unsupported_Codec, "AC-3 is refused");
       Check (Videolib.Audio.Decodable (Audio_Of ("", Other_Audio)) = Unsupported_Codec, "no identifier");
       --  An Opus track without its identification header is damaged.

@@ -38,7 +38,7 @@ package Videolib.Seeking is
    --  for Take_Side_Packet. When the queue is full, Step_Forward answers Need_Output before reading another
    --  packet (the position is kept). During a seek or a backward step the queue is emptied first, its oldest
    --  packets give way when it is full, and afterwards packets ending at or before the frame found are
-   --  dropped.
+   --  dropped, except the last of them of an AAC track, whose blocks overlap.
 
 
    --  Where a Navigator is.

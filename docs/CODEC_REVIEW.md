@@ -30,7 +30,19 @@ VIDEOLIB_AVC = "disabled"
 `Videolib.Capabilities.Binding_Support (MP4, AVC)` tells an application which build it has: `Verified` with the
 decoder, `Optional` without.
 
+## AAC-LC
+
+| Question | Record |
+|---|---|
+| Source of the code | audiolib, written in Ada; the 3GPP TS 26.410 source was read as the specification (owner decision 2026-12-27) and neither copied nor committed. Whether its copyright notice restricts such use has not been reviewed |
+| In the default build | **Yes**, with no option to leave it out |
+| Patent licence included | **None** |
+| Patents | Secondary sources describe those on AAC-LC as expired in the United States; nothing definite was found for Europe. Not checked for any country |
+| HE-AAC | Not implemented |
+| Test data | Three committed samples of this project's own signal, encoded offline; ISO's conformance streams are fetched by audiolib's tests |
+| Owner's approval for distribution | **Open** |
+
 ## Other codecs
 
-The reviews of MJPEG, VP8, VP9, FFV1, GIF and the audio codecs are not recorded yet; they are part of M19. HEVC and
+The reviews of MJPEG, VP8, VP9, FFV1, GIF and the other audio codecs are not recorded yet; they are part of M19. HEVC and
 AV1 are not implemented, and HEVC needs its own patent review before work on it starts.

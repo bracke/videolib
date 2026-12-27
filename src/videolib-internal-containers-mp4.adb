@@ -2073,6 +2073,14 @@ package body Videolib.Internal.Containers.MP4 is
             end if;
          end if;
 
+         if Track.Codec = AAC and then P.Scale > 0 and then Track.Audio.Rate_Known then
+            declare
+               Rate : constant Natural_64 := Natural_64'Max (1, Track.Audio.Sample_Rate);
+            begin
+               S.Lead_In := Tick ((1_024 * P.Scale + Rate - 1) / Rate);
+            end;
+         end if;
+
          if Track.Support /= Malformed and then P.Scale > 0 then
             --  Edits: leading empty edits and one unit-rate media edit; anything else is refused.
             declare
@@ -2910,7 +2918,7 @@ package body Videolib.Internal.Containers.MP4 is
          Landed := Videolib.Timestamps.At_Tick (Best.Time);
       end;
       --  The other tracks continue from the sample that covers the landing time (an audio packet that is
-      --  playing at it), or from the first one after it.
+      --  playing at it), or from the first one after it. AAC starts one block earlier.
       for I in 1 .. Natural (D.Tracks.Length) loop
          if I /= Natural (Track) and then D.Tracks (I).Usable then
             declare
@@ -2922,6 +2930,7 @@ package body Videolib.Internal.Containers.MP4 is
                if Status /= Ok then
                   Local := 0;
                end if;
+               Local := Local - O.Lead_In;
                if O.Samples > 0 then
                   First_At (Env, O, Local, Found, Status, Containing => True);
                   if Status /= Ok then

@@ -23,6 +23,7 @@ package body Videolib.Capabilities is
       (Matroska, PCM_Audio, Verified), (Matroska, FLAC, Verified), (Matroska, Opus, Verified),
       (WebM, Opus, Verified), (WebM, Vorbis, Verified), (AVI, PCM_Audio, Verified), (MP4, PCM_Audio, Verified),
       (MP4, FLAC, Verified), (QuickTime, PCM_Audio, Verified),
+      (MP4, AAC, Verified), (QuickTime, AAC, Verified), (Matroska, AAC, Verified),
       (AVI, AVC, AVC_Level), (Matroska, AVC, AVC_Level), (MP4, AVC, AVC_Level), (QuickTime, AVC, AVC_Level)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
@@ -103,6 +104,11 @@ package body Videolib.Capabilities is
             when Vorbis =>
               "Vorbis I via audiolib: floor 0 and 1, every residue type, 1 to 8 channels; A_VORBIS with Xiph"
               & " laced headers",
+            when AAC =>
+              "AAC-LC via audiolib: 7.35 to 48 kHz, 1 to 8 channels, temporal noise shaping, intensity and"
+              & " mid/side stereo, noise substitution; HE-AAC is not decoded; "
+              & (if Kind = Matroska then "A_AAC with CodecDelay and DiscardPadding applied"
+                 else "mp4a with its esds, the encoder delay removed by the edit list"),
             when others => ""));
 
    function Level_Image (Level : Support_Level) return String is

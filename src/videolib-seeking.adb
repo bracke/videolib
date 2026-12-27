@@ -110,22 +110,35 @@ package body Videolib.Seeking is
       Item.Side_Bytes := Item.Side_Bytes + Videolib.Packets.Size (Packet);
    end Keep;
 
-   --  After a seek or a backward step: drop side packets that end at or before the frame found.
-   procedure Trim_Side (Item : in out Navigator; Frame : Videolib.Frames.Frame) is
+   --  After a seek or a backward step: drop side packets that end at or before the frame found, except the last such
+   --  packet of an AAC track: its block overlaps the next one, which cannot be decoded completely without it.
+   procedure Trim_Side
+     (Item : in out Navigator; Reader : Videolib.Readers.Reader; Frame : Videolib.Frames.Frame)
+   is
       Start : constant TS.Timestamp := Frame_Time (Frame);
       Kept  : Packet_Vectors.Vector;
+      Led   : Videolib.Tracks.Track_Id_Vectors.Vector;
+
+      function Overlapping (Track : Track_Id) return Boolean is
+        (for some T of Videolib.Readers.Inspect (Reader).Tracks => T.Id = Track and then T.Codec = AAC);
    begin
       Item.In_Seek := False;
       if not Start.Known then
          return;
       end if;
       Item.Side_Bytes := 0;
-      for P of Item.Side loop
+      for P of reverse Item.Side loop
          declare
-            Stop : constant TS.Timestamp := Packet_End (P);
+            Stop  : constant TS.Timestamp := Packet_End (P);
+            Track : constant Track_Id := Videolib.Packets.Info (P).Track;
+            Keeps : Boolean := not Stop.Known or else Stop.Value > Start.Value;
          begin
-            if not Stop.Known or else Stop.Value > Start.Value then
-               Kept.Append (P);
+            if not Keeps and then not Led.Contains (Track) then
+               Led.Append (Track);
+               Keeps := Overlapping (Track);
+            end if;
+            if Keeps then
+               Kept.Prepend (P);
                Item.Side_Bytes := Item.Side_Bytes + Videolib.Packets.Size (P);
             end if;
          end;
@@ -448,7 +461,7 @@ package body Videolib.Seeking is
       end loop;
       Videolib.Frames.Release (F);
       Deliver (Item, Reader, Decoder, Frame);
-      Trim_Side (Item, Frame);
+      Trim_Side (Item, Reader, Frame);
       Result.Actual := Frame_Time (Frame);
       declare
          Info : constant Videolib.Frames.Frame_Info := Videolib.Frames.Info (Frame);
@@ -614,7 +627,7 @@ package body Videolib.Seeking is
                Frame := Candidate;
                Item.Held := Next;
                Deliver (Item, Reader, Decoder, Frame);
-               Trim_Side (Item, Frame);
+               Trim_Side (Item, Reader, Frame);
                Status := Ok;
                return;
             end if;
@@ -638,7 +651,7 @@ package body Videolib.Seeking is
                end;
                Item.Current := At_Frame;
                Bind (Item, Reader, Decoder);
-               Trim_Side (Item, Next);
+               Trim_Side (Item, Reader, Next);
                Status := End_Of_Stream;
                return;
             end if;

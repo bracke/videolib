@@ -12,8 +12,8 @@ with Videolib_Tool_Support;
 --  The M22 audio interoperability samples (the offline oracle of owner decision 2026-12-25, docs/TESTING.md).
 --  For each case of Videolib_Fixtures.Audio_Interop this writes the case's signal as raw audio and the
 --  YUV420P frames of Videolib_Fixtures.Interop as raw video, has FFmpeg encode and multiplex them into
---  tests/fixtures/interop/audio/, and, for Opus and Vorbis, has libopus or libvorbis decode the track to
---  32-bit float (FFmpeg removes the codec delay and the end padding). It prints each file's SHA-256 for the
+--  tests/fixtures/interop/audio/, and, for Opus, Vorbis and AAC, has libopus, libvorbis or FFmpeg decode the
+--  track to 32-bit float (FFmpeg removes the codec delay and the end padding). It prints each file's SHA-256 for the
 --  case table. With --check it only verifies the committed files against their digests. It is run by hand
 --  when the cases change, never by the tests; check_all runs only --check.
 procedure Make_Audio_Samples is
@@ -23,6 +23,7 @@ procedure Make_Audio_Samples is
    package Interop renames Videolib_Fixtures.Interop;
    use type Audio.Oracle_Kind;
    use type Audio.Encoding;
+   use type Audio.Container;
    function A (Value : String) return Unbounded_String renames Processes.Argument;
 
    Target   : constant String := Videolib_Tool_Support.Root & "/" & Audio.Directory;
@@ -103,6 +104,9 @@ procedure Make_Audio_Samples is
             end if;
          when Audio.Vorbis_Codec =>
             Add ("-q:a"); Add ("4");
+         when Audio.AAC_Codec =>
+            Add ("-b:a"); Add (if Item.Channels = 6 then "256k" else "128k");
+            Add ("-aac_pns"); Add ("0");
          when Audio.FLAC_Codec =>
             Add ("-compression_level"); Add ("8");
             Add ("-strict"); Add ("experimental");
@@ -122,8 +126,13 @@ procedure Make_Audio_Samples is
       if Item.Oracle = Audio.Decoder_Output then
          Args.Clear;
          Add ("-hide_banner"); Add ("-loglevel"); Add ("error"); Add ("-y");
-         Add ("-c:a"); Add (if Item.Audio = Audio.Opus_Codec then "libopus" else "libvorbis");
+         Add ("-c:a"); Add (if Item.Audio = Audio.Opus_Codec then "libopus"
+                           elsif Item.Audio = Audio.AAC_Codec then "aac" else "libvorbis");
          Add ("-i"); Add (Output); Add ("-map"); Add ("0:a"); Add ("-c:a"); Add ("pcm_f32le");
+         if Item.Audio = Audio.AAC_Codec and then Item.Box = Audio.Matroska_File then
+            --  FFmpeg removes a Matroska CodecDelay for Opus only; the encoder's delay is one block.
+            Add ("-af"); Add ("atrim=start_sample=1024");
+         end if;
          Add ("-f"); Add ("f32le"); Add (Target & "/" & Audio.Oracle_Name (Item));
          Run ("decode " & Item.Name.all, Args);
       end if;

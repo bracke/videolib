@@ -75,7 +75,16 @@ package body Videolib_Fixtures.Audio_Interop is
        None, 0),
       (S ("avi_raw_pcm_u8.avi"), AVI_File, PCM_U8, 22_050, 1, S ("A_MS/ACM"), Exact,
        S ("33bca799f9ffa84f6a24826c481fe19e27b2096f10e849738e79a8b77185b3e0"),
-       None, 0)];
+       None, 0),
+      (S ("mp4_mjpeg_aac_stereo.mp4"), MP4_File, AAC_Codec, 44_100, 2, S ("mp4a"), Decoder_Output,
+       S ("29d259e7f6a8ea12033b3f3ca5271fd3551daf7a6443b2eb96ac3b0774fbbf48"),
+       S ("6ce2479ccf42869a064d55912c83575437edaaab2a8aae04d84b9083cf092639"), 0),
+      (S ("mov_raw_aac_mono.mov"), MOV_File, AAC_Codec, 22_050, 1, S ("mp4a"), Decoder_Output,
+       S ("25a56557528c149d177f9511d044a2f99d8a57759dbc649ab9817e00ac74067b"),
+       S ("8a0f44d1e2edcb4b3b7aa54628e4ae78f7dcd5af1e3e625a2c0d305b666a2a30"), 0),
+      (S ("mkv_raw_aac_51.mkv"), Matroska_File, AAC_Codec, 48_000, 6, S ("A_AAC"), Decoder_Output,
+       S ("0537a10337415fd2a608c6eb2663bc016682cc31cada9d7a9117e219b2f351d7"),
+       S ("0da420665c0d52303ead4b51934cb7503fc51702bd863aab4b87e36ec0276963"), 0)];
 
    function Cases return Case_List is (Table);
 
@@ -135,7 +144,8 @@ package body Videolib_Fixtures.Audio_Interop is
          when PCM_F64BE => "pcm_f64be",
          when FLAC_Codec => "flac",
          when Opus_Codec => "libopus",
-         when Vorbis_Codec => "libvorbis");
+         when Vorbis_Codec => "libvorbis",
+         when AAC_Codec => "aac");
 
    function Image (N : Natural) return String is (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Left));
 
@@ -152,7 +162,8 @@ package body Videolib_Fixtures.Audio_Interop is
             when PCM_F64BE => "64-bit float big-endian PCM",
             when FLAC_Codec => "FLAC",
             when Opus_Codec => "Opus",
-            when Vorbis_Codec => "Vorbis")
+            when Vorbis_Codec => "Vorbis",
+            when AAC_Codec => "AAC-LC")
       & ", " & Image (Item.Channels) & " ch, " & Image (Item.Rate) & " Hz, in "
       & (case Item.Box is
             when Matroska_File => "Matroska",
@@ -168,8 +179,12 @@ package body Videolib_Fixtures.Audio_Interop is
 
    function Oracle_Manifest_Row (Item : Case_Info; Size : Natural) return String is
      ("| " & Oracle_Name (Item) & " | " & Image (Size) & " | " & Item.Oracle_Digest.all & " | "
-      & (if Item.Audio = Opus_Codec then "libopus 1.4" else "libvorbis 1.3.7")
-      & " decoder output of " & Item.Name.all & " through FFmpeg 6.1.1, 32-bit float interleaved, codec delay and"
-      & " end padding removed | MIT (decoded offline from the videolib_fixtures signal) |");
+      & (case Item.Audio is
+            when Opus_Codec => "libopus 1.4",
+            when AAC_Codec => "aac",
+            when others => "libvorbis 1.3.7")
+      & " decoder output of " & Item.Name.all & " through FFmpeg 6.1.1, 32-bit float interleaved, codec delay "
+      & (if Item.Audio = AAC_Codec then "removed" else "and end padding removed")
+      & " | MIT (decoded offline from the videolib_fixtures signal) |");
 
 end Videolib_Fixtures.Audio_Interop;

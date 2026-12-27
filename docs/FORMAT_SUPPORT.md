@@ -44,6 +44,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | matroska | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | matroska | pcm_audio | A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and float samples |
+| matroska | aac | AAC-LC via audiolib: 7.35 to 48 kHz, 1 to 8 channels, temporal noise shaping, intensity and mid/side stereo, noise substitution; HE-AAC is not decoded; A_AAC with CodecDelay and DiscardPadding applied |
 | matroska | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS with CodecDelay and DiscardPadding applied |
 | matroska | flac | RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; A_FLAC with its metadata blocks |
 | webm | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
@@ -55,11 +56,13 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | mp4 | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | mp4 | pcm_audio | ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib |
+| mp4 | aac | AAC-LC via audiolib: 7.35 to 48 kHz, 1 to 8 channels, temporal noise shaping, intensity and mid/side stereo, noise substitution; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
 | mp4 | flac | RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; fLaC with dfLa |
 | quicktime | raw_video | 'raw ' 24-bit RGB, rows padded to an even length |
 | quicktime | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | quicktime | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | quicktime | pcm_audio | sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order) via audiolib, 1 to 8 channels |
+| quicktime | aac | AAC-LC via audiolib: 7.35 to 48 kHz, 1 to 8 channels, temporal noise shaping, intensity and mid/side stereo, noise substitution; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
 
 ### Features
 
@@ -414,11 +417,14 @@ through `Videolib.Packets.Create`.
 - `audio_decoding`: `Videolib.Audio` decodes an audio track's packets through audiolib (the owner's native Ada
   audio crate; owner decision 2026-12-26), and `Playback.Next_Audio_Samples` gives a session's decoded audio
   instead of its packets. Sound output stays the caller's.
-- Codecs, as audiolib verifies them: PCM, FLAC (RFC 9639), Vorbis I and Opus (RFC 6716 SILK, CELT and hybrid,
-  channel mapping families 0, 1 and 255). Bindings: the `pcm_audio`, `flac`, `opus` and `vorbis` rows of the
-  table above. Each has an independent sample written offline by FFmpeg 6.1.1 (22 files in
+- Codecs, as audiolib verifies them: PCM, FLAC (RFC 9639), Vorbis I, Opus (RFC 6716 SILK, CELT and hybrid,
+  channel mapping families 0, 1 and 255) and AAC-LC. Bindings: the `pcm_audio`, `flac`, `opus`, `vorbis` and `aac`
+  rows of the table above. Each has an independent sample written offline by FFmpeg 6.1.1 (25 files in
   tests/fixtures/interop/audio/): PCM and FLAC decode exactly to the source signal, Opus and Vorbis within
-  2**-14 of libopus 1.4 and libvorbis 1.3.7, with the same length.
+  2**-14 of libopus 1.4 and libvorbis 1.3.7, with the same length, and AAC within 2**-14 of FFmpeg's decoder.
+- AAC: the encoder's delay is removed by the edit list or the CodecDelay; the padding of the last block stays.
+  HE-AAC signalled explicitly is refused; signalled compatibly, its AAC-LC part is decoded, without the upper
+  frequencies. No patent licence is included (docs/CODEC_REVIEW.md).
 - Timeline: a buffer's first sample is at the packet's time less the track's CodecDelay, or where the previous
   samples end when the packet's (rounded) time is within 1 ms and one sample of it; samples before time 0
   are decoded but not returned; Matroska `DiscardPadding` trims a block's end (positive) or start (negative)
@@ -429,7 +435,7 @@ through `Videolib.Packets.Create`.
 - Playback: the decoder restarts at every `Audio_Flush` (seek, stop, track change) and keeps its state across
   `Audio_Timing`; after a seek the samples lie at their media time, and every container starts the audio at
   the packet that plays at the landing time (MP4 and QuickTime included).
-- Not decoded (`Unsupported_Codec`): AAC, MP3, MP2, AC-3, E-AC-3, ALAC, Opus in MP4 (`Opus`/`dOps`), and any
+- Not decoded (`Unsupported_Codec`): AAC in AVI, MP3, MP2, AC-3, E-AC-3, ALAC, Opus in MP4 (`Opus`/`dOps`), and any
   codec not listed above; Vorbis in plain Matroska has no sample and is not advertised. Version 2 QuickTime
   `lpcm` sound descriptions are mapped but not advertised: FFmpeg does not write them and no independent
   sample is known.

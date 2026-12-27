@@ -115,10 +115,11 @@ decision of 2026-12-25, `tools/bin/make_audio_samples` writes the closed-form 16
 `Videolib_Fixtures.Interop.Raw_Frames` as raw video, and has FFmpeg 6.1.1 encode and multiplex them once
 (`-threads 1 -fflags +bitexact -flags:v +bitexact -flags:a +bitexact`; Opus `libopus -application audio`,
 96 kbit/s stereo or 192 kbit/s 5.1 with `-mapping_family 1`; Vorbis `libvorbis -q:a 4`; FLAC
-`-compression_level 8`; the exact arguments follow from each case in
+`-compression_level 8`; AAC FFmpeg's `aac -aac_pns 0`, 128 kbit/s or 256 kbit/s 5.1; the exact arguments follow from each case in
 `tests/src/shared/videolib_fixtures-audio_interop.adb`). For Opus and Vorbis the tool also has libopus or
 libvorbis decode the track to 32-bit float little-endian (FFmpeg removes the codec delay and the end padding);
-that output is the oracle, within 2**-14. The oracle of PCM and FLAC is the signal itself, exactly (for 8-bit PCM, its top 8
+that output is the oracle, within 2**-14. For AAC it is FFmpeg's own decoder: the delay is removed (in Matroska by
+the tool, as FFmpeg does it there for Opus only) and the padding of the last block stays. The oracle of PCM and FLAC is the signal itself, exactly (for 8-bit PCM, its top 8
 bits, as FFmpeg stores them). FFmpeg is
 never run by the tests; `check_all` runs only `make_audio_samples --check`. The signal and frames are this
 project's (MIT); the files contain no FFmpeg code, only its writers' "Lavf" and encoder vendor strings.
@@ -150,6 +151,12 @@ project's (MIT); the files contain no FFmpeg code, only its writers' "Lavf" and 
 | mp4_mjpeg_pcm_f32le.mp4 | 79248 | 77a855842ceee4eeecee6abe9380cf755afaca599177c1f225f5ce2cb06fdae4 | 32-bit float PCM, 2 ch, 48000 Hz, in MP4, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
 | avi_raw_pcm_s24le_51.avi | 189184 | fe9b4bb2294554e91bacf2aaccfa940eb4c12923dba8f5bda97e2d67154675b4 | 24-bit little-endian PCM, 6 ch, 48000 Hz, in AVI, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
 | avi_raw_pcm_u8.avi | 20650 | 33bca799f9ffa84f6a24826c481fe19e27b2096f10e849738e79a8b77185b3e0 | unsigned 8-bit PCM, 1 ch, 22050 Hz, in AVI, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mp4_mjpeg_aac_stereo.mp4 | 6005 | 29d259e7f6a8ea12033b3f3ca5271fd3551daf7a6443b2eb96ac3b0774fbbf48 | AAC-LC, 2 ch, 44100 Hz, in MP4, 200 ms, oracle: decoder output mp4_mjpeg_aac_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mp4_mjpeg_aac_stereo.f32 | 73728 | 6ce2479ccf42869a064d55912c83575437edaaab2a8aae04d84b9083cf092639 | aac decoder output of mp4_mjpeg_aac_stereo.mp4 through FFmpeg 6.1.1, 32-bit float interleaved, codec delay removed | MIT (decoded offline from the videolib_fixtures signal) |
+| mov_raw_aac_mono.mov | 13382 | 25a56557528c149d177f9511d044a2f99d8a57759dbc649ab9817e00ac74067b | AAC-LC, 1 ch, 22050 Hz, in QuickTime, 200 ms, oracle: decoder output mov_raw_aac_mono.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_aac_mono.f32 | 20480 | 8a0f44d1e2edcb4b3b7aa54628e4ae78f7dcd5af1e3e625a2c0d305b666a2a30 | aac decoder output of mov_raw_aac_mono.mov through FFmpeg 6.1.1, 32-bit float interleaved, codec delay removed | MIT (decoded offline from the videolib_fixtures signal) |
+| mkv_raw_aac_51.mkv | 11874 | 0537a10337415fd2a608c6eb2663bc016682cc31cada9d7a9117e219b2f351d7 | AAC-LC, 6 ch, 48000 Hz, in Matroska, 200 ms, oracle: decoder output mkv_raw_aac_51.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_aac_51.f32 | 245760 | 0da420665c0d52303ead4b51934cb7503fc51702bd863aab4b87e36ec0276963 | aac decoder output of mkv_raw_aac_51.mkv through FFmpeg 6.1.1, 32-bit float interleaved, codec delay removed | MIT (decoded offline from the videolib_fixtures signal) |
 
 ## External conformance corpus (fetched at test time, never committed)
 
