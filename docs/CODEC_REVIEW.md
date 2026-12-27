@@ -30,15 +30,15 @@ VIDEOLIB_AVC = "disabled"
 `Videolib.Capabilities.Binding_Support (MP4, AVC)` tells an application which build it has: `Verified` with the
 decoder, `Optional` without.
 
-## AAC (LC, Main and LTP)
+## AAC (LC, Main, SSR and LTP)
 
 | Question | Record |
 |---|---|
-| Source of the code | audiolib, written in Ada; the 3GPP TS 26.410 source was read as the specification (owner decision 2026-12-27) and neither copied nor committed. Whether its copyright notice restricts such use has not been reviewed |
+| Source of the code | audiolib, written in Ada; the 3GPP TS 26.410 source was read as the specification, and FAAD2 (GPL) and FFmpeg (LGPL) for what it lacks (owner decisions 2026-12-27); none was copied or committed. Whether its copyright notice restricts such use has not been reviewed |
 | In the default build | **Yes**, with no option to leave it out |
 | Patent licence included | **None** |
-| Patents | Secondary sources disagree: some describe those on AAC-LC as expired in the United States, a forum estimate expects the last in 2028, and Via LA's licence pool still lists AAC-LC. Nothing definite was found for Europe. Not checked for any country. The Main and LTP profiles were not looked up separately |
-| HE-AAC, SSR | Not implemented |
+| Patents | Secondary sources disagree: some describe those on AAC-LC as expired in the United States, a forum estimate expects the last in 2028, and Via LA's licence pool still lists AAC-LC. Nothing definite was found for Europe. Not checked for any country. The Main, SSR and LTP profiles were not looked up separately |
+| HE-AAC | Not implemented |
 | Test data | Seven committed samples of this project's own signal, encoded offline; ISO's conformance streams are fetched by audiolib's tests |
 | Owner's approval for distribution | **Open** |
 

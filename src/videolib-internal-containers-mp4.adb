@@ -2075,9 +2075,13 @@ package body Videolib.Internal.Containers.MP4 is
             end if;
          end if;
 
-         if Track.Codec in AAC | AC3 | EAC3 | MP2 | MP3 and then P.Scale > 0 and then Track.Audio.Rate_Known then
+         if Track.Codec in AAC | AC3 | EAC3 | MP2 | MP3 and then P.Scale > 0 then
             declare
-               Rate   : constant Natural_64 := Natural_64'Max (1, Track.Audio.Sample_Rate);
+               --  The 16 bits of a sample entry leave out rates from 65536 Hz on; the time scale of such a track is its
+               --  rate.
+               Rate   : constant Natural_64 :=
+                 (if Track.Audio.Rate_Known and then Track.Audio.Sample_Rate > 0 then Track.Audio.Sample_Rate
+                  else P.Scale);
                Frames : constant Natural_64 :=
                  (case Track.Codec is
                      when AAC => 1_024 * Natural_64 (Audio_Lead.History (Track)),

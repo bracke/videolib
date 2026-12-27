@@ -924,6 +924,8 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
       Verify ("A_AAC", [16#12#, 16#10#], 0);
       Verify ("A_AAC/MPEG2/MAIN", [1 => 0], 360);
       Verify ("A_AAC/MPEG4/LTP", [1 => 0], 128);
+      Verify ("A_AAC", [16#1A#, 16#10#], 2);
+      Verify ("A_AAC/MPEG4/SSR", [1 => 0], 2);
    end Long_Lead_In;
 
    ------------------------------------------------------------------------------------------------------------
@@ -1005,8 +1007,10 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
          Changed (Changed'Last - 1) := 16#22#;  --  object type 4, AAC LTP
          Check (Videolib.Audio.Decodable (With_Esds (Changed)) = Ok, "AAC LTP");
          Changed (Changed'Last - 1) := 16#1A#;  --  object type 3, AAC SSR
+         Check (Videolib.Audio.Decodable (With_Esds (Changed)) = Ok, "AAC SSR");
+         Changed (Changed'Last - 1) := 16#32#;  --  object type 6, AAC Scalable
          Check (Videolib.Audio.Decodable (With_Esds (Changed)) in Unsupported_Codec | Unsupported_Profile
-                                                                  | Unsupported_Feature, "AAC SSR is refused");
+                                                                  | Unsupported_Feature, "AAC Scalable is refused");
       end;
       Check (Videolib.Audio.Decodable (Audio_Of ("A_ALAC", ALAC)) = Malformed, "ALAC without its cookie");
       Check (Videolib.Audio.Decodable (Audio_Of ("alac", ALAC)) = Malformed, "ALAC in MP4 without its cookie");

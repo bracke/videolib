@@ -48,7 +48,7 @@ package Videolib.Internal.Audio_Lead is
 
    --  How many packets an AAC decoder needs before one it is to decode exactly: Long Term Prediction reads the last two
    --  blocks of output, and what a wrong start left there is gone after 128; the predictors of the Main profile settle
-   --  when the stream resets them, all within 300 blocks.
+   --  when the stream resets them, all within 300 blocks; the merge filter of Scalable Sampling Rate reaches back two.
    --  @param Track The track.
    --  @return The number of packets: 1 for the Low Complexity profile and for other codecs.
    function History (Track : Videolib.Tracks.Track_Info) return Positive;

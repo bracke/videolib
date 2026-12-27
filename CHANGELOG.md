@@ -12,6 +12,8 @@
   these tracks as many packets earlier as their decoder needs.
 - AAC Main and LTP audio is decoded, and AAC with coupling channels. After a seek their decoder gets the 360 or 128 blocks
   it needs to be exact, in every container; Matroska reads them from an earlier cluster.
+- AAC audio above 48 kHz, with 960-sample frames, and in the SSR profile is decoded.
+- MP4 and QuickTime: after a seek, sound above 65.5 kHz starts exactly, although the sample entry cannot state the rate.
 - `Packets.Packet_Info.Lead_In` marks packets of other tracks that end before the time a seek reached: they are there for
   their decoder only.
 - ALAC (Apple Lossless) audio in MP4, QuickTime and Matroska is decoded through audiolib, exactly.

@@ -69,11 +69,14 @@ package body Videolib.Internal.Audio_Lead is
 
       Main      : constant := Max_History;
       Long_Term : constant := 128;
+      Scalable  : constant := 2;
 
-      --  By the object type that starts an AudioSpecificConfig: 1 is Main, 4 Long Term Prediction.
+      --  By the object type that starts an AudioSpecificConfig: 1 is Main, 3 Scalable Sampling Rate, 4 Long Term
+      --  Prediction.
       function Of_Type (Setup : Byte_Array) return Positive is
         (if Setup'Length = 0 then 1
-         else (case Setup (Setup'First) / 8 is when 1 => Main, when 4 => Long_Term, when others => 1));
+         else (case Setup (Setup'First) / 8 is
+                 when 1 => Main, when 3 => Scalable, when 4 => Long_Term, when others => 1));
 
       --  The bytes of a WAVEFORMATEX before its extension.
       Format_Bytes : constant := 18;
@@ -84,6 +87,8 @@ package body Videolib.Internal.Audio_Lead is
          return Main;
       elsif Tag = "A_AAC/MPEG4/LTP" then
          return Long_Term;
+      elsif Tag in "A_AAC/MPEG2/SSR" | "A_AAC/MPEG4/SSR" then
+         return Scalable;
       end if;
       for K in Data'Range loop
          Data (K) := Track.Codec_Private.Element (Natural (K));

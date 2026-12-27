@@ -36,7 +36,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | avi | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | avi | pcm_audio | WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib |
-| avi | aac | AAC-LC, Main and LTP via audiolib: 7.35 to 48 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like |
+| avi | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like |
 | avi | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; format tag 0x0055, chunks cut anywhere |
 | avi | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; format tag 0x0050, chunks cut anywhere |
 | avi | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; format tag 0x2000 |
@@ -48,7 +48,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | matroska | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | matroska | pcm_audio | A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and float samples |
-| matroska | aac | AAC-LC, Main and LTP via audiolib: 7.35 to 48 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; A_AAC with CodecDelay and DiscardPadding applied |
+| matroska | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; A_AAC with CodecDelay and DiscardPadding applied |
 | matroska | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; A_MPEG/L3 with CodecDelay and DiscardPadding applied |
 | matroska | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; A_MPEG/L2 with CodecDelay and DiscardPadding applied |
 | matroska | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS with CodecDelay and DiscardPadding applied |
@@ -65,7 +65,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | mp4 | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | mp4 | pcm_audio | ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib |
-| mp4 | aac | AAC-LC, Main and LTP via audiolib: 7.35 to 48 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
+| mp4 | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
 | mp4 | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; mp4a with an MPEG audio object type, which also covers Layer II |
 | mp4 | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); Opus with its dOps, the pre-skip removed by the edit list |
 | mp4 | flac | RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; fLaC with dfLa |
@@ -76,7 +76,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | quicktime | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | quicktime | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | quicktime | pcm_audio | sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order) via audiolib, 1 to 8 channels |
-| quicktime | aac | AAC-LC, Main and LTP via audiolib: 7.35 to 48 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
+| quicktime | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
 | quicktime | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; .mp3, or mp4a with an MPEG audio object type |
 | quicktime | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; .mp2 |
 | quicktime | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; ac-3 with its dac3 |
@@ -437,14 +437,14 @@ through `Videolib.Packets.Create`.
   instead of its packets. Sound output stays the caller's.
 - Codecs, as audiolib verifies them: PCM, FLAC (RFC 9639), Vorbis I, Opus (RFC 6716 SILK, CELT and hybrid,
   channel mapping families 0, 1 and 255), AAC-LC, AC-3, Enhanced AC-3, ALAC, MP3 and MP2. Bindings: the `pcm_audio`, `flac`, `opus`,
-  `vorbis`, `aac`, `ac3`, `eac3`, `alac`, `mp3` and `mp2` rows of the table above. Each has an independent sample written offline by FFmpeg 6.1.1 (48 files in
+  `vorbis`, `aac`, `ac3`, `eac3`, `alac`, `mp3` and `mp2` rows of the table above. Each has an independent sample written offline by FFmpeg 6.1.1 (49 files in
   tests/fixtures/interop/audio/): PCM, FLAC and ALAC decode exactly to the source signal, Opus and Vorbis within
   2**-14 of libopus 1.4 and libvorbis 1.3.7, with the same length, and AAC within 2**-14 of FFmpeg's decoder.
   AC-3 decoders each draw random noise for coefficients without bits, so those samples are compared by the root mean
   square difference, within 2**-9.
 - AAC: the encoder's delay is removed by the edit list or the CodecDelay; the padding of the last block stays.
   The Main and LTP profiles predict from earlier blocks: a seek gives their decoder 360 or 128 of them before the time
-  reached, so the sound after it is that of a linear decode. SSR, 960-sample frames and rates above 48 kHz are refused.
+  reached, so the sound after it is that of a linear decode; SSR needs 2.
   HE-AAC signalled explicitly is refused; signalled compatibly, its AAC-LC part is decoded, without the upper
   frequencies. No patent licence is included (docs/CODEC_REVIEW.md).
 - AC-3: the dynamic range words are applied, dialogue normalisation is not. The encoder's delay is removed as for AAC.
