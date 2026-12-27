@@ -1,3 +1,4 @@
+with Ada.Numerics.Long_Elementary_Functions;
 with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Real_Time;
@@ -26,6 +27,8 @@ with Videolib_Fixtures.Matroska;
 with Videolib_Fixtures.Matroska_Set;
 
 package body Videolib.Testing.Test_Audio is
+
+   function Sqrt (X : Long_Float) return Long_Float renames Ada.Numerics.Long_Elementary_Functions.Sqrt;
 
    use Videolib.Testing.Support;
    use type Ada.Streams.Stream_Element_Offset;
@@ -89,7 +92,19 @@ package body Videolib.Testing.Test_Audio is
          when Audio.FLAC_Codec => FLAC,
          when Audio.Opus_Codec => Opus,
          when Audio.Vorbis_Codec => Vorbis,
-         when Audio.AAC_Codec => AAC);
+         when Audio.AAC_Codec => AAC,
+         when Audio.AC3_Codec => AC3,
+         when Audio.EAC3_Codec => EAC3,
+         when Audio.ALAC_Codec => ALAC,
+         when Audio.MP3_Codec => MP3,
+         when Audio.MP2_Codec => MP2);
+
+   --  Whether every decoder draws noise of its own for this encoding (AC-3 coefficients without bits).
+   function Noisy (Item : Audio.Case_Info) return Boolean is (Item.Audio in Audio.AC3_Codec | Audio.EAC3_Codec);
+
+   --  Whether each packet of the encoding overlaps the next one, so that a seek starts one packet earlier.
+   function Overlaps (Item : Audio.Case_Info) return Boolean is
+     (Item.Audio in Audio.AAC_Codec | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.MP3_Codec | Audio.MP2_Codec);
 
    --  Decoded samples, channel-major, with the timeline of the packets that gave them.
    package Sample_Vectors is new Ada.Containers.Vectors (Natural, Long_Float);
@@ -223,6 +238,8 @@ package body Videolib.Testing.Test_Audio is
    --  How far the decoded samples are from a case's oracle; Long_Float'Last when the lengths differ.
    function Distance (Item : Audio.Case_Info; Got : Decoded; Oracle : Bytes_Access) return Long_Float is
       Worst : Long_Float := 0.0;
+      Error : Long_Float;
+      Sum   : Long_Float;
       Total : constant Natural :=
         (if Item.Oracle = Audio.Exact then Audio.Frame_Count (Item) else Oracle'Length / (4 * Item.Channels));
    begin
@@ -233,12 +250,19 @@ package body Videolib.Testing.Test_Audio is
          declare
             C : constant Positive := Mask_Order (Got.Format, K);
          begin
+            Sum := 0.0;
             for N in 0 .. Total - 1 loop
-               Worst := Long_Float'Max
-                 (Worst, abs (Got.Samples (C).Element (N)
-                              - (if Item.Oracle = Audio.Exact then Audio.Stored (Item.Audio, K, N)
-                                 else F32 (Oracle.all, Item.Channels, K, N + 1))));
+               Error := Got.Samples (C).Element (N)
+                 - (if Item.Oracle = Audio.Exact then Audio.Stored (Item.Audio, K, N)
+                    else F32 (Oracle.all, Item.Channels, K, N + 1));
+               Sum := Sum + Error ** 2;
+               if not Noisy (Item) then
+                  Worst := Long_Float'Max (Worst, abs Error);
+               end if;
             end loop;
+            if Noisy (Item) then
+               Worst := Long_Float'Max (Worst, Sqrt (Sum / Long_Float (Total)));
+            end if;
          end;
       end loop;
       return Worst;
@@ -286,7 +310,8 @@ package body Videolib.Testing.Test_Audio is
                             Tag & ": format" & Got.Format.Sample_Rate'Image & Got.Format.Channels'Image);
                      if Ada.Strings.Unbounded.Length (Got.Failure) = 0 then
                         Worst := Distance (Item, Got, Oracle);
-                        Check (Worst <= (if Item.Oracle = Audio.Exact then 0.0 else Audio.Tolerance),
+                        Check (Worst <= (if Item.Oracle = Audio.Exact then 0.0
+                                         elsif Noisy (Item) then Audio.Noise_Tolerance else Audio.Tolerance),
                                Tag & ": decoded" & Frame_Total (Got)'Image & " frames, worst difference"
                                & Worst'Image);
                         --  The timeline: the first returned sample is at its case's time and every packet
@@ -583,8 +608,9 @@ package body Videolib.Testing.Test_Audio is
                                      Got.Samples (Ch).Element (N) = Ref.Samples (Ch).Element (N))),
                       Tag & ": the samples of the reader path," & Frame_Total (Got)'Image & " frames");
                PB.Close (S);
-               --  AAC selected after Open, which starts the track as a seek does: the block before time 0 leads in.
-               if Item.Audio = Audio.AAC_Codec and then Item.Box /= Audio.Matroska_File then
+               --  AAC and AC-3 selected after Open, which starts the track as a seek does: the block before time 0
+               --  leads in.
+               if Overlaps (Item) and then Item.Box /= Audio.Matroska_File then
                   PB.Open_Memory (S, Data.all, Status, (PB.Default_Options with delta Mode => Mode),
                                   Time => C'Unchecked_Access);
                   Check_Status (Status, Ok, Tag & ": open for a later selection");
@@ -665,14 +691,18 @@ package body Videolib.Testing.Test_Audio is
                   Check (G = PB.Audio_Generation (S), Tag & ": of the new generation");
                   --  The first packet delivered after a seek starts at or before the target and within the
                   --  80 ms an Opus pre-roll needs.
-                  --  Matroska continues with the blocks after the landing, the first of which leads in for AAC.
-                  Check (Start <= Target + (if Item.Audio = Audio.AAC_Codec and then Item.Box = Audio.Matroska_File
-                                            then 50 * Ms else 25 * Ms)
+                  --  Matroska continues with the blocks after the landing, the first of which leads in for AAC and
+                  --  AC-3.
+                  Check (Start <= Target + (if Overlaps (Item) and then Item.Box = Audio.Matroska_File
+                                            then 75 * Ms
+                                            elsif Item.Audio = Audio.ALAC_Codec and then Item.Box = Audio.Matroska_File
+                                            then 86 * Ms  --  a packet of 4096 samples
+                                            else 25 * Ms)
                          and then Start >= Target - 100 * Ms,
                          Tag & ": first sample after the seek at" & Start'Image);
-                  --  Lossless and AAC samples equal the reader path's at their media time, within the 1 ms resolution
-                  --  of Matroska timestamps.
-                  if Item.Oracle = Audio.Exact or else Item.Audio = Audio.AAC_Codec then
+                  --  Lossless, AAC and AC-3 samples equal the reader path's at their media time, within the 1 ms
+                  --  resolution of Matroska timestamps.
+                  if Item.Oracle = Audio.Exact or else Overlaps (Item) then
                      declare
                         At_Time : constant Integer :=
                           Integer ((Long_Long_Integer (Start - Ref.First) * Long_Long_Integer (Item.Rate)
@@ -727,8 +757,29 @@ package body Videolib.Testing.Test_Audio is
       D.Configure (Video, Status);
       Check_Status (Status, Invalid_Argument, "configure with a video track");
       Check (not D.Is_Configured, "not configured");
-      Check (Videolib.Audio.Decodable (Audio_Of ("A_MPEG/L3", MP3)) = Unsupported_Codec, "MP3 is refused");
-      Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", MP3)) = Unsupported_Codec, "MP3 in MP4 is refused");
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_DTS", Other_Audio)) = Unsupported_Codec, "DTS is refused");
+      Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", Other_Audio)) = Unsupported_Codec,
+             "another codec in mp4a is refused");
+      --  MPEG audio needs no configuration, whatever its container calls it.
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_MPEG/L3", MP3)) = Ok
+             and then Videolib.Audio.Decodable (Audio_Of ("A_MPEG/L2", MP2)) = Ok
+             and then Videolib.Audio.Decodable (Audio_Of ("mp4a", MP3)) = Ok
+             and then Videolib.Audio.Decodable (Audio_Of (".mp3", MP3)) = Ok
+             and then Videolib.Audio.Decodable (Audio_Of (".mp2", MP2)) = Ok
+             and then Videolib.Audio.Decodable
+               (Audio_Of ("ms" & Character'Val (0) & Character'Val (16#55#), MP3)) = Ok, "MPEG audio");
+      --  In AVI its blocks need not hold whole frames.
+      declare
+         AVI_Track : Videolib.Tracks.Track_Info := Audio_Of ("wFormatTag 0x0055", MP3);
+         --  WAVE_FORMAT_MPEGLAYER3, 2 channels, 48 kHz, 16000 bytes per second, block alignment 1, 0 bits.
+         Format    : constant Byte_Array (1 .. 18) :=
+           [16#55#, 0, 2, 0, 16#80#, 16#BB#, 0, 0, 16#80#, 16#3E#, 0, 0, 1, 0, 0, 0, 0, 0];
+      begin
+         for B of Format loop
+            AVI_Track.Codec_Private.Append (B);
+         end loop;
+         Check (Videolib.Audio.Decodable (AVI_Track) = Unsupported_Codec, "MP3 in AVI is refused");
+      end;
       --  AAC needs its configuration, and only the Low Complexity profile is decoded.
       Check (Videolib.Audio.Decodable (Audio_Of ("A_AAC", AAC)) = Malformed, "A_AAC without a configuration");
       Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", AAC)) = Malformed, "mp4a without an esds");
@@ -759,7 +810,12 @@ package body Videolib.Testing.Test_Audio is
          Check (Videolib.Audio.Decodable (With_Esds (Changed)) in Unsupported_Codec | Unsupported_Profile
                                                                   | Unsupported_Feature, "AAC Main is refused");
       end;
-      Check (Videolib.Audio.Decodable (Audio_Of ("A_AC3", AC3)) = Unsupported_Codec, "AC-3 is refused");
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_ALAC", ALAC)) = Malformed, "ALAC without its cookie");
+      Check (Videolib.Audio.Decodable (Audio_Of ("alac", ALAC)) = Malformed, "ALAC in MP4 without its cookie");
+      --  AC-3 needs no configuration when the container gives the rate and the channels; Opus in MP4 needs its dOps.
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_AC3", AC3)) = Ok, "A_AC3 without a configuration");
+      Check (Videolib.Audio.Decodable (Audio_Of ("ec-3", EAC3)) = Ok, "ec-3 without a dec3");
+      Check (Videolib.Audio.Decodable (Audio_Of ("Opus", Opus)) = Malformed, "Opus in MP4 without a dOps");
       Check (Videolib.Audio.Decodable (Audio_Of ("", Other_Audio)) = Unsupported_Codec, "no identifier");
       --  An Opus track without its identification header is damaged.
       Check (Videolib.Audio.Decodable (Audio_Of ("A_OPUS", Opus)) = Malformed, "A_OPUS without OpusHead");

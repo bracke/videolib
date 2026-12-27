@@ -12,8 +12,8 @@
 | Tests | 224 passed; 206 in the build without the AVC decoder |
 | Library kinds | `static`, `static-pic` and `relocatable` build with the whole closure (DEPENDENCIES.md) |
 | SPARK proof scope, fuzz smoke, support truth, public documentation, dependency review | passing, as lanes of `check_all` |
-| Line coverage | 93.54 % (minimum 90 %, TESTING.md), measured before AAC audio was added and not repeated since |
-| CI (`.github/workflows/ci.yml`: Linux, Windows, macOS) | revision ea7024b, before AVC and AAC, passed on all three. The runs of 3d8c22f (AVC) and 2b7d4f4 (AVC and AAC) had not finished on every platform when this was written |
+| Line coverage | 93.54 % (minimum 90 %, TESTING.md), measured before AAC, AC-3, ALAC, MP3 and MP2 audio were added and not repeated since |
+| CI (`.github/workflows/ci.yml`: Linux, Windows, macOS) | revision 2b7d4f4, with AVC and AAC, passed on all three. AC-3, Opus in MP4, ALAC, MP3 and MP2 have not run in CI |
 | Benchmarks | BENCHMARKS.md marks 7 of its targets as missed, all at 1080p. The record predates the overlapped VP8 and VP9 loop filters, and AVC has no dataset |
 
 ## Open release obligations
@@ -21,7 +21,7 @@
 - **Dependencies:** replace the path pins of imagelib, jpeglib, giflib, audiolib, zlib and textrender by released
   versions or pinned revisions, and build from a clean checkout without the sibling directories. The local zlib and
   textrender checkouts are newer than the reviewed revisions of DEPENDENCIES.md.
-- **Codec review:** the owner's approval for distributing the AVC and AAC decoders is open, and so is the question
+- **Codec review:** the owner's approval for distributing the AVC, AAC, AC-3, ALAC, MP3 and MP2 decoders is open, and so is the question
   whether the notice of 3GPP TS 26.410 restricts its use as a reference for AAC. The reviews of the other codecs are
   not recorded (CODEC_REVIEW.md).
 - **Benchmarks:** record the current revision on an otherwise idle machine; the owner then accepts the missed targets or

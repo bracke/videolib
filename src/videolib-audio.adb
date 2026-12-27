@@ -1,13 +1,13 @@
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Audiolib;
+with Videolib.Internal.Audio_Lead;
 with Videolib.Timestamps;
 
 package body Videolib.Audio is
 
    use type Byte;
    use type Byte_Offset;
-   use type Audiolib.Codec_Id;
    use type Audiolib.Descriptions.Sample_Kind;
    use type Videolib.Tracks.Track_Kind;
 
@@ -16,6 +16,9 @@ package body Videolib.Audio is
    --  audiolib's statuses carry the names of videolib's.
    function To_Status (Status : Audiolib.Status_Code) return Status_Code is
      (Status_Code'Value (Audiolib.Status_Code'Image (Status)));
+
+   --  A QuickTime sample entry that names the WAVE format of MP3.
+   MS_MP3 : constant String := "ms" & Character'Val (0) & Character'Val (16#55#);
 
    function Starts_With (Text, Prefix : String) return Boolean is
      (Text'Length >= Prefix'Length and then Text (Text'First .. Text'First + Prefix'Length - 1) = Prefix);
@@ -121,13 +124,15 @@ package body Videolib.Audio is
       if Track.Kind /= Videolib.Tracks.Audio_Track then
          Status := Invalid_Argument;
          return;
-      elsif Id = "" or else (Id = "mp4a" and then Track.Codec /= AAC) then
-         --  "mp4a" covers every MPEG-4 elementary stream, MP3 included; the container found out which it is.
+      elsif Id = "" or else (Id = "mp4a" and then Track.Codec not in AAC | MP3) then
+         --  "mp4a" covers every MPEG-4 elementary stream; the container found out which it is.
          Status := Unsupported_Codec;
          return;
       end if;
       Audiolib.Decoders.From_Container
-        (Identifier   => Id,
+        --  Every layer of MPEG audio is decoded under one name.
+        (Identifier   => (if (Id = "mp4a" and then Track.Codec = MP3) or else Id = ".mp2" or else Id = MS_MP3
+                          then ".mp3" else Id),
          Private_Data => (if Id = "mp4a" then Specific_Configuration (Private_Bytes (Track))
                           else Private_Bytes (Track)),
          Sample_Rate  => (if Track.Audio.Rate_Known and then Track.Audio.Sample_Rate <= Natural_64 (Natural'Last)
@@ -196,7 +201,10 @@ package body Videolib.Audio is
       Item.Anchor_Ns := 0;
       Item.Anchor_Frames := 0;
       Item.Continuing := False;
-      Item.Lead_In := False;
+      Item.Lead_In := 0;
+      Item.Lead_Packets :=
+        Videolib.Internal.Audio_Lead.Lead_Of
+          (Track.Codec, Natural_64 (Item.Rate), Item.Core.Description.Channels = 1).Packets;
       Item.Configured := True;
    end Configure;
 
@@ -308,12 +316,16 @@ package body Videolib.Audio is
       Begin_Ns := Tick (Time_Of (Begin_Frame));
       Item.Anchor_Frames := Begin_Frame + Wide (Total);
       Item.Continuing := True;
-      if Item.Lead_In then
-         Item.Lead_In := False;
+      if Item.Lead_In > 0 then
          if Begin_Ns > 0 then
+            --  A frame whose data started before the lead is not a complete one.
+            if not Audiolib.Diagnostics.Contains (Item.Diags, Audiolib.Diagnostics.Mpeg_Missing_Data) then
+               Item.Lead_In := Item.Lead_In - 1;
+            end if;
             Samples.Set_Frames (0);
             return;
          end if;
+         Item.Lead_In := 0;
       end if;
 
       --  Discard_Padding, then everything before time 0.
@@ -344,7 +356,7 @@ package body Videolib.Audio is
    begin
       if Item.Configured then
          Item.Core.Reset;
-         Item.Lead_In := Item.Core.Description.Codec = Audiolib.AAC;
+         Item.Lead_In := Item.Lead_Packets;
       end if;
       Item.Anchor_Ns := 0;
       Item.Anchor_Frames := 0;

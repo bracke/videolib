@@ -107,6 +107,10 @@ procedure Make_Audio_Samples is
          when Audio.AAC_Codec =>
             Add ("-b:a"); Add (if Item.Channels = 6 then "256k" else "128k");
             Add ("-aac_pns"); Add ("0");
+         when Audio.AC3_Codec | Audio.EAC3_Codec =>
+            Add ("-b:a"); Add (if Item.Channels = 6 then "448k" else "192k");
+         when Audio.MP3_Codec | Audio.MP2_Codec =>
+            Add ("-b:a"); Add (if Item.Rate < 32_000 then "48k" elsif Item.Channels = 1 then "96k" else "128k");
          when Audio.FLAC_Codec =>
             Add ("-compression_level"); Add ("8");
             Add ("-strict"); Add ("experimental");
@@ -127,11 +131,22 @@ procedure Make_Audio_Samples is
          Args.Clear;
          Add ("-hide_banner"); Add ("-loglevel"); Add ("error"); Add ("-y");
          Add ("-c:a"); Add (if Item.Audio = Audio.Opus_Codec then "libopus"
-                           elsif Item.Audio = Audio.AAC_Codec then "aac" else "libvorbis");
+                           elsif Item.Audio = Audio.AAC_Codec then "aac"
+                           elsif Item.Audio = Audio.AC3_Codec then "ac3"
+                           elsif Item.Audio = Audio.EAC3_Codec then "eac3"
+                           elsif Item.Audio = Audio.MP3_Codec then "mp3float"
+                           elsif Item.Audio = Audio.MP2_Codec then "mp2float" else "libvorbis");
          Add ("-i"); Add (Output); Add ("-map"); Add ("0:a"); Add ("-c:a"); Add ("pcm_f32le");
-         if Item.Audio = Audio.AAC_Codec and then Item.Box = Audio.Matroska_File then
-            --  FFmpeg removes a Matroska CodecDelay for Opus only; the encoder's delay is one block.
-            Add ("-af"); Add ("atrim=start_sample=1024");
+         if Item.Audio in Audio.AAC_Codec | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.MP3_Codec | Audio.MP2_Codec
+           and then Item.Box = Audio.Matroska_File
+         then
+            --  FFmpeg removes a Matroska CodecDelay for Opus only.
+            Add ("-af"); Add ("atrim=start_sample="
+                                & (case Item.Audio is
+                                      when Audio.AAC_Codec => "1024",
+                                      when Audio.MP3_Codec => "1105",
+                                      when Audio.MP2_Codec => "481",
+                                      when others => "256"));
          end if;
          Add ("-f"); Add ("f32le"); Add (Target & "/" & Audio.Oracle_Name (Item));
          Run ("decode " & Item.Name.all, Args);

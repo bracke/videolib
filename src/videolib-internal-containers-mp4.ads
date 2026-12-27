@@ -1,4 +1,5 @@
 with Ada.Containers.Vectors;
+with Videolib.Internal.Audio_Lead;
 with Videolib.Packets;
 with Videolib.Timestamps;
 
@@ -166,8 +167,10 @@ package Videolib.Internal.Containers.MP4 is
       Signed_Ctts : Boolean := False;
       Base        : Videolib.Timestamps.Time_Base := Videolib.Timestamps.Seconds;
       Shift       : Tick := 0;
-      --  How much earlier than the landing a seek starts this track: one block for AAC, whose blocks overlap.
+      --  How much earlier than the landing a seek starts this track: one packet for AAC and AC-3, whose blocks
+      --  overlap. For MPEG audio, Lead tells it exactly, and Lead_In is what a movie fragment uses.
       Lead_In     : Tick := 0;
+      Lead        : Audio_Lead.Lead;
       Framing     : Videolib.Packets.Payload_Framing := Videolib.Packets.Unframed;
       Next        : Cursor;
       --  Movie fragments.

@@ -37,9 +37,43 @@ decoder, `Optional` without.
 | Source of the code | audiolib, written in Ada; the 3GPP TS 26.410 source was read as the specification (owner decision 2026-12-27) and neither copied nor committed. Whether its copyright notice restricts such use has not been reviewed |
 | In the default build | **Yes**, with no option to leave it out |
 | Patent licence included | **None** |
-| Patents | Secondary sources describe those on AAC-LC as expired in the United States; nothing definite was found for Europe. Not checked for any country |
+| Patents | Secondary sources disagree: some describe those on AAC-LC as expired in the United States, a forum estimate expects the last in 2028, and Via LA's licence pool still lists AAC-LC. Nothing definite was found for Europe. Not checked for any country |
 | HE-AAC | Not implemented |
 | Test data | Three committed samples of this project's own signal, encoded offline; ISO's conformance streams are fetched by audiolib's tests |
+| Owner's approval for distribution | **Open** |
+
+## AC-3 and Enhanced AC-3
+
+| Question | Record |
+|---|---|
+| Source of the code | audiolib, written in Ada from the public specification ETSI TS 102 366 |
+| In the default build | **Yes**, with no option to leave them out |
+| Patent licence included | **None** |
+| Patents | Secondary sources describe those on AC-3 as expired in March 2017, and the last known United States patent on Enhanced AC-3 as expired in January 2026. Not checked for any country |
+| Names | "Dolby" and "Dolby Digital" are trademarks; videolib does not use them |
+| Test data | Six committed samples of this project's own signal, encoded offline; published streams are fetched by audiolib's tests |
+| Owner's approval for distribution | **Open** |
+
+## ALAC
+
+| Question | Record |
+|---|---|
+| Source of the code | audiolib, written in Ada; Apple's published source (Apache License 2.0) was read as the specification (owner decision 2026-12-27) and neither copied nor committed |
+| In the default build | **Yes**, with no option to leave it out |
+| Patent licence included | **None** |
+| Patents | The licence of Apple's source includes a patent licence for that source; whether it extends to an independent implementation is not established. Not checked for any country |
+| Test data | Three committed samples of this project's own signal, encoded offline |
+| Owner's approval for distribution | **Open** |
+
+## MP3 and MP2 (MPEG audio)
+
+| Question | Record |
+|---|---|
+| Source of the code | audiolib, written in Ada; minimp3 (CC0 1.0) was read as the description of the format, because ISO/IEC 11172-3 and 13818-3 are not freely available, and neither copied nor committed |
+| In the default build | **Yes**, with no option to leave it out |
+| Patent licence included | **None** |
+| Patents | The known patents on MP3 are generally considered expired since 2017; MP2 is older. This is from secondary sources and was not checked for any country |
+| Test data | Five committed samples of this project's own signal, encoded offline by LAME and FFmpeg |
 | Owner's approval for distribution | **Open** |
 
 ## Other codecs

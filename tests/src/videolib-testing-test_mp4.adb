@@ -2105,6 +2105,73 @@ package body Videolib.Testing.Test_MP4 is
       end loop;
    end VP_In_MP4;
 
+   --  A seek starts an MPEG audio track as many packets earlier as its bit reservoir and filters need.
+   procedure Audio_Lead_In (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+
+      function One_Byte (I : Positive) return Natural is (1 + I mod 3);
+
+      --  The first audio packet after a seek of the video track to Target seconds, counted from 0.
+      function First_Packet
+        (Format : String; Channels, Rate, Size, Frames : Positive; Target : Natural; Edited : Boolean) return Integer
+      is
+         A    : F4.Track_Spec := Audio_Spec (1);
+         V    : constant F4.Track_Spec :=
+           Video_Spec (10, One_Byte'Access, Scale => 1_000, Duration => 1_000, Sync_Each => 1);
+         R    : Readers.Reader;
+         S    : Status_Code;
+         P    : Videolib.Packets.Packet;
+         Land : Readers.Seek_Result;
+      begin
+         A.Sample_Entry := F4.Sound_Entry (Format, Channels, 16, Rate);
+         A.Timescale := Rate;
+         A.Samples.Clear;
+         for I in 0 .. 10 * Rate / Frames loop
+            declare
+               Content : Builder := Payload (0, Size - 1);
+            begin
+               Content.U8 (I mod 256);
+               A.Samples.Append (Smp (Content, Frames));
+            end;
+         end loop;
+         if Edited then
+            A.Edits.Append (F4.Edit'(Duration => 9_000, Media_Time => 1_105, others => <>));
+         end if;
+         Readers.Open_Memory (R, F4.Build (Movie (Two (V, A), Brand => "qt  ")).File.To_Array,
+                              (Readers.Default_Options with delta Include_Audio => True), Defaults, S);
+         Check_Status (S, Ok, Format & ": open");
+         Readers.Seek (R, Readers.Selected_Video (R), Tick (Target) * 1_000_000_000, Readers.Previous_Sync, Land, S);
+         Check_Status (S, Ok, Format & ": seek");
+         loop
+            Readers.Next_Packet (R, P, S);
+            exit when S /= Ok or else Videolib.Packets.Info (P).Track /= Readers.Selected_Video (R);
+         end loop;
+         Check_Status (S, Ok, Format & ": an audio packet");
+         return Integer (Videolib.Packets.Payload (P) (Videolib.Packets.Payload (P)'Last));
+      end First_Packet;
+
+      procedure Expect
+        (Format : String; Channels, Rate, Size, Frames : Positive; Target, Want : Natural; Edited : Boolean := False)
+      is
+         Got : constant Integer := First_Packet (Format, Channels, Rate, Size, Frames, Target, Edited);
+      begin
+         Check (Got = Want mod 256, Format & Rate'Image & Size'Image & Target'Image & ": from packet" & Got'Image
+                & ", not" & Natural'Image (Want mod 256));
+      end Expect;
+   begin
+      --  The packet that covers the target; one that is dropped; and those with 511 or 255 bytes of data.
+      Expect (".mp3", 2, 44_100, 417, 1_152, 4, Want => 153 - 1 - 2);
+      Expect (".mp3", 2, 48_000, 960, 1_152, 4, Want => 166 - 1 - 1);
+      Expect (".mp3", 1, 44_100, 104, 1_152, 4, Want => 153 - 1 - 7);
+      Expect (".mp3", 1, 22_050, 52, 576, 4, Want => 153 - 2 - 7);
+      Expect (".mp2", 2, 48_000, 576, 1_152, 4, Want => 166 - 1);
+      Expect ("sowt", 2, 48_000, 4, 1, 4, Want => 192_000);
+      --  At the start, everything; also the packets of the encoder's delay, which are before time 0.
+      Expect (".mp3", 1, 22_050, 52, 576, 0, Want => 0);
+      Expect (".mp3", 2, 48_000, 960, 576, 0, Want => 0, Edited => True);
+      Expect (".mp2", 1, 24_000, 192, 576, 0, Want => 0, Edited => True);
+   end Audio_Lead_In;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -2134,6 +2201,7 @@ package body Videolib.Testing.Test_MP4 is
                         "M17-01 fragmented MPEG conformance files against their reference dumps and tfra boxes");
       Register_Routine (T, Fragment_Tests.Forward_And_Invalid'Access,
                         "M17-02 forward-only fragments, missing init and defaults, media data, overflow, protection");
+      Register_Routine (T, Audio_Lead_In'Access, "M7-02 seeks lead MPEG audio tracks in");
       Register_Routine (T, Fragment_Tests.Seeking'Access,
                         "M17-03 seeking by the fragment scan with a verified sidx, AVC order across fragments");
       Register_Routine (T, Fragment_Tests.Conformance_Seeks'Access,

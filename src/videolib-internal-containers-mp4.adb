@@ -1567,8 +1567,10 @@ package body Videolib.Internal.Containers.MP4 is
                   Track.Codec := EAC3;
                elsif Format = "alac" then
                   Track.Codec := ALAC;
-               elsif Format in ".mp3" then
+               elsif Format in ".mp3" | "ms" & Character'Val (0) & Character'Val (16#55#) then
                   Track.Codec := MP3;
+               elsif Format = ".mp2" then
+                  Track.Codec := MP2;
                elsif Format in "lpcm" | "sowt" | "twos" | "raw " | "in24" | "in32" | "fl32" | "fl64" | "ipcm" | "fpcm"
                then
                   Track.Codec := PCM_Audio;
@@ -2073,11 +2075,21 @@ package body Videolib.Internal.Containers.MP4 is
             end if;
          end if;
 
-         if Track.Codec = AAC and then P.Scale > 0 and then Track.Audio.Rate_Known then
+         if Track.Codec in AAC | AC3 | EAC3 | MP2 | MP3 and then P.Scale > 0 and then Track.Audio.Rate_Known then
             declare
-               Rate : constant Natural_64 := Natural_64'Max (1, Track.Audio.Sample_Rate);
+               Rate   : constant Natural_64 := Natural_64'Max (1, Track.Audio.Sample_Rate);
+               Frames : constant Natural_64 :=
+                 (case Track.Codec is
+                     when AAC => 1_024,
+                     when MP2 => 1_152,
+                     when MP3 => 3 * 1_152,
+                     when others => 1_536);
             begin
-               S.Lead_In := Tick ((1_024 * P.Scale + Rate - 1) / Rate);
+               S.Lead_In := Tick ((Frames * P.Scale + Rate - 1) / Rate);
+               if Track.Codec in MP2 | MP3 then
+                  S.Lead := Audio_Lead.Lead_Of
+                    (Track.Codec, Rate, Mono => Track.Audio.Channels_Known and then Track.Audio.Channels = 1);
+               end if;
             end;
          end if;
 
@@ -2725,6 +2737,9 @@ package body Videolib.Internal.Containers.MP4 is
    --  Seeking
 
    --  The first sample of S whose decode time (with the edit shift) is at or after Target, or S.Samples.
+   --  The packets before time 0 that a seek near the start of an MPEG audio track goes back over at most.
+   Edge_Packets : constant := 16;
+
    procedure First_At
      (Env        : in out Environment;
       S          : in out Track_State;
@@ -2918,7 +2933,8 @@ package body Videolib.Internal.Containers.MP4 is
          Landed := Videolib.Timestamps.At_Tick (Best.Time);
       end;
       --  The other tracks continue from the sample that covers the landing time (an audio packet that is
-      --  playing at it), or from the first one after it. AAC starts one block earlier.
+      --  playing at it), or from the first one after it. AAC, AC-3 and MPEG
+      --  audio start some packets earlier.
       for I in 1 .. Natural (D.Tracks.Length) loop
          if I /= Natural (Track) and then D.Tracks (I).Usable then
             declare
@@ -2930,13 +2946,44 @@ package body Videolib.Internal.Containers.MP4 is
                if Status /= Ok then
                   Local := 0;
                end if;
-               Local := Local - O.Lead_In;
                if O.Samples > 0 then
-                  First_At (Env, O, Local, Found, Status, Containing => True);
+                  First_At
+                    (Env, O, (if Audio_Lead.Needed (O.Lead) then Local else Local - O.Lead_In), Found, Status,
+                     Containing => True);
                   if Status /= Ok then
                      return;
                   end if;
+                  if Found < O.Samples then
+                     declare
+                        Lead     : Audio_Lead.Lead := O.Lead;
+                        Size     : Natural_64;
+                        After_0  : Natural_64;
+                     begin
+                        while Audio_Lead.Needed (Lead) and then Found > 0 loop
+                           Found := Found - 1;
+                           Sample_Size (Env, O, Found, Size, Status);
+                           if Status = Ok then
+                              Work_Budget.Charge (Env.Work, 1, Status);
+                           end if;
+                           if Status /= Ok then
+                              return;
+                           end if;
+                           Audio_Lead.Take (Lead, Size);
+                        end loop;
+                        if Audio_Lead.Needed (O.Lead) and then Found in 1 .. Edge_Packets then
+                           --  Audio_Decoder delivers what begins at or before time 0 as the start of the track, so
+                           --  the few packets of an encoder's delay are given from the first one on.
+                           First_At (Env, O, 1, After_0, Status);
+                           if Status /= Ok then
+                              return;
+                           elsif Found < After_0 then
+                              Found := 0;
+                           end if;
+                        end if;
+                     end;
+                  end if;
                end if;
+               Local := Local - O.Lead_In;
                if Found < O.Samples then
                   declare
                      C : Cursor;

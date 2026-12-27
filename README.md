@@ -10,8 +10,8 @@ What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPP
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video; AVI with raw video,
 Motion JPEG and AVC (H.264); GIF animations; Matroska with raw video, Motion JPEG, VP8, VP9, AVC and FFV1; WebM and IVF
 with VP8 and VP9; MP4 with Motion JPEG, VP8, VP9 and AVC; QuickTime with raw RGB, Motion JPEG and AVC. Audio tracks
-(PCM, FLAC, Vorbis, Opus, AAC-LC) are decoded too, and there are RGBA rendering, frame-exact seeking and stepping,
-thumbnails, headless playback, subtitles and fragmented MP4. Read the patent notes below before you ship AVC or AAC.
+(PCM, FLAC, ALAC, Vorbis, Opus, AAC-LC, AC-3, E-AC-3, MP3, MP2) are decoded too, and there are RGBA rendering, frame-exact seeking and stepping,
+thumbnails, headless playback, subtitles and fragmented MP4. Read the patent notes below before you ship AVC, AAC or AC-3.
 HEVC and AV1 are not decoded yet; MPEG-1/2 video will not be.
 
 ## What it does now
@@ -38,7 +38,7 @@ HEVC and AV1 are not decoded yet; MPEG-1/2 video will not be.
   lazy sample tables of any size, movie box first or last,
   signed composition offsets, simple edit lists, orientation, aspect and colour, and the packets of every
   track, decoding Motion JPEG, VP8, VP9 and AVC in MP4 and raw RGB, Motion JPEG and AVC in QuickTime. Tracks of other
-  codecs beside a playable one (HEVC, AC-3, ...) are delivered as packets with their configuration, never decoded.
+  codecs beside a playable one (HEVC, HE-AAC, ...) are delivered as packets with their configuration, never decoded.
 - Decodes VP8 (RFC 6386, versions 0 to 3) from IVF, WebM, Matroska and MP4: every frame type and prediction mode,
   golden and altref references, hidden frames, segmentation, loop filter, token partitions and size changes,
   bit-exact on the WebM project's 61 test vectors.
@@ -56,7 +56,7 @@ HEVC and AV1 are not decoded yet; MPEG-1/2 video will not be.
   (`Videolib.Subtitles`), and hands the packets of a selected audio track, with a caller-driven audio clock,
   to an external audio consumer.
 - Decodes audio tracks through [audiolib](https://github.com/bracke/audiolib) (`Videolib.Audio`,
-  `Playback.Next_Audio_Samples`): PCM, FLAC, Vorbis, Opus and AAC-LC from Matroska, WebM, AVI, MP4 and QuickTime,
+  `Playback.Next_Audio_Samples`): PCM, FLAC, ALAC, Vorbis, Opus, AAC-LC, AC-3, E-AC-3, MP3 and MP2 from Matroska, WebM, AVI, MP4 and QuickTime,
   on the media timeline (codec delay and discard padding applied). Sound output is the application's;
   `play_video FILE --audio-wav OUT.wav` decodes while playing and writes the audio as WAV.
 - Seeks frame-exactly (or to the nearest frame, or a sync point), steps forward and backward, and makes
@@ -114,10 +114,10 @@ end Show;
 [docs/QUICKSTART.md](docs/QUICKSTART.md) walks through the API; `examples/src/inspect_video.adb` is a
 complete headless program (`alr --chdir=examples build && examples/bin/inspect_video FILE`).
 
-## AVC (H.264) and AAC
+## AVC (H.264), AAC and AC-3
 
-The MIT licence covers the code of the AVC and AAC decoders, but **no patent licence** comes with them. Read
-[docs/CODEC_REVIEW.md](docs/CODEC_REVIEW.md) before you ship them. AAC has no build option. To leave the
+The MIT licence covers the code of the AVC, AAC and AC-3 decoders, but **no patent licence** comes with them. Read
+[docs/CODEC_REVIEW.md](docs/CODEC_REVIEW.md) before you ship them. AAC and AC-3 have no build option. To leave the
 AVC decoder out, set the option in the `alire.toml` of your crate:
 
 ```toml

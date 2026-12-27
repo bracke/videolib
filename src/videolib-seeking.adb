@@ -1,3 +1,4 @@
+with Videolib.Internal.Audio_Lead;
 with Videolib.Metadata;
 
 package body Videolib.Seeking is
@@ -110,22 +111,40 @@ package body Videolib.Seeking is
       Item.Side_Bytes := Item.Side_Bytes + Videolib.Packets.Size (Packet);
    end Keep;
 
-   --  After a seek or a backward step: drop side packets that end at or before the frame found, except the last such
-   --  packet of an AAC track: its block overlaps the next one, which cannot be decoded completely without it.
+   --  After a seek or a backward step: drop side packets that end at or before the frame found, except the last ones of
+   --  a track whose next packets cannot be decoded completely without them.
    procedure Trim_Side
      (Item : in out Navigator; Reader : Videolib.Readers.Reader; Frame : Videolib.Frames.Frame)
    is
+      package Lead renames Videolib.Internal.Audio_Lead;
+
+      type Track_Lead is record
+         Track : Track_Id;
+         Left  : Lead.Lead;
+         --  The end of the encoder's delay in the track's time base, and whether a packet kept begins before it. The
+         --  packets before that one are then kept as well: Audio_Decoder takes them for the start of the track.
+         Delay_End : Tick := 0;
+         At_Start  : Boolean := False;
+      end record;
+      package Lead_Lists is new Ada.Containers.Vectors (Positive, Track_Lead);
+
       Start : constant TS.Timestamp := Frame_Time (Frame);
       Kept  : Packet_Vectors.Vector;
-      Led   : Videolib.Tracks.Track_Id_Vectors.Vector;
-
-      function Overlapping (Track : Track_Id) return Boolean is
-        (for some T of Videolib.Readers.Inspect (Reader).Tracks => T.Id = Track and then T.Codec = AAC);
+      Leads : Lead_Lists.Vector;
    begin
       Item.In_Seek := False;
       if not Start.Known then
          return;
       end if;
+      for T of Videolib.Readers.Inspect (Reader).Tracks loop
+         if T.Kind in Videolib.Tracks.Audio_Track then
+            Leads.Append
+              (Track_Lead'(T.Id, Lead.Lead_Of (T.Codec, (if T.Audio.Rate_Known then T.Audio.Sample_Rate else 0),
+                                               Mono => T.Audio.Channels_Known and then T.Audio.Channels = 1),
+                           Delay_End => (if T.Audio.Delay_Known then T.Audio.Codec_Delay else 0),
+                           At_Start  => False));
+         end if;
+      end loop;
       Item.Side_Bytes := 0;
       for P of reverse Item.Side loop
          declare
@@ -133,9 +152,17 @@ package body Videolib.Seeking is
             Track : constant Track_Id := Videolib.Packets.Info (P).Track;
             Keeps : Boolean := not Stop.Known or else Stop.Value > Start.Value;
          begin
-            if not Keeps and then not Led.Contains (Track) then
-               Led.Append (Track);
-               Keeps := Overlapping (Track);
+            if not Keeps then
+               for L of Leads loop
+                  if L.Track = Track and then (Lead.Needed (L.Left) or else L.At_Start) then
+                     if Lead.Needed (L.Left) then
+                        Lead.Take (L.Left, Natural_64 (Videolib.Packets.Size (P)));
+                     end if;
+                     L.At_Start := Videolib.Packets.Info (P).PTS.Known
+                       and then Videolib.Packets.Info (P).PTS.Value <= L.Delay_End;
+                     Keeps := True;
+                  end if;
+               end loop;
             end if;
             if Keeps then
                Kept.Prepend (P);

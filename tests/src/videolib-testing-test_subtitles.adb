@@ -1158,7 +1158,9 @@ package body Videolib.Testing.Test_Subtitles is
              = Videolib.Capabilities.Verified, "audio packets advertised");
       for Codec in Videolib.Audio_Codec loop
          Check (not Videolib.Capabilities.Is_Supported (Videolib.Matroska, Codec)
-                or else Codec in Videolib.PCM_Audio | Videolib.FLAC | Videolib.Opus | Videolib.AAC,
+                or else Codec in Videolib.PCM_Audio | Videolib.FLAC | Videolib.Opus | Videolib.AAC
+                                | Videolib.AC3 | Videolib.EAC3 | Videolib.ALAC
+                                | Videolib.MP3 | Videolib.MP2,
                 "only the verified audio bindings are claimed: " & Codec'Image);
       end loop;
       PB.Open_Memory (S, Data, Status, (PB.Default_Options with delta Audio => 3));

@@ -38,18 +38,24 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum FLAC_Codec FLAC, 16-bit.
    --  @enum Opus_Codec Opus (libopus).
    --  @enum Vorbis_Codec Vorbis (libvorbis).
+   --  @enum MP3_Codec MPEG audio Layer III (LAME).
+   --  @enum MP2_Codec MPEG audio Layer II (FFmpeg's encoder).
    --  @enum AAC_Codec AAC-LC (FFmpeg's encoder, without noise substitution, whose decoded values are random).
    type Encoding is
      (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE, FLAC_Codec, Opus_Codec,
-      Vorbis_Codec, AAC_Codec);
+      Vorbis_Codec, AAC_Codec, AC3_Codec, EAC3_Codec, ALAC_Codec, MP3_Codec, MP2_Codec);
 
    --  How decoded samples are checked.
    --  @enum Exact Every decoded sample equals the source signal as the encoding stores it (Stored).
-   --  @enum Decoder_Output Every decoded sample is within Tolerance of the committed decoder output.
+   --  @enum Decoder_Output Every decoded sample is within Tolerance of the committed decoder output; for AC-3, whose
+   --  decoders each draw random noise, the root mean square difference of every channel is within Noise_Tolerance.
    type Oracle_Kind is (Exact, Decoder_Output);
 
    --  The largest difference allowed against a decoder's output.
    Tolerance : constant := 2.0 ** (-14);
+
+   --  The largest root mean square difference allowed for AC-3; a shift of the signal by one sample exceeds it.
+   Noise_Tolerance : constant := 2.0 ** (-9);
 
    --  The length of every signal, in milliseconds.
    Duration_Ms : constant := 200;

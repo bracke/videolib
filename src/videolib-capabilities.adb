@@ -24,6 +24,11 @@ package body Videolib.Capabilities is
       (WebM, Opus, Verified), (WebM, Vorbis, Verified), (AVI, PCM_Audio, Verified), (MP4, PCM_Audio, Verified),
       (MP4, FLAC, Verified), (QuickTime, PCM_Audio, Verified),
       (MP4, AAC, Verified), (QuickTime, AAC, Verified), (Matroska, AAC, Verified),
+      (MP4, AC3, Verified), (QuickTime, AC3, Verified), (Matroska, AC3, Verified), (MP4, EAC3, Verified),
+      (QuickTime, EAC3, Verified), (Matroska, EAC3, Verified), (MP4, Opus, Verified),
+      (MP4, ALAC, Verified), (QuickTime, ALAC, Verified), (Matroska, ALAC, Verified),
+      (MP4, MP3, Verified), (QuickTime, MP3, Verified), (Matroska, MP3, Verified), (QuickTime, MP2, Verified),
+      (Matroska, MP2, Verified),
       (AVI, AVC, AVC_Level), (Matroska, AVC, AVC_Level), (MP4, AVC, AVC_Level), (QuickTime, AVC, AVC_Level)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
@@ -99,8 +104,9 @@ package body Videolib.Capabilities is
               "RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; "
               & (if Kind = MP4 then "fLaC with dfLa" else "A_FLAC with its metadata blocks"),
             when Opus =>
-              "RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS"
-              & " with CodecDelay and DiscardPadding applied",
+              "RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); "
+              & (if Kind = MP4 then "Opus with its dOps, the pre-skip removed by the edit list"
+                 else "A_OPUS with CodecDelay and DiscardPadding applied"),
             when Vorbis =>
               "Vorbis I via audiolib: floor 0 and 1, every residue type, 1 to 8 channels; A_VORBIS with Xiph"
               & " laced headers",
@@ -109,6 +115,24 @@ package body Videolib.Capabilities is
               & " mid/side stereo, noise substitution; HE-AAC is not decoded; "
               & (if Kind = Matroska then "A_AAC with CodecDelay and DiscardPadding applied"
                  else "mp4a with its esds, the encoder delay removed by the edit list"),
+            when AC3 =>
+              "AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; "
+              & (if Kind = Matroska then "A_AC3" else "ac-3 with its dac3"),
+            when EAC3 =>
+              "Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1, without enhanced"
+              & " coupling; " & (if Kind = Matroska then "A_EAC3" else "ec-3 with its dec3"),
+            when ALAC =>
+              "ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; "
+              & (if Kind = Matroska then "A_ALAC" else "alac with its magic cookie"),
+            when MP3 =>
+              "MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; "
+              & (case Kind is
+                    when Matroska  => "A_MPEG/L3 with CodecDelay and DiscardPadding applied",
+                    when QuickTime => ".mp3, or mp4a with an MPEG audio object type",
+                    when others    => "mp4a with an MPEG audio object type, which also covers Layer II"),
+            when MP2 =>
+              "MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; "
+              & (if Kind = Matroska then "A_MPEG/L2 with CodecDelay and DiscardPadding applied" else ".mp2"),
             when others => ""));
 
    function Level_Image (Level : Support_Level) return String is

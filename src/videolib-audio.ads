@@ -21,14 +21,14 @@ package Videolib.Audio is
    --  continuous stream stays sample-exact; a larger difference places the packet at its own time. Samples
    --  before time 0 are decoded but not returned (RFC 9559: a negative timestamp is decoded, not played), and
    --  a packet's Discard_Padding removes samples from its end (positive) or its start (negative). Decode
-   --  reports the media time of the first sample it returns. AAC blocks overlap: after Reset the first block only
-   --  leads in to the next one and gives no samples, unless it is at or before time 0.
+   --  reports the media time of the first sample it returns. AAC and AC-3 blocks overlap: after Reset the first packet
+   --  only leads in to the next one and gives no samples, unless it is at or before time 0.
    --
    --  Identifiers: a Matroska CodecID (A_OPUS, A_VORBIS, A_FLAC, A_PCM/INT/LIT, A_PCM/INT/BIG,
-   --  A_PCM/FLOAT/IEEE, A_AAC, A_MS/ACM), an ISO BMFF or QuickTime sample entry (mp4a with AAC, fLaC, sowt,
-   --  twos, raw, in24, in32, fl32, fl64, lpcm, ipcm, fpcm) or an AVI WAVEFORMATEX, as audiolib's From_Container
-   --  takes them; other codecs are refused (Unsupported_Codec). Videolib.Capabilities lists the verified
-   --  bindings.
+   --  A_PCM/FLOAT/IEEE, A_AAC, A_AC3, A_EAC3, A_MS/ACM), an ISO BMFF or QuickTime sample entry (mp4a with AAC,
+   --  ac-3, ec-3, Opus, fLaC, sowt, twos, raw, in24, in32, fl32, fl64, lpcm, ipcm, fpcm) or an AVI
+   --  WAVEFORMATEX, as audiolib's From_Container takes them; other codecs are refused (Unsupported_Codec).
+   --  Videolib.Capabilities lists the verified bindings.
    --
    --  An Audio_Decoder belongs to one task.
 
@@ -77,7 +77,8 @@ package Videolib.Audio is
    --  @param Item The decoder; configured.
    --  @param Packet A packet of the configured track.
    --  @param Samples The decoded samples that lie on the media timeline (0 frames when the packet gives
-   --  none: a Vorbis priming packet, an AAC lead-in block after Reset, or samples wholly before time 0 or discarded).
+   --  none: a Vorbis priming packet, an AAC or AC-3 lead-in packet after Reset, or samples wholly before time 0 or
+   --  discarded).
    --  @param Start The media time in nanoseconds of the first sample in Samples.
    --  @param Status Ok; Malformed, Truncated or Integrity_Error for a damaged packet (no samples; the next
    --  packet decodes on); Invalid_Argument for a packet of another track; Over_Limit or Out_Of_Memory.
@@ -89,8 +90,8 @@ package Videolib.Audio is
       Status  : out Status_Code)
      with Pre => Is_Configured (Item) and then not Videolib.Packets.Is_Null (Packet);
 
-   --  Forget the decoding history, after a seek or a flush: the next packet starts afresh (Vorbis and AAC
-   --  decoders prime again).
+   --  Forget the decoding history, after a seek or a flush: the next packet starts afresh (Vorbis, AAC and
+   --  AC-3 decoders prime again).
    --  @param Item The decoder.
    procedure Reset (Item : in out Audio_Decoder);
 
@@ -113,7 +114,9 @@ private
       Anchor_Ns     : Tick := 0;
       Anchor_Frames : Wide := 0;
       Continuing    : Boolean := False;
-      Lead_In       : Boolean := False;
+      --  The packets a seek decodes without delivering them, and how many of them are still to come.
+      Lead_Packets  : Natural := 0;
+      Lead_In       : Natural := 0;
       Diags      : Audiolib.Diagnostics.Diagnostic_List;
    end record;
 

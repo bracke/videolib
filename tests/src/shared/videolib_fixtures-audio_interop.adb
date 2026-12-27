@@ -84,7 +84,52 @@ package body Videolib_Fixtures.Audio_Interop is
        S ("8a0f44d1e2edcb4b3b7aa54628e4ae78f7dcd5af1e3e625a2c0d305b666a2a30"), 0),
       (S ("mkv_raw_aac_51.mkv"), Matroska_File, AAC_Codec, 48_000, 6, S ("A_AAC"), Decoder_Output,
        S ("0537a10337415fd2a608c6eb2663bc016682cc31cada9d7a9117e219b2f351d7"),
-       S ("0da420665c0d52303ead4b51934cb7503fc51702bd863aab4b87e36ec0276963"), 0)];
+       S ("0da420665c0d52303ead4b51934cb7503fc51702bd863aab4b87e36ec0276963"), 0),
+      (S ("mp4_mjpeg_ac3_51.mp4"), MP4_File, AC3_Codec, 48_000, 6, S ("ac-3"), Decoder_Output,
+       S ("1cce3750b4aca853d2f749fb3fc356dbf8ef4a47ccb17eb4e3979a5e495e89d6"),
+       S ("41a11e17a98a20b416813756d4689515df0e488086dfd589081c14d2538911be"), 0),
+      (S ("mov_raw_ac3_stereo.mov"), MOV_File, AC3_Codec, 44_100, 2, S ("ac-3"), Decoder_Output,
+       S ("187c79b61fb14f5f18af07e7cf759ff24022edbb96bc33635775baa4ccd37152"),
+       S ("4dd52e1e844dbd88380e57668e74bbb85705b5124b56ad6af03f819e14b54dbd"), 0),
+      (S ("mkv_raw_ac3_stereo.mkv"), Matroska_File, AC3_Codec, 48_000, 2, S ("A_AC3"), Decoder_Output,
+       S ("aff44aac5492e03d7e02354600523237fbf3685739242dba8439883d1f8c8039"),
+       S ("78ef09e99f0c358ddbbe6449304d9bb6dc3cfcc2d4875fc5a5015a1ad36bc79e"), 0),
+      (S ("mp4_mjpeg_eac3_stereo.mp4"), MP4_File, EAC3_Codec, 48_000, 2, S ("ec-3"), Decoder_Output,
+       S ("71e2dcdf35e24e8667ba9fef9d19d0c3d300022dd51a7a05d4ed386320e269ae"),
+       S ("dbdfc2031e15113582b908b4a3dc515107edc1953093d51c2e55b8c945475e35"), 0),
+      (S ("mov_raw_eac3_mono.mov"), MOV_File, EAC3_Codec, 48_000, 1, S ("ec-3"), Decoder_Output,
+       S ("d5c7ee2be675dd15ae68322401367afde64689759b2fb6df1d2fe5c6bd21e46a"),
+       S ("5a59c27b916ea0840f3caf6f8aca3a77749faa4d3174fc19f08c38825e419bf9"), 0),
+      (S ("mkv_raw_eac3_51.mkv"), Matroska_File, EAC3_Codec, 44_100, 6, S ("A_EAC3"), Decoder_Output,
+       S ("b92004ea4c6833ed9df651ceb5a6c7c7ca9971df56877cb083e0c0f745422226"),
+       S ("2f540fed1983c5daef606286a03b2bb400e91ff4a5f9872dad90c0c4f5981d71"), 0),
+      (S ("mp4_mjpeg_opus_stereo.mp4"), MP4_File, Opus_Codec, 48_000, 2, S ("Opus"), Decoder_Output,
+       S ("6db53f64c2133ff875836d9e4258da42be164b33d7cf7c8b32960c1a09ca607c"),
+       S ("351636aa430ffd3c112e7437de65a9eec2b6d552f05f7a5bf989eaa7b9cf0547"), 0),
+      (S ("mp4_mjpeg_alac_stereo.mp4"), MP4_File, ALAC_Codec, 44_100, 2, S ("alac"), Exact,
+       S ("d61aba107bd39c66900b944f606a4396684eaf5bbe23e452052e0f7d50838c89"),
+       None, 0),
+      (S ("mov_raw_alac_51.mov"), MOV_File, ALAC_Codec, 48_000, 6, S ("alac"), Exact,
+       S ("8396b8ef15ece0dfd92a6861d8d1f213c53fb970cbf57ab752873629dc522957"),
+       None, 0),
+      (S ("mkv_raw_alac_mono.mkv"), Matroska_File, ALAC_Codec, 48_000, 1, S ("A_ALAC"), Exact,
+       S ("864e89b15a718286189da3367b85cca3d5ee97c890511949f5d2c71d25cdc20a"),
+       None, 0),
+      (S ("mp4_mjpeg_mp3_stereo.mp4"), MP4_File, MP3_Codec, 44_100, 2, S ("mp4a"), Decoder_Output,
+       S ("ac053e889770705a5424eb75a0aa9a4af5bbdeabe29bffbcf5cec6d1c7d04cbc"),
+       S ("5946a6f2cd601dcdc4d852d5d3f4c84b762a19de4d88ddfffaa48c82799b4c9a"), 0),
+      (S ("mov_raw_mp3_mono.mov"), MOV_File, MP3_Codec, 22_050, 1, S (".mp3"), Decoder_Output,
+       S ("775a24233961979ae94182775c29cdc86e25710710e8485bbdbe51f3dbe8f9cf"),
+       S ("4d72dc633ca377fcbc0c7675aa1611d25c692104f5b660fafe8c339596614192"), 0),
+      (S ("mkv_raw_mp3_stereo.mkv"), Matroska_File, MP3_Codec, 48_000, 2, S ("A_MPEG/L3"), Decoder_Output,
+       S ("ff43a23f3a21b5bf71e20ca2c4c565357d1d751b2d7cb2c90f9429facb6b1bba"),
+       S ("d596a5b10ed8fc77cbaf698a18341632cca9f0e87e6162afb45bdf7b7d19f359"), 0),
+      (S ("mov_raw_mp2_stereo.mov"), MOV_File, MP2_Codec, 48_000, 2, S (".mp2"), Decoder_Output,
+       S ("ab0a84d1b27475ea3e151ae12d275bd13e35291f6992e6e4400ddf77f8d8ad28"),
+       S ("5567834656cc1ace42582ffe0263b81b58372b4f6b7d7b82a6a6800d269d407e"), 0),
+      (S ("mkv_raw_mp2_mono.mkv"), Matroska_File, MP2_Codec, 44_100, 1, S ("A_MPEG/L2"), Decoder_Output,
+       S ("f64717c25e209d234f9da0df8538eb4682b81bd018ab3dfbccddd678a1a84ff7"),
+       S ("44e207435156ca059b1794ae9f5c3b8214cb1590e9e012d4ec6b516e15d83bfd"), 0)];
 
    function Cases return Case_List is (Table);
 
@@ -145,7 +190,12 @@ package body Videolib_Fixtures.Audio_Interop is
          when FLAC_Codec => "flac",
          when Opus_Codec => "libopus",
          when Vorbis_Codec => "libvorbis",
-         when AAC_Codec => "aac");
+         when AAC_Codec => "aac",
+         when AC3_Codec => "ac3",
+         when EAC3_Codec => "eac3",
+         when ALAC_Codec => "alac",
+         when MP3_Codec => "libmp3lame",
+         when MP2_Codec => "mp2");
 
    function Image (N : Natural) return String is (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Left));
 
@@ -163,7 +213,12 @@ package body Videolib_Fixtures.Audio_Interop is
             when FLAC_Codec => "FLAC",
             when Opus_Codec => "Opus",
             when Vorbis_Codec => "Vorbis",
-            when AAC_Codec => "AAC-LC")
+            when AAC_Codec => "AAC-LC",
+            when AC3_Codec => "AC-3",
+            when EAC3_Codec => "Enhanced AC-3",
+            when ALAC_Codec => "ALAC",
+            when MP3_Codec => "MP3",
+            when MP2_Codec => "MP2")
       & ", " & Image (Item.Channels) & " ch, " & Image (Item.Rate) & " Hz, in "
       & (case Item.Box is
             when Matroska_File => "Matroska",
@@ -182,9 +237,13 @@ package body Videolib_Fixtures.Audio_Interop is
       & (case Item.Audio is
             when Opus_Codec => "libopus 1.4",
             when AAC_Codec => "aac",
+            when AC3_Codec => "ac3",
+            when EAC3_Codec => "eac3",
+            when MP3_Codec => "mp3float",
+            when MP2_Codec => "mp2float",
             when others => "libvorbis 1.3.7")
       & " decoder output of " & Item.Name.all & " through FFmpeg 6.1.1, 32-bit float interleaved, codec delay "
-      & (if Item.Audio = AAC_Codec then "removed" else "and end padding removed")
+      & (if Item.Audio in AAC_Codec .. EAC3_Codec | MP3_Codec | MP2_Codec then "removed" else "and end padding removed")
       & " | MIT (decoded offline from the videolib_fixtures signal) |");
 
 end Videolib_Fixtures.Audio_Interop;
