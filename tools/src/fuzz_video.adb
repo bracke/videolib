@@ -346,16 +346,30 @@ procedure Fuzz_Video is
             Status    : Videolib.Status_Code;
             Start     : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
             Name      : constant String := "fuzz_" & Label & "_" & Videolib_Tool_Support.Hex (Case_Seed) & ".bin";
+
+            --  When each of the first three passes ended, to say which one a slow input spent its time in.
+            Ends : array (1 .. 3) of Ada.Real_Time.Time := [others => Start];
+
+            --  The milliseconds between two times.
+            function Span (From, To : Ada.Real_Time.Time) return String is
+              (Natural'Image (Natural (1_000 * Ada.Real_Time.To_Duration (To - From))));
          begin
             Runs := Runs + 1;
             begin
                Videolib_Tool_Support.Decode_All
                  (Input, Videolib.Limits.Fuzz_Limits, Frames, Status, Exercise => True, Workers => Workers);
+               Ends (1) := Ada.Real_Time.Clock;
                Exercise_Subtitles (Input);
+               Ends (2) := Ada.Real_Time.Clock;
                Exercise_Forward (Input);
+               Ends (3) := Ada.Real_Time.Clock;
                Exercise_Audio (Input);
                if Ada.Real_Time.Clock - Start > Bound then
-                  Ada.Text_IO.Put_Line ("SLOW " & Name);
+                  Ada.Text_IO.Put_Line
+                    ("SLOW " & Name & ": ms of video" & Span (Start, Ends (1)) & ", subtitles"
+                     & Span (Ends (1), Ends (2)) & ", forward" & Span (Ends (2), Ends (3)) & ", audio"
+                     & Span (Ends (3), Ada.Real_Time.Clock));
+                  Ada.Text_IO.Flush;
                   Save (Name, Input);
                   Failures := Failures + 1;
                end if;

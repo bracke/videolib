@@ -28,8 +28,8 @@ package body Videolib.Capabilities is
       (QuickTime, EAC3, Verified), (Matroska, EAC3, Verified), (MP4, Opus, Verified),
       (MP4, ALAC, Verified), (QuickTime, ALAC, Verified), (Matroska, ALAC, Verified),
       (MP4, MP3, Verified), (QuickTime, MP3, Verified), (Matroska, MP3, Verified), (QuickTime, MP2, Verified),
-      (Matroska, MP2, Verified), (AVI, MP3, Verified), (AVI, MP2, Verified), (AVI, AC3, Verified),
-      (AVI, AAC, Verified),
+      (Matroska, MP2, Verified), (Matroska, MP1, Verified), (AVI, MP3, Verified),
+      (AVI, MP2, Verified), (AVI, AC3, Verified), (AVI, AAC, Verified),
       (AVI, AVC, AVC_Level), (Matroska, AVC, AVC_Level), (MP4, AVC, AVC_Level), (QuickTime, AVC, AVC_Level)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
@@ -92,14 +92,14 @@ package body Videolib.Capabilities is
               (case Kind is
                   when Matroska =>
                     "A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and"
-                    & " float samples",
+                    & " float samples; A_MS/ACM with the PCM formats of AVI",
                   when AVI =>
-                    "WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, and"
-                    & " WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib",
+                    "WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, A-law and"
+                    & " mu-law (ITU-T G.711), and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib",
                   when MP4 => "ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib",
                   when QuickTime =>
-                    "sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order)"
-                    & " via audiolib, 1 to 8 channels",
+                    "sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order),"
+                    & " alaw and ulaw (ITU-T G.711) via audiolib, 1 to 8 channels",
                   when others => ""),
             when FLAC =>
               "RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; "
@@ -121,8 +121,8 @@ package body Videolib.Capabilities is
               "AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; "
               & (if Kind = Matroska then "A_AC3" elsif Kind = AVI then "format tag 0x2000" else "ac-3 with its dac3"),
             when EAC3 =>
-              "Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1, without enhanced"
-              & " coupling; " & (if Kind = Matroska then "A_EAC3" else "ec-3 with its dec3"),
+              "Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; "
+              & (if Kind = Matroska then "A_EAC3" else "ec-3 with its dec3"),
             when ALAC =>
               "ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; "
               & (if Kind = Matroska then "A_ALAC" else "alac with its magic cookie"),
@@ -137,6 +137,9 @@ package body Videolib.Capabilities is
               "MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; "
               & (if Kind = Matroska then "A_MPEG/L2 with CodecDelay and DiscardPadding applied"
                  elsif Kind = AVI then "format tag 0x0050, chunks cut anywhere" else ".mp2"),
+            when MP1 =>
+              "MPEG audio Layer I via audiolib: 16 to 48 kHz, mono and stereo; A_MPEG/L1 with CodecDelay and"
+              & " DiscardPadding applied",
             when others => ""));
 
    function Level_Image (Level : Support_Level) return String is

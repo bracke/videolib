@@ -1572,6 +1572,7 @@ package body Videolib.Internal.Containers.MP4 is
                elsif Format = ".mp2" then
                   Track.Codec := MP2;
                elsif Format in "lpcm" | "sowt" | "twos" | "raw " | "in24" | "in32" | "fl32" | "fl64" | "ipcm" | "fpcm"
+                             | "alaw" | "ulaw"
                then
                   Track.Codec := PCM_Audio;
                elsif Format = "enca" then
