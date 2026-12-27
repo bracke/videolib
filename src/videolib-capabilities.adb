@@ -28,7 +28,8 @@ package body Videolib.Capabilities is
       (QuickTime, EAC3, Verified), (Matroska, EAC3, Verified), (MP4, Opus, Verified),
       (MP4, ALAC, Verified), (QuickTime, ALAC, Verified), (Matroska, ALAC, Verified),
       (MP4, MP3, Verified), (QuickTime, MP3, Verified), (Matroska, MP3, Verified), (QuickTime, MP2, Verified),
-      (Matroska, MP2, Verified),
+      (Matroska, MP2, Verified), (AVI, MP3, Verified), (AVI, MP2, Verified), (AVI, AC3, Verified),
+      (AVI, AAC, Verified),
       (AVI, AVC, AVC_Level), (Matroska, AVC, AVC_Level), (MP4, AVC, AVC_Level), (QuickTime, AVC, AVC_Level)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
@@ -114,10 +115,11 @@ package body Videolib.Capabilities is
               "AAC-LC via audiolib: 7.35 to 48 kHz, 1 to 8 channels, temporal noise shaping, intensity and"
               & " mid/side stereo, noise substitution; HE-AAC is not decoded; "
               & (if Kind = Matroska then "A_AAC with CodecDelay and DiscardPadding applied"
+                 elsif Kind = AVI then "format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like"
                  else "mp4a with its esds, the encoder delay removed by the edit list"),
             when AC3 =>
               "AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; "
-              & (if Kind = Matroska then "A_AC3" else "ac-3 with its dac3"),
+              & (if Kind = Matroska then "A_AC3" elsif Kind = AVI then "format tag 0x2000" else "ac-3 with its dac3"),
             when EAC3 =>
               "Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1, without enhanced"
               & " coupling; " & (if Kind = Matroska then "A_EAC3" else "ec-3 with its dec3"),
@@ -129,10 +131,12 @@ package body Videolib.Capabilities is
               & (case Kind is
                     when Matroska  => "A_MPEG/L3 with CodecDelay and DiscardPadding applied",
                     when QuickTime => ".mp3, or mp4a with an MPEG audio object type",
+                    when AVI       => "format tag 0x0055, chunks cut anywhere",
                     when others    => "mp4a with an MPEG audio object type, which also covers Layer II"),
             when MP2 =>
               "MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; "
-              & (if Kind = Matroska then "A_MPEG/L2 with CodecDelay and DiscardPadding applied" else ".mp2"),
+              & (if Kind = Matroska then "A_MPEG/L2 with CodecDelay and DiscardPadding applied"
+                 elsif Kind = AVI then "format tag 0x0050, chunks cut anywhere" else ".mp2"),
             when others => ""));
 
    function Level_Image (Level : Support_Level) return String is

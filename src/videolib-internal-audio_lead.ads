@@ -22,15 +22,18 @@ package Videolib.Internal.Audio_Lead is
    --  @param Codec The track's codec.
    --  @param Rate The sampling rate in hertz, 0 when it is unknown.
    --  @param Mono Whether the track has one channel.
+   --  @param Cut Whether packets are pieces of a stream that start inside frames (AVI): one more is needed then.
    --  @return The lead; nothing for a codec whose packets stand alone, and for Opus, whose container says it.
-   function Lead_Of (Codec : Codec_Id; Rate : Natural_64; Mono : Boolean) return Lead is
-     (case Codec is
+   function Lead_Of (Codec : Codec_Id; Rate : Natural_64; Mono : Boolean; Cut : Boolean := False) return Lead is
+     (if Cut then (declare Whole : constant Lead := Lead_Of (Codec, Rate, Mono);
+                   begin (Whole with delta Packets => Whole.Packets + (if Whole.Packets > 0 then 1 else 0)))
+      else (case Codec is
          when AAC | AC3 | EAC3 | MP2 => (Packets => 1, others => 0),
          --  MPEG-2 frames of Layer III are half as long as those of MPEG-1, and refer back half as far.
          when MP3 =>
            (if Rate in 1 .. 31_999 then (Packets => 2, Bytes => 255, Overhead => 6 + (if Mono then 9 else 17))
             else (Packets => 1, Bytes => 511, Overhead => 6 + (if Mono then 17 else 32))),
-         when others => (others => 0));
+         when others => (others => 0)));
 
    --  Whether another packet is needed.
    --  @param Item The lead.

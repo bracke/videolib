@@ -36,6 +36,10 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | avi | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | avi | pcm_audio | WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib |
+| avi | aac | AAC-LC via audiolib: 7.35 to 48 kHz, 1 to 8 channels, temporal noise shaping, intensity and mid/side stereo, noise substitution; HE-AAC is not decoded; format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like |
+| avi | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; format tag 0x0055, chunks cut anywhere |
+| avi | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; format tag 0x0050, chunks cut anywhere |
+| avi | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; format tag 0x2000 |
 | gif | gif_animation | GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3, composed to straight RGBA_32 with centisecond timing and repetition metadata |
 | matroska | raw_video | V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY |
 | matroska | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
@@ -433,7 +437,7 @@ through `Videolib.Packets.Create`.
   instead of its packets. Sound output stays the caller's.
 - Codecs, as audiolib verifies them: PCM, FLAC (RFC 9639), Vorbis I, Opus (RFC 6716 SILK, CELT and hybrid,
   channel mapping families 0, 1 and 255), AAC-LC, AC-3, Enhanced AC-3, ALAC, MP3 and MP2. Bindings: the `pcm_audio`, `flac`, `opus`,
-  `vorbis`, `aac`, `ac3`, `eac3`, `alac`, `mp3` and `mp2` rows of the table above. Each has an independent sample written offline by FFmpeg 6.1.1 (40 files in
+  `vorbis`, `aac`, `ac3`, `eac3`, `alac`, `mp3` and `mp2` rows of the table above. Each has an independent sample written offline by FFmpeg 6.1.1 (45 files in
   tests/fixtures/interop/audio/): PCM, FLAC and ALAC decode exactly to the source signal, Opus and Vorbis within
   2**-14 of libopus 1.4 and libvorbis 1.3.7, with the same length, and AAC within 2**-14 of FFmpeg's decoder.
   AC-3 decoders each draw random noise for coefficients without bits, so those samples are compared by the root mean
@@ -456,7 +460,7 @@ through `Videolib.Packets.Create`.
 - After a seek in MP4 or QuickTime, an MP3 track starts as many packets earlier as its bit reservoir reaches back, and
   the samples at the landing time are those of a linear decode. In Matroska, whose blocks are read from the landing on,
   and in fragmented MP4, MP3 can start later: by up to about 110 ms at usual bit rates, and more at very low ones.
-- Not decoded (`Unsupported_Codec`): AAC, AC-3, MP3 and MP2 in AVI (MP3 blocks there need not hold whole frames), and any
+- Not decoded (`Unsupported_Codec`): any
   codec not listed above; Vorbis in plain Matroska has no sample and is not advertised. Version 2 QuickTime
   `lpcm` sound descriptions are mapped but not advertised: FFmpeg does not write them and no independent
   sample is known.

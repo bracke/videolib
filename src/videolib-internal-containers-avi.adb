@@ -527,6 +527,8 @@ package body Videolib.Internal.Containers.AVI is
                   end if;
                   Extra_At := 0;
                   Track.Codec := Audio_Codec_Of (Tag);
+                  S.Lead := Videolib.Internal.Audio_Lead.Lead_Of
+                    (Track.Codec, Track.Audio.Sample_Rate, Mono => Track.Audio.Channels = 1, Cut => True);
                   Track.Codec_Tag := To_Unbounded_String ("wFormatTag" & Natural_64'Image (Tag));
                   Track.Support := Ok;
                end;
@@ -1537,6 +1539,11 @@ package body Videolib.Internal.Containers.AVI is
       Added : Boolean;
    begin
       Item := Videolib.Packets.Null_Packet;
+      while D.Position < Natural (D.Entries.Length)
+        and then D.Position < D.Streams (D.Entries (D.Position).Stream).Wanted_From
+      loop
+         D.Position := D.Position + 1;
+      end loop;
       if D.Position < Natural (D.Entries.Length) then
          E := D.Entries (D.Position);
          Deliver (D, Env, E, Item, Status);
@@ -1569,6 +1576,68 @@ package body Videolib.Internal.Containers.AVI is
       end if;
       Deliver (D, Env, E, Item, Status);
    end Next_Packet;
+
+   --  Continue at entry Best, where stream Sought landed: the other audio streams with what plays then and what their
+   --  decoders need before it.
+   procedure Start_Sides (D : in out AVI_Demuxer; Sought : Stream_Number; Best : Natural) is
+      package Audio_Lead renames Videolib.Internal.Audio_Lead;
+
+      --  The time in nanoseconds of a tick of a stream; Known is False when it has none.
+      procedure Time_Of (S : Stream_State; Ticks : Tick; Ns : out Tick; Known : out Boolean) is
+         Status : Status_Code := Over_Limit;
+      begin
+         Ns := 0;
+         if S.Rate_Known and then Ticks <= Tick'Last - S.Start then
+            Videolib.Timestamps.To_Nanoseconds (S.Start + Ticks, S.Base, Ns, Status);
+         end if;
+         Known := Status = Ok;
+      end Time_Of;
+
+      type Walk is record
+         Open : Boolean := False;
+         Left : Audio_Lead.Lead;
+      end record;
+      Walks : array (0 .. D.Stream_Count - 1) of Walk;
+      Open  : Natural := 0;
+      Goal  : Tick;
+      Known : Boolean;
+      At_Entry : Natural := Best;
+   begin
+      D.Position := Best;
+      Time_Of (D.Streams (Sought), D.Entries (Best).Time, Goal, Known);
+      for S in Walks'Range loop
+         D.Streams (S).Wanted_From := Best;
+         if Known and then S /= Sought and then D.Streams (S).Kind = Audio_Stream and then D.Streams (S).Rate_Known then
+            Walks (S) := (Open => True, Left => D.Streams (S).Lead);
+            Open := Open + 1;
+         end if;
+      end loop;
+      while Open > 0 and then At_Entry > 0 loop
+         At_Entry := At_Entry - 1;
+         declare
+            E    : Chunk_Entry renames D.Entries (At_Entry);
+            Stop : Tick;
+            Fine : Boolean;
+         begin
+            if E.Stream in Walks'Range and then Walks (E.Stream).Open then
+               Time_Of (D.Streams (E.Stream),
+                        (if E.Time > Tick'Last - E.Duration then Tick'Last else E.Time + E.Duration), Stop, Fine);
+               if Fine and then Stop <= Goal then
+                  if Audio_Lead.Needed (Walks (E.Stream).Left) then
+                     Audio_Lead.Take (Walks (E.Stream).Left, Natural_64 (E.Size));
+                  else
+                     Walks (E.Stream).Open := False;
+                     Open := Open - 1;
+                  end if;
+               end if;
+               if Walks (E.Stream).Open then
+                  D.Streams (E.Stream).Wanted_From := At_Entry;
+                  D.Position := At_Entry;
+               end if;
+            end if;
+         end;
+      end loop;
+   end Start_Sides;
 
    overriding procedure Seek
      (D      : in out AVI_Demuxer;
@@ -1669,7 +1738,7 @@ package body Videolib.Internal.Containers.AVI is
             end if;
             return;
          end if;
-         D.Position := Best;
+         Start_Sides (D, S, Best);
          if not D.Indexed then
             D.Scan := D.Resume;
          end if;

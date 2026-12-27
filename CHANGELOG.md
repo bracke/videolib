@@ -5,8 +5,10 @@
 ### AC-3, ALAC, MP3 and MP2 audio, and Opus in MP4
 
 - AC-3 and Enhanced AC-3 audio in MP4, QuickTime and Matroska, and Opus in MP4, are decoded through audiolib. No patent
-  licence is included (docs/CODEC_REVIEW.md). AC-3 in AVI is not decoded yet.
-- MP3 and MP2 audio in Matroska, MP4 and QuickTime is decoded through audiolib. In AVI it is not yet. A seek starts
+  licence is included (docs/CODEC_REVIEW.md).
+- MP3, MP2, AC-3 and AAC audio in AVI is decoded, also when the chunks cut frames anywhere. An AVI seek also gives the
+  audio chunks that play at the landing and those their decoders need before them.
+- MP3 and MP2 audio in Matroska, MP4 and QuickTime is decoded through audiolib. A seek starts
   these tracks as many packets earlier as their decoder needs.
 - ALAC (Apple Lossless) audio in MP4, QuickTime and Matroska is decoded through audiolib, exactly.
 - A seek in MP4 and QuickTime starts AC-3 one packet earlier, as it does AAC.

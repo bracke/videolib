@@ -768,7 +768,7 @@ package body Videolib.Testing.Test_Audio is
              and then Videolib.Audio.Decodable (Audio_Of (".mp2", MP2)) = Ok
              and then Videolib.Audio.Decodable
                (Audio_Of ("ms" & Character'Val (0) & Character'Val (16#55#), MP3)) = Ok, "MPEG audio");
-      --  In AVI its blocks need not hold whole frames.
+      --  In AVI its chunks are pieces of a stream.
       declare
          AVI_Track : Videolib.Tracks.Track_Info := Audio_Of ("wFormatTag 0x0055", MP3);
          --  WAVE_FORMAT_MPEGLAYER3, 2 channels, 48 kHz, 16000 bytes per second, block alignment 1, 0 bits.
@@ -778,7 +778,10 @@ package body Videolib.Testing.Test_Audio is
          for B of Format loop
             AVI_Track.Codec_Private.Append (B);
          end loop;
-         Check (Videolib.Audio.Decodable (AVI_Track) = Unsupported_Codec, "MP3 in AVI is refused");
+         Check (Videolib.Audio.Decodable (AVI_Track) = Ok, "MP3 in AVI");
+         --  Voxware MetaSound is not decoded.
+         AVI_Track.Codec_Private.Replace_Element (0, 16#75#);
+         Check (Videolib.Audio.Decodable (AVI_Track) = Unsupported_Codec, "an unknown format tag is refused");
       end;
       --  AAC needs its configuration, and only the Low Complexity profile is decoded.
       Check (Videolib.Audio.Decodable (Audio_Of ("A_AAC", AAC)) = Malformed, "A_AAC without a configuration");

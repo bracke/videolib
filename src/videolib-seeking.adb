@@ -1,3 +1,4 @@
+with Ada.Strings.Unbounded;
 with Videolib.Internal.Audio_Lead;
 with Videolib.Metadata;
 
@@ -140,7 +141,8 @@ package body Videolib.Seeking is
          if T.Kind in Videolib.Tracks.Audio_Track then
             Leads.Append
               (Track_Lead'(T.Id, Lead.Lead_Of (T.Codec, (if T.Audio.Rate_Known then T.Audio.Sample_Rate else 0),
-                                               Mono => T.Audio.Channels_Known and then T.Audio.Channels = 1),
+                                               Mono => T.Audio.Channels_Known and then T.Audio.Channels = 1,
+                                               Cut  => Ada.Strings.Unbounded.Index (T.Codec_Tag, "wFormatTag") = 1),
                            Delay_End => (if T.Audio.Delay_Known then T.Audio.Codec_Delay else 0),
                            At_Start  => False));
          end if;

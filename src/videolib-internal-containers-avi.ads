@@ -1,4 +1,5 @@
 with Ada.Containers.Vectors;
+with Videolib.Internal.Audio_Lead;
 with Videolib.Timestamps;
 
 --  @summary
@@ -21,6 +22,9 @@ with Videolib.Timestamps;
 --  one tick (a zero-length chunk is a dropped frame: it advances time and yields no packet). An audio chunk
 --  of a stream with dwSampleSize > 0 is its size / dwSampleSize ticks, otherwise one tick. PTS equals DTS
 --  only for intra-only codecs (raw, MJPEG) and audio; other video codecs get a DTS only.
+--
+--  A seek also gives each other audio stream the chunks before the landing that it needs: the one that plays there and
+--  what its decoder needs before it. They come first, in file order.
 package Videolib.Internal.Containers.AVI is
 
    --  Stream numbers are two decimal digits in chunk identifiers.
@@ -47,6 +51,8 @@ package Videolib.Internal.Containers.AVI is
    --  @field Has_Super Whether the stream has an OpenDML indx chunk.
    --  @field Super_Offset Where that chunk's payload starts.
    --  @field Super_Size That payload's size.
+   --  @field Lead What an audio stream decodes before the samples a seek wants.
+   --  @field Wanted_From The first entry of the packet list that is delivered; a seek sets it.
    type Stream_State is record
       Kind         : Stream_Kind := Other_Stream;
       Codec        : Codec_Id := Unknown_Codec;
@@ -58,6 +64,8 @@ package Videolib.Internal.Containers.AVI is
       Has_Super    : Boolean := False;
       Super_Offset : Byte_Count := 0;
       Super_Size   : Byte_Count := 0;
+      Lead         : Videolib.Internal.Audio_Lead.Lead;
+      Wanted_From  : Natural := 0;
    end record;
 
    --  The streams of a file, by stream number.

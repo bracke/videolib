@@ -22,12 +22,14 @@ package Videolib.Audio is
    --  before time 0 are decoded but not returned (RFC 9559: a negative timestamp is decoded, not played), and
    --  a packet's Discard_Padding removes samples from its end (positive) or its start (negative). Decode
    --  reports the media time of the first sample it returns. AAC and AC-3 blocks overlap: after Reset the first packet
-   --  only leads in to the next one and gives no samples, unless it is at or before time 0.
+   --  only leads in to the next one and gives no samples, unless it is at or before time 0. An AVI packet of MP3, MP2,
+   --  AC-3 or AAC is a piece of a stream: it gives the samples of the frames that end in it, timed by where the first
+   --  of them starts, and after Reset leaves out those that lack the frames before them.
    --
    --  Identifiers: a Matroska CodecID (A_OPUS, A_VORBIS, A_FLAC, A_PCM/INT/LIT, A_PCM/INT/BIG,
    --  A_PCM/FLOAT/IEEE, A_AAC, A_AC3, A_EAC3, A_MS/ACM), an ISO BMFF or QuickTime sample entry (mp4a with AAC,
    --  ac-3, ec-3, Opus, fLaC, sowt, twos, raw, in24, in32, fl32, fl64, lpcm, ipcm, fpcm) or an AVI
-   --  WAVEFORMATEX, as audiolib's From_Container takes them; other codecs are refused (Unsupported_Codec).
+   --  WAVEFORMATEX (PCM, MP3, MP2, AC-3, AAC), as audiolib takes them; other codecs are refused (Unsupported_Codec).
    --  Videolib.Capabilities lists the verified bindings.
    --
    --  An Audio_Decoder belongs to one task.
@@ -106,18 +108,21 @@ private
    type Wide is range -(2 ** 126) .. 2 ** 126;
 
    type Audio_Decoder is tagged limited record
-      Core       : Audiolib.Decoders.Decoder;
-      Configured : Boolean := False;
-      Track      : Track_Id := No_Track;
-      Rate       : Natural := 0;
-      Delay_Ns   : Tick := 0;
+      Core          : Audiolib.Decoders.Decoder;
+      Configured    : Boolean := False;
+      Track         : Track_Id := No_Track;
+      Rate          : Natural := 0;
+      --  The packets are pieces of a stream (AVI): the decoder finds the frames in them.
+      Streamed      : Boolean := False;
+      Delay_Ns      : Tick := 0;
       Anchor_Ns     : Tick := 0;
       Anchor_Frames : Wide := 0;
       Continuing    : Boolean := False;
-      --  The packets a seek decodes without delivering them, and how many of them are still to come.
+      --  The packets a seek decodes without delivering them, and how many of them are still to come. In a stream only
+      --  whether samples are still to be dropped.
       Lead_Packets  : Natural := 0;
       Lead_In       : Natural := 0;
-      Diags      : Audiolib.Diagnostics.Diagnostic_List;
+      Diags         : Audiolib.Diagnostics.Diagnostic_List;
    end record;
 
 end Videolib.Audio;

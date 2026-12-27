@@ -202,6 +202,7 @@ package body Videolib.Audio is
       Item.Anchor_Frames := 0;
       Item.Continuing := False;
       Item.Lead_In := 0;
+      Item.Streamed := Config.Byte_Stream;
       Item.Lead_Packets :=
         Videolib.Internal.Audio_Lead.Lead_Of
           (Track.Codec, Natural_64 (Item.Rate), Item.Core.Description.Channels = 1).Packets;
@@ -256,6 +257,8 @@ package body Videolib.Audio is
       Total    : Natural;
       Front    : Natural := 0;
       Back     : Natural := 0;
+      Unsettled : Natural := 0;
+      First_Ns  : Wide := 0;
 
       --  Frames in a span of nanoseconds, to the nearest frame.
       function Frames_In (Span : Tick) return Wide is ((Wide (Span) * Rate + Second / 2) / Second);
@@ -268,7 +271,8 @@ package body Videolib.Audio is
 
       --  Container timestamps are rounded (Matroska: to its TimestampScale, 1 ms by default): a packet within
       --  1 ms and one frame of where the previous samples end continues them.
-      Slack : constant Wide := 1_000_000 + Second / Rate + 1;
+      --  The bytes of an AVI stream are timed by its average bit rate, which strays by parts of a frame.
+      Slack : constant Wide := (if Item.Streamed then 40_000_000 else 1_000_000 + Second / Rate + 1);
 
       Begin_Frame : Wide;
    begin
@@ -284,6 +288,30 @@ package body Videolib.Audio is
          return;
       end if;
       Total := Samples.Frames;
+      if Item.Streamed then
+         if Total = 0 then
+            --  The packet completed no frame; what it holds comes with the next one.
+            return;
+         end if;
+         declare
+            Place : constant Audiolib.Decoders.Placement := Item.Core.Last_Placement;
+         begin
+            Unsettled := Place.Unsettled;
+            --  The first frame may start inside the packet, or have started in the one before.
+            if Info.Duration.Known and then Videolib.Packets.Size (Packet) > 0 then
+               declare
+                  Duration_Ns : Tick;
+                  Time_Status : Status_Code;
+               begin
+                  Videolib.Timestamps.To_Nanoseconds
+                    (Info.Duration.Value, Info.Time_Base, Duration_Ns, Time_Status);
+                  if Time_Status = Ok then
+                     First_Ns := Wide (Duration_Ns) * Wide (Place.First_Byte) / Wide (Videolib.Packets.Size (Packet));
+                  end if;
+               end;
+            end if;
+         end;
+      end if;
 
       --  The media time of the first decoded sample: the packet's, unless it continues the previous samples.
       if Info.PTS.Known then
@@ -297,7 +325,12 @@ package body Videolib.Audio is
                Status := Over_Limit;
                return;
             end if;
-            Begin_Ns := Pts_Ns - Item.Delay_Ns;
+            if Wide (Pts_Ns) - Wide (Item.Delay_Ns) + First_Ns not in Wide (Tick'First) .. Wide (Tick'Last) then
+               Samples.Set_Frames (0);
+               Status := Over_Limit;
+               return;
+            end if;
+            Begin_Ns := Tick (Wide (Pts_Ns) - Wide (Item.Delay_Ns) + First_Ns);
          end;
          if not Item.Continuing or else abs (Wide (Begin_Ns) - Expected) > Slack then
             Item.Anchor_Ns := Begin_Ns;
@@ -316,7 +349,15 @@ package body Videolib.Audio is
       Begin_Ns := Tick (Time_Of (Begin_Frame));
       Item.Anchor_Frames := Begin_Frame + Wide (Total);
       Item.Continuing := True;
-      if Item.Lead_In > 0 then
+      if Item.Lead_In > 0 and then Item.Streamed then
+         --  The decoder tells which samples came without the frames before them.
+         if Begin_Ns <= 0 then
+            Unsettled := 0;
+         end if;
+         if Unsettled < Total then
+            Item.Lead_In := 0;
+         end if;
+      elsif Item.Lead_In > 0 then
          if Begin_Ns > 0 then
             --  A frame whose data started before the lead is not a complete one.
             if not Audiolib.Diagnostics.Contains (Item.Diags, Audiolib.Diagnostics.Mpeg_Missing_Data) then
@@ -326,6 +367,9 @@ package body Videolib.Audio is
             return;
          end if;
          Item.Lead_In := 0;
+         Unsettled := 0;
+      else
+         Unsettled := 0;
       end if;
 
       --  Discard_Padding, then everything before time 0.
@@ -347,6 +391,7 @@ package body Videolib.Audio is
             Front := Natural (Wide'Max (Wide (Front), Before));
          end;
       end if;
+      Front := Natural'Max (Front, Unsettled);
       Back := Natural'Min (Back, Total - Front);
       Keep (Samples, Front, Total - Front - Back);
       Start := Tick (Wide'Max (0, Time_Of (Begin_Frame + Wide (Front))));
@@ -356,7 +401,7 @@ package body Videolib.Audio is
    begin
       if Item.Configured then
          Item.Core.Reset;
-         Item.Lead_In := Item.Lead_Packets;
+         Item.Lead_In := (if Item.Streamed then 1 else Item.Lead_Packets);
       end if;
       Item.Anchor_Ns := 0;
       Item.Anchor_Frames := 0;
