@@ -1,5 +1,6 @@
 with Ada.Containers;
 with Ada.Strings.Unbounded;
+with Videolib.Capabilities;
 with Videolib.Colour;
 with Videolib.Diagnostics;
 with Videolib.Formats;
@@ -111,6 +112,39 @@ package body Videolib.Testing.Test_Recognition is
       Check_Status (Status, Unreadable, "probe a missing file");
       Check (Info.Container = Unknown_Container and then Info.Tracks.Is_Empty, "nothing is described");
    end Extensions;
+
+   procedure Supported_Types (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+      use type Videolib.Capabilities.Support_Level;
+      use type Videolib.Formats.Name_List;
+
+      function "+" (Text : String) return Unbounded_String renames To_Unbounded_String;
+
+      Extensions : constant Videolib.Formats.Name_List := Videolib.Formats.Supported_Extensions;
+      Types      : constant Videolib.Formats.Name_List := Videolib.Formats.Supported_Media_Types;
+      Covered    : array (Container_Kind) of Boolean := [others => False];
+   begin
+      Check (Extensions = [+"y4m", +"ivf", +"avi", +"gif", +"mkv", +"mk3d", +"webm", +"mp4", +"m4v", +"mov", +"qt"],
+             "the supported extensions");
+      Check (Types = [+"video/x-msvideo", +"video/vnd.avi", +"image/gif", +"video/matroska", +"video/x-matroska",
+                      +"video/webm", +"video/mp4", +"video/x-m4v", +"video/quicktime"], "the supported media types");
+      for E of Extensions loop
+         Check (Videolib.Formats.Is_Supported_Extension (To_String (E)), To_String (E) & " is supported");
+         Covered (Videolib.Formats.Extension_Hint (To_String (E))) := True;
+      end loop;
+      --  Both directions: every readable container has an extension, and no other container has one.
+      for Kind in Container_Kind loop
+         Check (Covered (Kind) = (Videolib.Capabilities.Container_Support (Kind) = Videolib.Capabilities.Verified),
+                Container_Image (Kind) & " agrees with the capability table");
+      end loop;
+      Check (Videolib.Formats.Is_Supported_Extension (".MKV"), "a dot and upper case");
+      for E of Videolib.Formats.Name_List'[+"mka", +"m4a", +"mks", +"3gp", +"oga", +"ogv", +"ts", +"mpg", +"wmv",
+                                           +"txt", +"", +".", +"mp", +"mp4 ", +"..mp4"]
+      loop
+         Check (not Videolib.Formats.Is_Supported_Extension (To_String (E)), To_String (E) & " is not supported");
+      end loop;
+   end Supported_Types;
 
    procedure AVI_Tags (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -519,6 +553,7 @@ package body Videolib.Testing.Test_Recognition is
    begin
       Register_Routine (T, Signatures'Access, "M1-04 container signatures and near misses");
       Register_Routine (T, Extensions'Access, "M1-04 extension hints and probing by path");
+      Register_Routine (T, Supported_Types'Access, "M1-04 supported extensions and media types");
       Register_Routine (T, Source_States'Access, "M1-02 source states, positions, leases and impossible counts");
       Register_Routine (T, Forward_Only'Access, "M1-02 forward-only sources skip ahead and never go back");
       Register_Routine (T, AVI_Tags'Access, "M4-01 AVI codec tags and unsupported DIB depths");

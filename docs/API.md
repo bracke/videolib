@@ -22,6 +22,13 @@ Exceptions signal programming errors (a violated precondition), never media prob
   reference frees the storage and returns its memory charge. They remain valid after the reader, decoder
   and source are closed.
 
+## Supported file types
+
+`Videolib.Formats.Supported_Extensions` and `Supported_Media_Types` list the video file types videolib reads, for file
+dialogs and associations; `Is_Supported_Extension` answers for one extension. They follow `Videolib.Capabilities`, which
+answers for containers, codecs in a container and features. A listed type is no promise for a given file, since its
+codec decides: `Formats.Probe_File` opens the file and says whether it has a playable video track.
+
 ## Reading
 
 `Videolib.Readers.Open*` detects the container, opens it within `Max_Probe_Read_Bytes`, and selects by

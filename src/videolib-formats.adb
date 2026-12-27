@@ -1,9 +1,14 @@
 with Ada.Characters.Handling;
+with Ada.Strings.Fixed;
 with Interfaces;
+with Videolib.Capabilities;
 with Videolib.Readers;
 with Videolib.Internal.Ebml;
 
 package body Videolib.Formats is
+
+   function "+" (Text : String) return Ada.Strings.Unbounded.Unbounded_String
+     renames Ada.Strings.Unbounded.To_Unbounded_String;
 
    use type Ada.Streams.Stream_Element_Offset;
    use type Interfaces.Unsigned_32;
@@ -315,40 +320,74 @@ package body Videolib.Formats is
       Kind := Unknown_Container;
    end Detect;
 
-   function Extension_Hint (Extension : String) return Container_Kind is
+   --  What a file name extension usually holds.
+   --  @field Name The extension: lower case, no dot, blank padded.
+   --  @field Kind The usual container.
+   --  @field Video Whether such files usually hold video this library may play: not sound (mka, m4a, oga) or
+   --  subtitles (mks), and not 3gp, whose codecs are none that it decodes.
+   type Extension_Entry is record
+      Name  : String (1 .. 4);
+      Kind  : Container_Kind;
+      Video : Boolean := True;
+   end record;
+
+   Extensions : constant array (Positive range <>) of Extension_Entry :=
+     [("y4m ", Y4M, True), ("ivf ", IVF, True), ("avi ", AVI, True), ("gif ", GIF, True),
+      ("mkv ", Matroska, True), ("mk3d", Matroska, True), ("mka ", Matroska, False), ("mks ", Matroska, False),
+      ("webm", WebM, True), ("mp4 ", MP4, True), ("m4v ", MP4, True), ("m4a ", MP4, False), ("3gp ", MP4, False),
+      ("mov ", QuickTime, True), ("qt  ", QuickTime, True),
+      ("ogg ", Ogg, True), ("ogv ", Ogg, True), ("oga ", Ogg, False),
+      ("ts  ", MPEG_TS, True), ("m2ts", MPEG_TS, True),
+      ("mpg ", MPEG_PS, True), ("mpeg", MPEG_PS, True), ("vob ", MPEG_PS, True),
+      ("wmv ", ASF, True), ("asf ", ASF, True)];
+
+   --  The internet media types of a container's video files.
+   type Media_Type_Entry is record
+      Name : Ada.Strings.Unbounded.Unbounded_String;
+      Kind : Container_Kind;
+   end record;
+
+   Media_Types : constant array (Positive range <>) of Media_Type_Entry :=
+     [(+"video/x-msvideo", AVI), (+"video/vnd.avi", AVI), (+"image/gif", GIF),
+      (+"video/matroska", Matroska), (+"video/x-matroska", Matroska), (+"video/webm", WebM),
+      (+"video/mp4", MP4), (+"video/x-m4v", MP4), (+"video/quicktime", QuickTime)];
+
+   function Is_Readable (Kind : Container_Kind) return Boolean is
+     (Videolib.Capabilities."=" (Videolib.Capabilities.Container_Support (Kind), Videolib.Capabilities.Verified));
+
+   --  The table's entry for an extension, or 0.
+   function Find (Extension : String) return Natural is
       Lower : constant String := Ada.Characters.Handling.To_Lower (Extension);
       Name  : constant String :=
         (if Lower'Length > 0 and then Lower (Lower'First) = '.' then Lower (Lower'First + 1 .. Lower'Last)
          else Lower);
    begin
-      if Name = "y4m" then
-         return Y4M;
-      elsif Name = "ivf" then
-         return IVF;
-      elsif Name = "avi" then
-         return AVI;
-      elsif Name = "gif" then
-         return GIF;
-      elsif Name in "mkv" | "mka" | "mks" | "mk3d" then
-         return Matroska;
-      elsif Name = "webm" then
-         return WebM;
-      elsif Name in "mp4" | "m4v" | "m4a" | "3gp" then
-         return MP4;
-      elsif Name in "mov" | "qt" then
-         return QuickTime;
-      elsif Name in "ogg" | "ogv" | "oga" then
-         return Ogg;
-      elsif Name in "ts" | "m2ts" then
-         return MPEG_TS;
-      elsif Name in "mpg" | "mpeg" | "vob" then
-         return MPEG_PS;
-      elsif Name in "wmv" | "asf" then
-         return ASF;
-      else
-         return Unknown_Container;
-      end if;
+      for I in Extensions'Range loop
+         if Name = Ada.Strings.Fixed.Trim (Extensions (I).Name, Ada.Strings.Right) then
+            return I;
+         end if;
+      end loop;
+      return 0;
+   end Find;
+
+   function Extension_Hint (Extension : String) return Container_Kind is
+      Index : constant Natural := Find (Extension);
+   begin
+      return (if Index = 0 then Unknown_Container else Extensions (Index).Kind);
    end Extension_Hint;
+
+   function Is_Supported_Extension (Extension : String) return Boolean is
+      Index : constant Natural := Find (Extension);
+   begin
+      return Index /= 0 and then Extensions (Index).Video and then Is_Readable (Extensions (Index).Kind);
+   end Is_Supported_Extension;
+
+   function Supported_Extensions return Name_List is
+     ([for E of Extensions when E.Video and then Is_Readable (E.Kind) =>
+         +Ada.Strings.Fixed.Trim (E.Name, Ada.Strings.Right)]);
+
+   function Supported_Media_Types return Name_List is
+     ([for M of Media_Types when Is_Readable (M.Kind) => M.Name]);
 
    procedure Probe_File
      (Path   : String;

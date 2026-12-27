@@ -1,3 +1,4 @@
+with Ada.Strings.Unbounded;
 with Videolib.Limits;
 with Videolib.Metadata;
 
@@ -28,6 +29,27 @@ package Videolib.Formats is
    --  @param Extension The extension with or without the dot, any case ("mkv", ".MP4").
    --  @return The usual container, or Unknown_Container.
    function Extension_Hint (Extension : String) return Container_Kind;
+
+   --  Names of file types, such as extensions.
+   type Name_List is array (Positive range <>) of Ada.Strings.Unbounded.Unbounded_String;
+
+   --  The file name extensions of the video files videolib reads, for file dialogs and file associations. They
+   --  follow Videolib.Capabilities. Extensions of sound or subtitle files in the same containers (mka, m4a,
+   --  mks) and 3gp, whose video codecs are not decoded, are left out. A file with a listed extension may still
+   --  hold video that is not supported: Probe_File tells.
+   --  @return The extensions, lower case without the dot, each once.
+   function Supported_Extensions return Name_List;
+
+   --  Whether Supported_Extensions holds an extension.
+   --  @param Extension The extension with or without the dot, any case.
+   --  @return True for the listed extensions.
+   function Is_Supported_Extension (Extension : String) return Boolean;
+
+   --  The internet media types (MIME types) of the containers videolib reads, with the common unregistered
+   --  names beside the registered ones. Y4M and IVF have none. As for extensions, a listed type is no promise
+   --  that a given file plays.
+   --  @return The media types, lower case, each once.
+   function Supported_Media_Types return Name_List;
 
    --  Whether videolib demultiplexes a container kind at all (see Videolib.Capabilities for codecs).
    --  @param Kind The container.

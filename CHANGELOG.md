@@ -2,6 +2,11 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Supported file types
+
+- `Formats.Supported_Extensions`, `Supported_Media_Types` and `Is_Supported_Extension` tell applications which file
+  types videolib reads, from the capability table.
+
 ### Media that cannot be played do not open
 
 - `Readers.Open`, `Open_File` and `Open_Memory` refuse media without a playable video track, with the reason of the
