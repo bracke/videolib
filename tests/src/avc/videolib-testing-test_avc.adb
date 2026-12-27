@@ -1,3 +1,4 @@
+with Ada.Strings.Unbounded;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Directories;
@@ -140,14 +141,133 @@ package body Videolib.Testing.Test_AVC is
      (Slice'Length > 2
       and then (Slice (Slice'First + 1) / 16 = 2#1011# or else Slice (Slice'First + 1) = 2#1000_1000#));
 
-   --  Split a byte stream of one-picture access units: a new one starts at the first of the units that may
-   --  precede a picture, or at a slice of macroblock 0, after a slice.
+   --  Reads the first bytes of a NAL unit's payload, without its emulation prevention bytes, bit by bit.
+   type Head_Reader is record
+      Bits  : String (1 .. 512) := [others => '0'];
+      Place : Positive := 1;
+   end record;
+
+   function Open_Head (Unit : Byte_Array) return Head_Reader is
+      Result : Head_Reader;
+      Count  : Natural := 0;
+      Zeros  : Natural := 0;
+   begin
+      for B of Unit (Unit'First + 1 .. Unit'Last) loop
+         exit when Count = Result.Bits'Last;
+         if Zeros >= 2 and then B = 3 then
+            Zeros := 0;
+         else
+            Zeros := (if B = 0 then Zeros + 1 else 0);
+            for I in reverse 0 .. 7 loop
+               Count := Count + 1;
+               Result.Bits (Count) := (if (Natural (B) / 2 ** I) mod 2 = 1 then '1' else '0');
+            end loop;
+         end if;
+      end loop;
+      return Result;
+   end Open_Head;
+
+   --  Exp-Golomb code number.
+   procedure Read_Code (Head : in out Head_Reader; Value : out Natural) is
+      Zeros : Natural := 0;
+   begin
+      while Zeros < 16 and then Head.Bits (Head.Place) = '0' loop
+         Zeros := Zeros + 1;
+         Head.Place := Head.Place + 1;
+      end loop;
+      Value := 0;
+      for I in 0 .. Zeros loop
+         Value := 2 * Value + (if Head.Bits (Head.Place) = '1' then 1 else 0);
+         Head.Place := Head.Place + 1;
+      end loop;
+      Value := Value - 1;
+   end Read_Code;
+
+   --  What tells the pictures of a Baseline or Extended stream apart, whose slices may come in any order: the
+   --  lengths of frame_num and pic_order_cnt_lsb, and whether a slice says that it belongs to a field, from its
+   --  sequence parameter set.
+   type Order_Fields is record
+      Any_Order   : Boolean := False;
+      Number_Bits : Natural := 0;
+      Count_Bits  : Natural := 0;
+      Has_Fields  : Boolean := False;
+   end record;
+
+   function Fields_Of (Set : Byte_Array) return Order_Fields is
+      Head  : Head_Reader := Open_Head (Set);
+      Value : Natural;
+   begin
+      return Result : Order_Fields do
+         Result.Any_Order := Set (Set'First + 1) in 66 | 88;
+         Head.Place := 25;
+         Read_Code (Head, Value);
+         Read_Code (Head, Value);
+         Result.Number_Bits := Value + 4;
+         Read_Code (Head, Value);
+         if Value = 0 then
+            Read_Code (Head, Value);
+            Result.Count_Bits := Value + 4;
+         elsif Value = 1 then
+            --  delta_pic_order_always_zero_flag, two offsets and those of the cycle.
+            Head.Place := Head.Place + 1;
+            Read_Code (Head, Value);
+            Read_Code (Head, Value);
+            Read_Code (Head, Value);
+            for I in 1 .. Value loop
+               Read_Code (Head, Value);
+            end loop;
+         end if;
+         --  The reference frames, gaps_in_frame_num_value_allowed_flag, the size and frame_mbs_only_flag.
+         Read_Code (Head, Value);
+         Head.Place := Head.Place + 1;
+         Read_Code (Head, Value);
+         Read_Code (Head, Value);
+         Result.Has_Fields := Head.Bits (Head.Place) = '0';
+      end return;
+   end Fields_Of;
+
+   --  The bit of a slice's payload after pic_order_cnt_lsb, where redundant_pic_cnt goes.
+   function Count_Place (Slice : Byte_Array; Fields : Order_Fields) return Positive is
+      Head  : Head_Reader := Open_Head (Slice);
+      Value : Natural;
+   begin
+      for I in 1 .. 3 loop
+         Read_Code (Head, Value);
+      end loop;
+      Head.Place := Head.Place + Fields.Number_Bits;
+      if Fields.Has_Fields then
+         --  field_pic_flag and bottom_field_flag.
+         Head.Place := Head.Place + (if Head.Bits (Head.Place) = '1' then 2 else 1);
+      end if;
+      if Kind_Of (Slice (Slice'First)) = 5 then
+         Read_Code (Head, Value);
+      end if;
+      return Head.Place + Fields.Count_Bits;
+   end Count_Place;
+
+   --  nal_ref_idc being zero, the unit type, frame_num, the field, idr_pic_id and pic_order_cnt_lsb of a slice.
+   function Picture_Key (Slice : Byte_Array; Fields : Order_Fields) return String is
+      Head  : Head_Reader := Open_Head (Slice);
+      Value : Natural;
+   begin
+      for I in 1 .. 3 loop
+         Read_Code (Head, Value);
+      end loop;
+      return Boolean'Image (Natural (Slice (Slice'First)) / 32 = 0) & Kind_Of (Slice (Slice'First))'Image & " "
+        & Head.Bits (Head.Place .. Count_Place (Slice, Fields) - 1);
+   end Picture_Key;
+
+   --  Split a byte stream of one-picture access units: after a slice, a new one starts at the first of the units
+   --  that may precede a picture, and at a slice of macroblock 0, or of another picture where slices may come in any
+   --  order.
    procedure Split
      (Data : Byte_Array; Units : out Data_Vectors.Vector; Infos : out Info_Vectors.Vector)
    is
       Current : Videolib_Fixtures.Builder;
       Info    : Unit_Info;
       Seen    : Boolean := False;
+      Fields  : Order_Fields;
+      Key     : Ada.Strings.Unbounded.Unbounded_String;
 
       procedure Finish is
       begin
@@ -168,9 +288,17 @@ package body Videolib.Testing.Test_AVC is
          begin
             if Seen
               and then (Kind in 6 .. 9 | 14 .. 18
-                        or else (Kind in 1 | 5 and then Unit'Length > 1 and then Unit (Unit'First + 1) >= 128))
+                        or else (Kind in 1 | 5 and then Unit'Length > 1
+                                 and then (if Fields.Any_Order
+                                           then Ada.Strings.Unbounded."/=" (Key, Picture_Key (Unit, Fields))
+                                           else Unit (Unit'First + 1) >= 128)))
             then
                Finish;
+            end if;
+            if Kind = 7 then
+               Fields := Fields_Of (Unit);
+            elsif Kind in 1 | 5 and then Fields.Any_Order then
+               Key := Ada.Strings.Unbounded.To_Unbounded_String (Picture_Key (Unit, Fields));
             end if;
             if Kind in 1 .. 5 then
                if not Seen then
@@ -435,28 +563,11 @@ package body Videolib.Testing.Test_AVC is
       Check_Group (External.AVC_Deep, 2, 2, 20);
    end Deep_2;
 
-   --  Streams with tools outside the subset are refused at their first packet, without a frame.
-   procedure Refused_Tools (T : in out AUnit.Test_Cases.Test_Case'Class) is
+   procedure Extended_Streams (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
    begin
-      if not Require_Corpus then
-         return;
-      end if;
-      for Name of External.AVC_Refused loop
-         declare
-            Units : Data_Vectors.Vector;
-            Infos : Info_Vectors.Vector;
-         begin
-            Split_File (Name.all, Units, Infos);
-            declare
-               R : constant Outcome := Decode (Units, 1, 1);
-            begin
-               Check_Status (R.Status, Unsupported_Feature, Name.all & ": refused");
-               Check (R.Digests.Is_Empty and then R.Live = 0, Name.all & ": no frame and no memory left");
-            end;
-         end;
-      end loop;
-   end Refused_Tools;
+      Check_Group (External.AVC_Extended, 1, 1, 5);
+   end Extended_Streams;
 
    ------------------------------------------------------------------------------------------------------------
    --  M13-01: parameter sets written bit by bit.
@@ -683,6 +794,143 @@ package body Videolib.Testing.Test_AVC is
       return Unit (W, 16#68#);
    end PPS;
 
+   ------------------------------------------------------------------------------------------------------------
+   --  M13-10: redundant slices, and what stays refused.
+
+   Baseline_Stream : constant String := "BA_MW_D.264";
+
+   --  A NAL unit of Baseline_Stream changed for a parameter set with redundant_pic_cnt_present_flag: the picture
+   --  parameter set with that flag, or a slice with the count Redundant in its header.
+   function With_Count (Data : Byte_Array; Fields : Order_Fields; Redundant : Natural) return Byte_Array is
+      Kind   : constant Natural := Natural (Data (Data'First)) mod 32;
+      Bits   : String (1 .. 8 * Data'Length);
+      Last   : Natural := 0;
+      Zeros  : Natural := 0;
+      Place  : Natural;
+      Result : Bit_Writer;
+   begin
+      for B of Data (Data'First + 1 .. Data'Last) loop
+         if Zeros >= 2 and then B = 3 then
+            Zeros := 0;
+         else
+            Zeros := (if B = 0 then Zeros + 1 else 0);
+            for I in reverse 0 .. 7 loop
+               Last := Last + 1;
+               Bits (Last) := (if (Natural (B) / 2 ** I) mod 2 = 1 then '1' else '0');
+            end loop;
+         end if;
+      end loop;
+      --  Unit adds the stop bit again.
+      while Bits (Last) = '0' loop
+         Last := Last - 1;
+      end loop;
+      Last := Last - 1;
+      if Kind = 8 then
+         Place := Last;
+      else
+         Place := Count_Place (Data, Fields) - 1;
+      end if;
+      for I in 1 .. Last loop
+         if Kind = 8 and then I = Last then
+            Put (Result, 1, 1);
+         else
+            Put (Result, (if Bits (I) = '1' then 1 else 0), 1);
+            if I = Place then
+               UE (Result, Redundant);
+            end if;
+         end if;
+      end loop;
+      return Unit (Result, Natural (Data (Data'First)));
+   end With_Count;
+
+   procedure Redundant_Slices (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use type String_Vectors.Vector;
+      Units  : Data_Vectors.Vector;
+      Infos  : Info_Vectors.Vector;
+      Fields : Order_Fields;
+      Doubled, Alone : Data_Vectors.Vector;
+   begin
+      if not Require_Corpus then
+         return;
+      end if;
+      Split_File (Baseline_Stream, Units, Infos);
+      for Item of Units loop
+         declare
+            Both, Second : Videolib_Fixtures.Builder;
+         begin
+            for U of Units_Of (Item) loop
+               if Kind_Of (U (U'First)) = 7 then
+                  Fields := Fields_Of (U);
+               end if;
+               Both.Bytes (Start_Code);
+               Second.Bytes (Start_Code);
+               if Kind_Of (U (U'First)) in 1 | 5 | 8 then
+                  Both.Bytes (With_Count (U, Fields, 0));
+               else
+                  Both.Bytes (U);
+               end if;
+               if Kind_Of (U (U'First)) in 1 | 5 then
+                  Both.Bytes (Start_Code);
+                  Both.Bytes (With_Count (U, Fields, 1));
+                  Second.Bytes (With_Count (U, Fields, 1));
+               elsif Kind_Of (U (U'First)) = 8 then
+                  Second.Bytes (With_Count (U, Fields, 0));
+               else
+                  Second.Bytes (U);
+               end if;
+            end loop;
+            Doubled.Append (Videolib_Fixtures.To_Array (Both));
+            Alone.Append (Videolib_Fixtures.To_Array (Second));
+         end;
+      end loop;
+      declare
+         Want : constant Outcome := Decode (Units, 1, Units.Last_Index);
+         Got  : constant Outcome := Decode (Doubled, 1, Doubled.Last_Index);
+         Lost : constant Outcome := Decode (Alone, 1, Alone.Last_Index);
+      begin
+         Check_Status (Got.Status, Ok, "a redundant copy of every slice");
+         Check (Got.Digests = Want.Digests and then Natural (Want.Digests.Length) = Units.Last_Index,
+                "the copies change no picture");
+         Check (Lost.Digests.Is_Empty and then Lost.Live = 0, "redundant slices do not stand in for lost ones");
+      end;
+   end Redundant_Slices;
+
+   --  Data partitions and SI slices are refused at their packet, without a frame.
+   procedure Refused_Tools (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+
+      procedure Refused (Slice : Byte_Array; Label : String) is
+         B     : Videolib_Fixtures.Builder;
+         Units : Data_Vectors.Vector;
+      begin
+         B.Bytes (Start_Code);
+         B.Bytes (SPS ((Profile => 88, Constraints => 0, others => <>)));
+         B.Bytes (Start_Code);
+         B.Bytes (PPS ((others => <>)));
+         B.Bytes (Start_Code);
+         B.Bytes (Slice);
+         Units.Append (Videolib_Fixtures.To_Array (B));
+         declare
+            R : constant Outcome := Decode (Units, 1, 1);
+         begin
+            Check_Status (R.Status, Unsupported_Feature, Label);
+            Check (R.Digests.Is_Empty and then R.Live = 0, Label & ": no frame and no memory left");
+         end;
+      end Refused;
+
+      Head : Bit_Writer;
+   begin
+      UE (Head, 0);
+      UE (Head, 4);
+      UE (Head, 0);
+      Put (Head, 0, 16);
+      Refused (Unit (Head, 16#65#), "SI slice");
+      for Kind in 2 .. 4 loop
+         Refused (Unit (Head, 16#60# + Kind), "data partition of type" & Kind'Image);
+      end loop;
+   end Refused_Tools;
+
    --  An AVCDecoderConfigurationRecord (ISO/IEC 14496-15, 5.3.3).
    function Configuration (Sequence, Picture : Byte_Array; Length_Size : Positive := 4) return Byte_Array is
       B : Videolib_Fixtures.Builder;
@@ -738,7 +986,7 @@ package body Videolib.Testing.Test_AVC is
       Sequence ((Id => 31, others => <>), Ok, "the last sequence parameter set number");
       Sequence ((Level => 51, others => <>), Ok, "level 5.1");
 
-      Sequence ((Profile => 88, Constraints => 0, others => <>), Unsupported_Feature, "Extended profile");
+      Sequence ((Profile => 88, Constraints => 0, others => <>), Ok, "Extended profile");
       Sequence ((Profile => 110, Luma_Depth => 2, Colour_Depth => 2, others => <>), Ok, "10 bits");
       Sequence ((Profile => 110, Luma_Depth => 1, Colour_Depth => 1, others => <>), Ok, "9 bits");
       Sequence ((Profile => 122, Chroma => 2, others => <>), Ok, "4:2:2");
@@ -767,7 +1015,6 @@ package body Videolib.Testing.Test_AVC is
       Sequence ((Profile => 100, Chroma => 4, others => <>), Malformed, "chroma format 4");
 
       Picture ((Id => 255, QP => -26, Chroma_QP => 12, Bi_Mode => 2, others => <>), Ok, "extreme picture set");
-      Picture ((Groups => 1, others => <>), Unsupported_Feature, "slice groups");
       Picture ((Groups => 8, others => <>), Malformed, "nine slice groups");
       Picture ((Id => 256, others => <>), Malformed, "picture parameter set number 256");
       Picture ((Sequence => 32, others => <>), Malformed, "sequence number 32 in a picture set");
@@ -1481,7 +1728,8 @@ package body Videolib.Testing.Test_AVC is
      [new String'("CANL4_SVA_B.264"), new String'("CABA3_SVA_B.264"), new String'("BASQP1_Sony_C.jsv"),
       new String'("CACQP3_Sony_D.jsv"), new String'("MIDR_MW_D.264"), new String'("CABA1_SVA_B.264"),
       new String'("MR6_BT_B.h264"), new String'("CVSEFDFT3_Sony_E.jsv"), new String'("Hi422FR13_SONY_B.264"),
-      new String'("CAPAMA3_Sand_F.264")];
+      new String'("CAPAMA3_Sand_F.264"), new String'("FM1_BT_B.h264"), new String'("FM1_FT_E.264"),
+      new String'("FM2_SVA_C.264"), new String'("sp1_bt_a.h264")];
 
    procedure Damage (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -1694,7 +1942,9 @@ package body Videolib.Testing.Test_AVC is
       Register_Routine (T, Interlaced_4'Access, "M13-08 interlaced conformance streams, part 4");
       Register_Routine (T, Deep_1'Access, "M13-09 10-bit, 4:2:2 and gray conformance streams, part 1");
       Register_Routine (T, Deep_2'Access, "M13-09 10-bit, 4:2:2 and gray conformance streams, part 2");
-      Register_Routine (T, Refused_Tools'Access, "M13-04 conformance streams with other tools are refused");
+      Register_Routine (T, Extended_Streams'Access, "M13-10 slice groups, slices in any order, SP slices: exact");
+      Register_Routine (T, Redundant_Slices'Access, "M13-10 redundant slices change nothing");
+      Register_Routine (T, Refused_Tools'Access, "M13-10 data partitions and SI slices are refused");
       Register_Routine (T, Order_And_Drain'Access, "M13-05 every picture once, in order, with its packet's time");
       Register_Routine (T, Reset_And_Starts'Access, "M13-05 reset, and starts at I pictures of open groups");
       Register_Routine (T, Containers'Access, "M13-06 MP4, QuickTime, Matroska and AVI: pictures, times and seeks");

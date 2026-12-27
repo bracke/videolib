@@ -154,6 +154,27 @@ package Videolib.Internal.Codecs.AVC_Syntax is
    ---------------------------------------------------------------------------------------------------------------
    --  Picture parameter sets (7.3.2.2).
 
+   --  Slice groups (flexible macroblock ordering). The map counts slice group map units: macroblocks, or pairs of
+   --  them where a sequence may have fields.
+   Max_Slice_Groups : constant := 8;
+   subtype Slice_Group is Natural range 0 .. Max_Slice_Groups - 1;
+   type Unit_List is array (Slice_Group) of Natural;
+
+   --  Kind is slice_group_map_type. An explicit map stays in the parameter set's RBSP: its entries of Id_Bits bits
+   --  start at the bit position Ids.
+   type Slice_Group_Layout is record
+      Count         : Positive range 1 .. Max_Slice_Groups := 1;
+      Kind          : Natural range 0 .. 6 := 0;
+      Run_Lengths   : Unit_List := [others => 1];
+      Top_Left      : Unit_List := [others => 0];
+      Bottom_Right  : Unit_List := [others => 0];
+      Reversed      : Boolean := False;
+      Change_Rate   : Positive := 1;
+      Explicit_Size : Natural := 0;
+      Ids           : Natural_64 := 0;
+      Id_Bits       : Natural range 0 .. 3 := 0;
+   end record;
+
    type Picture_Parameters is record
       Valid                 : Boolean := False;
       Verdict               : Outcome;
@@ -166,11 +187,13 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Weighted_P            : Boolean := False;
       Weighted_B            : Natural range 0 .. 2 := 0;
       Initial_QP            : Integer range -12 .. 51 := 26;
+      Initial_QS            : Natural range 0 .. 51 := 26;
       Cb_Offset             : Integer range -12 .. 12 := 0;
       Cr_Offset             : Integer range -12 .. 12 := 0;
       Deblocking_Control    : Boolean := False;
       Constrained_Intra     : Boolean := False;
       Redundant_Present     : Boolean := False;
+      Groups                : Slice_Group_Layout;
       Transform_8x8         : Boolean := False;
       Matrix                : Scaling_Matrix;
    end record;
@@ -182,6 +205,19 @@ package Videolib.Internal.Codecs.AVC_Syntax is
 
    type SPS_Table is array (SPS_Id) of Sequence_Parameters;
    type PPS_Table is array (PPS_Id) of Picture_Parameters;
+
+   --  The slice groups of the map units of a picture Width units wide.
+   type Group_Map is array (Natural range <>) of Slice_Group;
+
+   --  Derive Map (8.2.2.1 to 8.2.2.7). Ids are the entries of an explicit map, Change_Cycle that of the slice header.
+   procedure Build_Group_Map
+     (Layout       : Slice_Group_Layout;
+      Change_Cycle : Natural;
+      Ids          : Group_Map;
+      Width        : Positive;
+      Map          : out Group_Map;
+      Result       : out Outcome)
+     with Pre => Map'First = 0 and then Map'Length > 0 and then Map'Length mod Width = 0 and then Ids'First = 0;
 
    ---------------------------------------------------------------------------------------------------------------
    --  Slice headers (7.3.3).
@@ -250,9 +286,17 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Marking           : Marking_List;
       Init_Column       : AVC_Tables.Init_Column := 0;
       QP                : Integer range -12 .. 51 := 26;
+      --  An SP slice, which is a P slice but for its residuals, sp_for_switch_flag, and QSY.
+      SP                : Boolean := False;
+      Switching         : Boolean := False;
+      QS                : Natural range 0 .. 51 := 26;
       Deblocking        : Natural range 0 .. 2 := 0;
       Alpha_Offset      : Integer range -12 .. 12 := 0;
       Beta_Offset       : Integer range -12 .. 12 := 0;
+      --  slice_group_change_cycle.
+      Change_Cycle      : Natural := 0;
+      --  A slice of a redundant coded picture, which is read no further than its redundant_pic_cnt.
+      Redundant         : Boolean := False;
    end record;
 
    --  Parse the header of a slice in a NAL unit of type 1 or, with IDR, 5; Source is left at the slice data.

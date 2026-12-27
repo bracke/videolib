@@ -33,7 +33,8 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural) is
         (abs (Integer (M_P.Vectors (List_P, P).X) - Integer (M_Q.Vectors (List_Q, Q).X)) >= 4
          or else abs (Integer (M_P.Vectors (List_P, P).Y) - Integer (M_Q.Vectors (List_Q, Q).Y)) >= Limit_Y);
    begin
-      if MBs (Before).Kind /= Inter or else MBs (Behind).Kind /= Inter then
+      if MBs (Before).Kind /= Inter or else MBs (Behind).Kind /= Inter or else MBs (Before).SP or else MBs (Behind).SP
+      then
          return Intra;
       elsif Set (Before, P) or else Set (Behind, Q) then
          return 2;

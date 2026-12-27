@@ -87,6 +87,10 @@ is
       end loop;
    end Prepare_Scales;
 
+   --  Value / 2 ** Bits, rounded down.
+   function Floor_Shift (Value : Integer_64; Bits : Natural) return Integer_64 is
+     ((Value - Value mod 2 ** Bits) / 2 ** Bits);
+
    --  Level * Scale * 2 ** (QP / 6) / 2 ** Bits, rounded: the form of equations 8-321, 8-322, 8-336, 8-337,
    --  8-356 and 8-357.
    function Scaled (Level : Integer; Scale, QP, Bits : Natural) return Coefficient is
@@ -114,6 +118,8 @@ is
    Own_Parity : constant Parity := (if Header.Bottom then 1 else 0);
    Serial     : Natural := (if Header.Adaptive then 2 else 1) * Header.First_MB;
    Address    : Natural := 0;
+   Grouped    : constant Boolean := PPS.Groups.Count > 1;
+   Decoded    : Natural := 0;
    --  The place in units of macroblocks of the field for field macroblocks, else of the frame.
    MB_X, MB_Y : Natural := 0;
    --  Whether it is a field macroblock, and of which field.
@@ -248,6 +254,7 @@ is
       Locate;
       MBs (Address) :=
         (Slice        => Slice,
+         SP           => Header.SP,
          Field        => MB_Field,
          QP           => QP,
          Filter       => Header.Deblocking,
@@ -1481,6 +1488,8 @@ is
 
    procedure Read_Residual is
       Here    : Macroblock renames MBs (Address);
+      --  Whether the levels stay as they are, for Rebuild_SP.
+      Raw     : constant Boolean := Header.SP and then Here.Kind = Inter;
       Pattern : constant Natural := Here.Coded_Pattern;
       Is_Inter : constant Natural := Boolean'Pos (Here.Kind = Inter);
       List    : constant Natural := 3 * Is_Inter;
@@ -1580,7 +1589,8 @@ is
                              Scan_4x4 (Block.Positions (K) + (if Here.Kind = Intra_16x16 then 1 else 0));
                         begin
                            Coefficients (16 * B + Place) :=
-                             Scaled (Block.Levels (K), Level_Scale_4x4 (List, M, Place), Luma_QP, 4);
+                             (if Raw then Confined (Integer_64 (Block.Levels (K)))
+                              else Scaled (Block.Levels (K), Level_Scale_4x4 (List, M, Place), Luma_QP, 4));
                         end;
                      end loop;
                   end if;
@@ -1597,7 +1607,12 @@ is
             elsif Is_Coded (Chroma_DC, 32 + P, 32 + P, 32 + P, False, False) then
                Read_Block (Engine, Chroma_DC, MB_Field, Block, Tall => Chroma_Rows = 4);
             end if;
-            if Block.Count > 0 then
+            if Raw then
+               for K in 1 .. Block.Count loop
+                  Chroma_Coefficients (128 * (P - 1) + 16 * Block.Positions (K)) :=
+                    Confined (Integer_64 (Block.Levels (K)));
+               end loop;
+            elsif Block.Count > 0 then
                Keep_Chroma_DC (P);
             end if;
          end loop;
@@ -1632,7 +1647,8 @@ is
                      for K in 1 .. Block.Count loop
                         Place := Scan_4x4 (Block.Positions (K) + 1);
                         Chroma_Coefficients (First + Place) :=
-                          Scaled (Block.Levels (K), Level_Scale_4x4 (List + P, QP_C mod 6, Place), QP_C, 4);
+                          (if Raw then Confined (Integer_64 (Block.Levels (K)))
+                           else Scaled (Block.Levels (K), Level_Scale_4x4 (List + P, QP_C mod 6, Place), QP_C, 4));
                      end loop;
                   end;
                end if;
@@ -1674,6 +1690,133 @@ is
          end if;
       end loop;
    end Add_Chroma;
+
+   --  8.6: the residual of an inter macroblock of an SP slice, whose levels were kept unscaled, joins the transformed
+   --  prediction in the picture; the sums are quantised with QS and replace it.
+   procedure Rebuild_SP is
+      type Small_Quantiser is array (Natural range 0 .. 5, Natural range 0 .. 2) of Positive;
+      --  LevelScale2 (8-419).
+      Quantiser : constant Small_Quantiser :=
+        [[13_107, 5_243, 8_066], [11_916, 4_660, 7_490], [10_082, 4_194, 6_554], [9_362, 3_647, 5_825],
+         [8_192, 3_355, 5_243], [7_282, 2_893, 4_559]];
+      --  A (8-417).
+      Gain : constant array (Natural range 0 .. 2) of Positive := [16, 25, 20];
+      type Block_Values is array (Block_Index) of Integer_64;
+
+      function Kind_Of (Place : Block_Index) return Natural is
+        (if (Place / 4) mod 2 = 0 and then Place mod 2 = 0 then 0
+         elsif (Place / 4) mod 2 = 1 and then Place mod 2 = 1 then 1 else 2);
+
+      --  The prediction at First of Data, transformed (8-415), and zeros in its place.
+      procedure Take (Data : in out Sample_Array; First, Stride : Natural; Values : out Block_Values) is
+         procedure Turn (A, B, C, D : Block_Index) is
+            Outer : constant Integer_64 := Values (A) + Values (D);
+            Inner : constant Integer_64 := Values (B) + Values (C);
+            Wide  : constant Integer_64 := Values (A) - Values (D);
+            Close : constant Integer_64 := Values (B) - Values (C);
+         begin
+            Values (A) := Outer + Inner;
+            Values (B) := 2 * Wide + Close;
+            Values (C) := Outer - Inner;
+            Values (D) := Wide - 2 * Close;
+         end Turn;
+      begin
+         for I in Block_Index loop
+            Values (I) := Integer_64 (Data (First + (I / 4) * Stride + I mod 4));
+            Data (First + (I / 4) * Stride + I mod 4) := 0;
+         end loop;
+         for I in 0 .. 3 loop
+            Turn (4 * I, 4 * I + 1, 4 * I + 2, 4 * I + 3);
+         end loop;
+         for J in 0 .. 3 loop
+            Turn (J, 4 + J, 8 + J, 12 + J);
+         end loop;
+      end Take;
+
+      --  Value divided by the quantiser step QS; More is 1 for chroma DC, whose values are twice as large.
+      function Quantised (Value : Integer_64; QS, Kind : Natural; More : Natural := 0) return Integer is
+         Shift : constant Natural := 15 + More + QS / 6;
+         Size  : constant Integer_64 :=
+           (abs Value * Integer_64 (Quantiser (QS mod 6, Kind)) + 2 ** (Shift - 1)) / 2 ** Shift;
+      begin
+         return Integer (if Value < 0 then -Size else Size);
+      end Quantised;
+
+      --  The level that stands for the prediction's coefficient Value and the coded Level.
+      function Joined (Value : Integer_64; Level : Coefficient; List, QP_Here, QS : Natural; Place : Block_Index)
+         return Integer
+      is
+         Kind : constant Natural := Kind_Of (Place);
+      begin
+         if Header.Switching then
+            return Quantised (Value, QS, Kind) + Integer (Level);
+         end if;
+         return Quantised
+           (Value + Floor_Shift (Integer_64 (Level) * Integer_64 (Level_Scale_4x4 (List, QP_Here mod 6, Place))
+                                 * Integer_64 (Gain (Kind)) * 2 ** (QP_Here / 6), 10),
+            QS, Kind);
+      end Joined;
+
+      Values  : Block_Values;
+      Luma_QP : constant Natural := MBs (Address).QP;
+   begin
+      for B in Block_Index loop
+         Take (Luma, Luma_Place ((B mod 4) * 4, (B / 4) * 4), Luma_Stride, Values);
+         for K in Block_Index loop
+            Coefficients (16 * B + K) :=
+              Scaled (Joined (Values (K), Coefficients (16 * B + K), 3, Luma_QP, Header.QS, K),
+                      Level_Scale_4x4 (3, Header.QS mod 6, K), Header.QS, 4);
+         end loop;
+         Luma_Filled (B) := True;
+      end loop;
+      for P in 1 .. 2 loop
+         declare
+            Offset : constant Integer := (if P = 1 then PPS.Cb_Offset else PPS.Cr_Offset);
+            QP_C   : constant Natural := Plane_QP (P);
+            QS_C   : constant Natural := Chroma_QP (Header.QS, Offset, Depth);
+            Scale  : constant Natural := Level_Scale_4x4 (3 + P, QS_C mod 6, 0);
+            First  : constant Natural := 128 * (P - 1);
+            type Quad is array (Natural range 0 .. 3) of Integer_64;
+            D      : Quad;
+
+            function Turned (V : Quad) return Quad is
+              [V (0) + V (1) + V (2) + V (3), V (0) - V (1) + V (2) - V (3),
+               V (0) + V (1) - V (2) - V (3), V (0) - V (1) - V (2) + V (3)];
+         begin
+            for Q in Quad'Range loop
+               Take (Data_Of (Pic.Planes (P)).all, Place_Of (P) + (Q / 2) * 4 * Chroma_Stride + 4 * (Q mod 2),
+                     Chroma_Stride, Values);
+               D (Q) := Values (0);
+               for K in 1 .. 15 loop
+                  Chroma_Coefficients (First + 16 * Q + K) :=
+                    Scaled (Joined (Values (K), Chroma_Coefficients (First + 16 * Q + K), 3 + P, QP_C, QS_C, K),
+                            Level_Scale_4x4 (3 + P, QS_C mod 6, K), QS_C, 4);
+               end loop;
+            end loop;
+            D := Turned (D);
+            for Q in Quad'Range loop
+               declare
+                  Level : constant Integer_64 := Integer_64 (Chroma_Coefficients (First + 16 * Q));
+               begin
+                  D (Q) := Integer_64
+                    (if Header.Switching then Quantised (D (Q), QS_C, 0, 1) + Integer (Level)
+                     else Quantised
+                       (D (Q) + Floor_Shift (Level * Integer_64 (Level_Scale_4x4 (3 + P, QP_C mod 6, 0)) * 16
+                                             * 2 ** (QP_C / 6), 9), QS_C, 0, 1));
+               end;
+            end loop;
+            D := Turned (D);
+            for Q in Quad'Range loop
+               --  Equation 8-431, which switching pictures need as well.
+               Chroma_Coefficients (First + 16 * Q) :=
+                 Confined (Floor_Shift (D (Q) * Integer_64 (Scale) * 2 ** (QS_C / 6), 5));
+               Chroma_Filled (8 * (P - 1) + Q) := True;
+            end loop;
+         end;
+      end loop;
+      Add_Luma;
+      Add_Chroma;
+   end Rebuild_SP;
 
    ---------------------------------------------------------------------------------------------------------------
    --  Intra macroblocks (8.3).
@@ -2028,8 +2171,14 @@ is
             Read_Pattern_And_Residual (PPS.Transform_8x8 and then not Small);
          end if;
       end if;
-      Add_Luma;
-      Add_Chroma;
+      if Result.Kind /= Fine then
+         return;
+      elsif Header.SP then
+         Rebuild_SP;
+      else
+         Add_Luma;
+         Add_Chroma;
+      end if;
    end Read_Inter_Macroblock;
 
    procedure Read_Macroblock is
@@ -2052,6 +2201,9 @@ is
       Changed_QP := False;
       if Header.Kind = P_Slice then
          Predict_Skipped;
+         if Header.SP and then Result.Kind = Fine then
+            Rebuild_SP;
+         end if;
       else
          Here.Direct := True;
          Predict_Direct_Macroblock;
@@ -2084,15 +2236,37 @@ is
       end if;
    end Read_Field_Flag;
 
-   --  Whether the current macroblock, and with it the slice, lies inside the picture.
+   --  Whether the macroblock at Serial, and with it the slice, lies inside the picture and is not decoded yet.
    function Inside return Boolean is
+      Row : constant Natural := Serial / Width;
    begin
-      if Serial < Total then
-         return True;
+      if Serial >= Total then
+         Bad ("slice runs past the picture");
+         return False;
       end if;
-      Bad ("slice runs past the picture");
-      return False;
+      Address :=
+        (if Adaptive then 2 * ((Serial / 2) / Width) * Width + (Serial / 2) mod Width + (Serial mod 2) * Width
+         elsif Header.Field then (2 * Row + Own_Parity) * Width + Serial mod Width
+         else Serial);
+      if MBs (Address).Slice /= 0 then
+         Bad ("slices overlap");
+         return False;
+      end if;
+      return True;
    end Inside;
+
+   --  Go on to the next macroblock of the slice group: NextMbAddress (8.2.2); a pair stays together.
+   procedure Advance is
+      Last : constant Natural := Serial;
+   begin
+      Decoded := Decoded + 1;
+      Serial := Serial + 1;
+      if Grouped and then not (Adaptive and then Serial mod 2 = 1) then
+         while Serial < Total and then Codec.Groups (Serial) /= Codec.Groups (Last) loop
+            Serial := Serial + 1;
+         end loop;
+      end if;
+   end Advance;
 
    procedure Decode_Arithmetic is
       Skipped     : Boolean := False;
@@ -2152,7 +2326,7 @@ is
             Bad ("slice data ends early");
          end if;
          exit when Result.Kind /= Fine;
-         Serial := Serial + 1;
+         Advance;
          if not Adaptive or else Serial mod 2 = 0 then
             exit when Terminate_Bin (Engine);
          end if;
@@ -2167,6 +2341,7 @@ is
          if Header.Kind /= I_Slice then
             Run := Read_UE (Source, Integer'Max (0, Total - Serial));
             for I in 1 .. Run loop
+               exit Macroblocks when not Inside;
                if Adaptive and then Serial mod 2 = 0 then
                   Infer_Field;
                   Flag_Known := False;
@@ -2178,7 +2353,7 @@ is
                Begin_Macroblock;
                Skip_Macroblock;
                exit Macroblocks when Result.Kind /= Fine;
-               Serial := Serial + 1;
+               Advance;
             end loop;
             exit Macroblocks when Run > 0 and then not More_Data (Source);
          end if;
@@ -2193,7 +2368,7 @@ is
             Bad ("invalid or truncated slice data");
          end if;
          exit Macroblocks when Result.Kind /= Fine;
-         Serial := Serial + 1;
+         Advance;
          exit Macroblocks when not More_Data (Source);
       end loop Macroblocks;
       if Source.Failed then
@@ -2222,4 +2397,5 @@ begin
       Bad ("slice ends inside a pair of macroblocks");
    end if;
    Codec.Next_MB := Serial;
+   Codec.Decoded_MBs := Codec.Decoded_MBs + Decoded;
 end Decode_Slice;

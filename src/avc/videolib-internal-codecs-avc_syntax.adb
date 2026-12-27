@@ -372,9 +372,6 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
                Read_Matrix (Source, List_Index'Last, Item.Matrix);
             end if;
          end;
-      elsif Item.Profile = 88 and then (Item.Constraints / 64) mod 4 = 0 then
-         --  Neither constraint_set0_flag nor constraint_set1_flag: Extended profile tools may follow.
-         Refuse ("Extended profile");
       end if;
       Item.Frame_Num_Bits := Read_UE (Source, 12) + 4;
       Item.POC_Type := Read_UE (Source, 2);
@@ -455,6 +452,175 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
    ---------------------------------------------------------------------------------------------------------------
    --  Picture parameter sets.
 
+   procedure Read_Slice_Groups (Source : in out Bit_Source; Item : out Slice_Group_Layout) is
+      --  More map units than any level allows.
+      Unit_Limit : constant := 2 ** 18;
+   begin
+      Item := (others => <>);
+      Item.Count := Read_UE (Source, Max_Slice_Groups - 1) + 1;
+      if Item.Count = 1 then
+         return;
+      end if;
+      Item.Kind := Read_UE (Source, 6);
+      case Item.Kind is
+         when 0 =>
+            for G in 0 .. Item.Count - 1 loop
+               Item.Run_Lengths (G) := Read_UE (Source, Unit_Limit) + 1;
+            end loop;
+         when 1 =>
+            null;
+         when 2 =>
+            for G in 0 .. Item.Count - 2 loop
+               Item.Top_Left (G) := Read_UE (Source, Unit_Limit);
+               Item.Bottom_Right (G) := Read_UE (Source, Unit_Limit);
+            end loop;
+         when 3 .. 5 =>
+            Item.Reversed := Read_Flag (Source);
+            Item.Change_Rate := Read_UE (Source, Unit_Limit) + 1;
+            Source.Failed := Source.Failed or else Item.Count /= 2;
+         when 6 =>
+            Item.Explicit_Size := Read_UE (Source, Unit_Limit) + 1;
+            Item.Id_Bits := (case Item.Count is when 1 .. 2 => 1, when 3 .. 4 => 2, when others => 3);
+            Item.Ids := Source.Position;
+            Skip (Source, Item.Explicit_Size * Item.Id_Bits);
+            Source.Failed := Source.Failed or else Source.Position > Source.Stop;
+      end case;
+   end Read_Slice_Groups;
+
+   --  MapUnitsInSliceGroup0 of a picture of Size units (7-36).
+   function Units_In_First (Layout : Slice_Group_Layout; Change_Cycle, Size : Natural) return Natural is
+     (Natural (Natural_64'Min (Natural_64 (Change_Cycle) * Natural_64 (Layout.Change_Rate), Natural_64 (Size))));
+
+   procedure Build_Group_Map
+     (Layout       : Slice_Group_Layout;
+      Change_Cycle : Natural;
+      Ids          : Group_Map;
+      Width        : Positive;
+      Map          : out Group_Map;
+      Result       : out Outcome)
+   is
+      Size   : constant Positive := Map'Length;
+      Height : constant Positive := Size / Width;
+      First  : constant Natural := Units_In_First (Layout, Change_Cycle, Size);
+      --  sizeOfUpperLeftGroup, and the group of the units in it.
+      Upper  : constant Natural := (if Layout.Reversed then Size - First else First);
+      Inner  : constant Slice_Group := Boolean'Pos (Layout.Reversed);
+
+      --  8.2.2.4: a spiral from the middle of the picture.
+      procedure Box_Out is
+         Turn   : constant Integer := Boolean'Pos (Layout.Reversed);
+         X      : Integer := (Width - Turn) / 2;
+         Y      : Integer := (Height - Turn) / 2;
+         Left   : Integer := X;
+         Right  : Integer := X;
+         Top    : Integer := Y;
+         Bottom : Integer := Y;
+         Step_X : Integer := Turn - 1;
+         Step_Y : Integer := Turn;
+         Filled : Natural := 0;
+      begin
+         Map := [others => 1];
+         while Filled < First loop
+            if Map (Y * Width + X) = 1 then
+               Map (Y * Width + X) := 0;
+               Filled := Filled + 1;
+            end if;
+            if Step_X = -1 and then X = Left then
+               Left := Integer'Max (Left - 1, 0);
+               X := Left;
+               Step_X := 0;
+               Step_Y := 2 * Turn - 1;
+            elsif Step_X = 1 and then X = Right then
+               Right := Integer'Min (Right + 1, Width - 1);
+               X := Right;
+               Step_X := 0;
+               Step_Y := 1 - 2 * Turn;
+            elsif Step_Y = -1 and then Y = Top then
+               Top := Integer'Max (Top - 1, 0);
+               Y := Top;
+               Step_X := 1 - 2 * Turn;
+               Step_Y := 0;
+            elsif Step_Y = 1 and then Y = Bottom then
+               Bottom := Integer'Min (Bottom + 1, Height - 1);
+               Y := Bottom;
+               Step_X := 2 * Turn - 1;
+               Step_Y := 0;
+            else
+               X := X + Step_X;
+               Y := Y + Step_Y;
+            end if;
+         end loop;
+      end Box_Out;
+
+      Unit : Natural := 0;
+   begin
+      Result := (others => <>);
+      Map := [others => 0];
+      if Layout.Count = 1 then
+         return;
+      end if;
+      case Layout.Kind is
+         when 0 =>
+            Runs : loop
+               for G in 0 .. Layout.Count - 1 loop
+                  for I in 1 .. Layout.Run_Lengths (G) loop
+                     exit Runs when Unit = Size;
+                     Map (Unit) := G;
+                     Unit := Unit + 1;
+                  end loop;
+               end loop;
+            end loop Runs;
+         when 1 =>
+            for I in Map'Range loop
+               Map (I) := (I mod Width + ((I / Width) * Layout.Count) / 2) mod Layout.Count;
+            end loop;
+         when 2 =>
+            Map := [others => Layout.Count - 1];
+            for G in reverse 0 .. Layout.Count - 2 loop
+               if Layout.Bottom_Right (G) >= Size or else Layout.Top_Left (G) > Layout.Bottom_Right (G)
+                 or else Layout.Top_Left (G) mod Width > Layout.Bottom_Right (G) mod Width
+               then
+                  Result := Failure (Malformed, "slice group outside the picture");
+                  return;
+               end if;
+               for Y in Layout.Top_Left (G) / Width .. Layout.Bottom_Right (G) / Width loop
+                  for X in Layout.Top_Left (G) mod Width .. Layout.Bottom_Right (G) mod Width loop
+                     Map (Y * Width + X) := G;
+                  end loop;
+               end loop;
+            end loop;
+         when 3 =>
+            Box_Out;
+         when 4 =>
+            for I in Map'Range loop
+               Map (I) := (if I < Upper then Inner else 1 - Inner);
+            end loop;
+         when 5 =>
+            for X in 0 .. Width - 1 loop
+               for Y in 0 .. Height - 1 loop
+                  Map (Y * Width + X) := (if Unit < Upper then Inner else 1 - Inner);
+                  Unit := Unit + 1;
+               end loop;
+            end loop;
+         when 6 =>
+            if Ids'Length /= Size or else (for some G of Ids => G >= Layout.Count) then
+               Result := Failure (Malformed, "slice group map does not fit the picture");
+               return;
+            end if;
+            Map := Ids;
+      end case;
+   end Build_Group_Map;
+
+   --  The number of bits of slice_group_change_cycle (7-37) for a picture of Size map units.
+   function Cycle_Bits (Size, Rate : Positive) return Natural is
+      Bits : Natural := 0;
+   begin
+      while Natural_64 (Rate) * (2 ** Bits - 1) < Natural_64 (Size) loop
+         Bits := Bits + 1;
+      end loop;
+      return Bits;
+   end Cycle_Bits;
+
    procedure Parse_PPS (Source : in out Bit_Source; Item : out Picture_Parameters; Result : out Outcome) is
    begin
       Item := (others => <>);
@@ -463,11 +629,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       Item.Sequence := Read_UE (Source, SPS_Id'Last);
       Item.Arithmetic := Read_Flag (Source);
       Item.Bottom_POC_Present := Read_Flag (Source);
-      if Read_UE (Source, 7) /= 0 then
-         Item.Verdict := Failure (Unsupported, "flexible macroblock ordering (slice groups)");
-         Item.Valid := not Source.Failed;
-         return;
-      end if;
+      Read_Slice_Groups (Source, Item.Groups);
       Item.Active_L0 := Read_UE (Source, 31) + 1;
       Item.Active_L1 := Read_UE (Source, 31) + 1;
       Item.Weighted_P := Read_Flag (Source);
@@ -481,10 +643,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          Item.Weighted_B := Mode;
       end;
       Item.Initial_QP := 26 + Read_SE (Source, -38, 25);
-      if Read_SE (Source, -26, 25) = 0 then
-         --  pic_init_qs_minus26 concerns SP and SI slices, which are refused where they occur.
-         null;
-      end if;
+      Item.Initial_QS := 26 + Read_SE (Source, -26, 25);
       Item.Cb_Offset := Read_SE (Source, -12, 12);
       Item.Cr_Offset := Item.Cb_Offset;
       Item.Deblocking_Control := Read_Flag (Source);
@@ -609,15 +768,16 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       if Source.Failed then
          Result := Failure (Malformed, "invalid or truncated slice header");
          return;
-      elsif Kind in 3 .. 4 then
-         Result := Failure (Unsupported, "switching (SP and SI) slices");
+      elsif Kind = 4 then
+         Result := Failure (Unsupported, "SI slices");
          return;
       elsif not Pictures (Item.Picture_Set).Valid then
          Result := Failure (Missing_Parameters, "slice names picture parameter set" & Item.Picture_Set'Image
                             & ", which has not arrived");
          return;
       end if;
-      Item.Kind := (case Kind is when 0 => P_Slice, when 1 => B_Slice, when others => I_Slice);
+      Item.SP := Kind = 3;
+      Item.Kind := (case Kind is when 0 | 3 => P_Slice, when 1 => B_Slice, when others => I_Slice);
       declare
          PPS : Picture_Parameters renames Pictures (Item.Picture_Set);
          SPS : Sequence_Parameters renames Sequences (PPS.Sequence);
@@ -658,7 +818,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
             end if;
          end if;
          if PPS.Redundant_Present and then Read_UE (Source, 127) > 0 then
-            Result := Failure (Unsupported, "redundant coded pictures");
+            Item.Redundant := True;
             return;
          end if;
          if Item.Kind = B_Slice then
@@ -699,12 +859,30 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
             return;
          end if;
          Item.QP := QP;
+         if Item.SP then
+            if SPS.Profile /= 88 or else PPS.Arithmetic or else SPS.Bit_Depth /= 8 or else SPS.Chroma_Format /= 1 then
+               Result := Failure (Malformed, "SP slice outside the Extended profile");
+               return;
+            end if;
+            Item.Switching := Read_Flag (Source);
+            QP := PPS.Initial_QS + Read_SE (Source, -51, 51);
+            if QP not in 0 .. 51 then
+               Result := Failure (Malformed, "slice quantiser out of range");
+               return;
+            end if;
+            Item.QS := QP;
+         end if;
          if PPS.Deblocking_Control then
             Item.Deblocking := Read_UE (Source, 2);
             if Item.Deblocking /= 1 then
                Item.Alpha_Offset := Read_SE (Source, -6, 6) * 2;
                Item.Beta_Offset := Read_SE (Source, -6, 6) * 2;
             end if;
+         end if;
+         if PPS.Groups.Count > 1 and then PPS.Groups.Kind in 3 .. 5 then
+            Item.Change_Cycle :=
+              Read (Source, Cycle_Bits (SPS.Width_MBs * SPS.Height_MBs / (if SPS.Frames_Only then 1 else 2),
+                                        PPS.Groups.Change_Rate));
          end if;
          if Source.Failed then
             Result := Failure (Malformed, "invalid or truncated slice header");

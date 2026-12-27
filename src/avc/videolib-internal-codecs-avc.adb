@@ -21,6 +21,7 @@ package body Videolib.Internal.Codecs.AVC is
    use type Videolib.Packets.Payload_Framing;
    use Videolib.Diagnostics;
 
+   procedure Free is new Ada.Unchecked_Deallocation (Group_Map, Group_Map_Access);
    procedure Free is new Ada.Unchecked_Deallocation (Pixel_Array, Pixel_Access);
    procedure Free is new Ada.Unchecked_Deallocation (Deep_Array, Deep_Access);
    procedure Free is new Ada.Unchecked_Deallocation (Motion_Array, Motion_Access);
@@ -193,6 +194,7 @@ package body Videolib.Internal.Codecs.AVC is
    begin
       Free (Codec.Macroblocks);
       Free (Codec.Contexts);
+      Free (Codec.Groups);
       if Codec.Grid_Bytes > 0 then
          Memory_Budget.Release (Codec.Account, Codec.Grid_Bytes);
       end if;
@@ -210,6 +212,7 @@ package body Videolib.Internal.Codecs.AVC is
       Codec.Pending := No_Picture;
       Codec.Slices := 0;
       Codec.Next_MB := 0;
+      Codec.Decoded_MBs := 0;
       Codec.Started := False;
       Codec.Open_Start := False;
       Codec.Dropping := False;
@@ -230,6 +233,13 @@ package body Videolib.Internal.Codecs.AVC is
       Release_Grids (Codec);
       Free (Codec.Sequences);
       Free (Codec.Picture_Sets);
+      for Map of Codec.Explicit_Maps loop
+         Free (Map);
+      end loop;
+      if Codec.Map_Bytes > 0 then
+         Memory_Budget.Release (Codec.Account, Codec.Map_Bytes);
+      end if;
+      Codec.Map_Bytes := 0;
       if Codec.Table_Bytes > 0 then
          Memory_Budget.Release (Codec.Account, Codec.Table_Bytes);
       end if;
@@ -981,7 +991,8 @@ package body Videolib.Internal.Codecs.AVC is
          declare
             Bytes : constant Byte_Count :=
               Byte_Count (MBs) * Byte_Count (Macroblock'Max_Size_In_Storage_Elements
-                                             + Coding_Context'Max_Size_In_Storage_Elements);
+                                             + Coding_Context'Max_Size_In_Storage_Elements
+                                             + Slice_Group'Max_Size_In_Storage_Elements);
          begin
             Memory_Budget.Reserve (Codec.Account, Bytes, Status);
             if Status /= Ok then
@@ -990,6 +1001,7 @@ package body Videolib.Internal.Codecs.AVC is
             Codec.Grid_Bytes := Bytes;
             Codec.Macroblocks := new Macroblock_Array (0 .. MBs - 1);
             Codec.Contexts := new Context_Array (0 .. MBs - 1);
+            Codec.Groups := new Group_Map (0 .. MBs - 1);
          exception
             when Storage_Error =>
                Release_Grids (Codec);
@@ -1199,6 +1211,7 @@ package body Videolib.Internal.Codecs.AVC is
       Codec.Header := Header;
       Codec.Slices := 0;
       Codec.Next_MB := 0;
+      Codec.Decoded_MBs := 0;
       --  The rows of a field alternate with those of the other one in every array of macroblocks.
       for Row in 0 .. Codec.Active.Height_MBs - 1 loop
          if not Header.Field or else Row mod 2 = Own then
@@ -1236,7 +1249,7 @@ package body Videolib.Internal.Codecs.AVC is
       if Codec.Dropping then
          Pic.Non_Existing := True;
       else
-         if Codec.Next_MB
+         if Codec.Decoded_MBs
            /= Codec.Active.Width_MBs * Codec.Active.Height_MBs / (if H.Field then 2 else 1)
          then
             Abandon_Picture (Codec);
@@ -1294,6 +1307,32 @@ package body Videolib.Internal.Codecs.AVC is
       end if;
    end Finish_Picture;
 
+   --  Derive Codec.Groups for a slice whose parameter set has slice groups (8.2.2.8).
+   procedure Prepare_Groups (Codec : in out AVC_Decoder; Header : Slice_Header; Result : out Outcome) is
+      Layout : Slice_Group_Layout renames Codec.Picture_Sets (Header.Picture_Set).Groups;
+      Width  : constant Positive := Codec.Active.Width_MBs;
+      Halved : constant Boolean := not Codec.Active.Frames_Only;
+      Units  : constant Positive := Width * Codec.Active.Height_MBs / (if Halved then 2 else 1);
+      Empty  : constant Group_Map (0 .. -1) := [others => 0];
+      Map    : Group_Map renames Codec.Groups.all;
+   begin
+      Result := (others => <>);
+      if Layout.Count = 1 then
+         return;
+      end if;
+      if Layout.Kind = 6 and then Codec.Explicit_Maps (Header.Picture_Set) /= null then
+         Build_Group_Map (Layout, 0, Codec.Explicit_Maps (Header.Picture_Set).all, Width, Map (0 .. Units - 1), Result);
+      else
+         Build_Group_Map (Layout, Header.Change_Cycle, Empty, Width, Map (0 .. Units - 1), Result);
+      end if;
+      if Result.Kind = Fine and then Halved and then not Header.Field then
+         --  From units of two macroblocks to macroblocks: backwards, as every one comes from a lower or the same place.
+         for I in reverse 0 .. 2 * Units - 1 loop
+            Map (I) := Map (if Header.Adaptive then I / 2 else (I / (2 * Width)) * Width + I mod Width);
+         end loop;
+      end if;
+   end Prepare_Groups;
+
    procedure Decode_Slice_Unit
      (Codec  : in out AVC_Decoder;
       Env    : in out Environment;
@@ -1314,6 +1353,11 @@ package body Videolib.Internal.Codecs.AVC is
          Fail (Env, Status, Result);
          return;
       end if;
+      if Header.Redundant then
+         --  7.4.3: these repeat what the primary slices, which must all be there, have.
+         Status := Ok;
+         return;
+      end if;
       if Codec.Current /= No_Picture and then Starts_Picture (Codec.Header, Header, Codec.Active.POC_Type) then
          Finish_Picture (Codec, Env, Sink, Status);
          if Status /= Ok then
@@ -1329,12 +1373,10 @@ package body Videolib.Internal.Codecs.AVC is
       Status := Ok;
       if Codec.Dropping then
          return;
-      elsif Header.First_MB * (if Header.Adaptive then 2 else 1) /= Codec.Next_MB then
-         if Codec.Active.Profile = 66 then
-            Fail (Env, Status, Codec_Unsupported_Tool, "slices in arbitrary order", Unsupported_Feature);
-         else
-            Fail (Env, Status, Codec_Bad_Bitstream, "a slice is missing or out of order");
-         end if;
+      elsif Codec.Active.Profile not in 66 | 88
+        and then Header.First_MB * (if Header.Adaptive then 2 else 1) /= Codec.Next_MB
+      then
+         Fail (Env, Status, Codec_Bad_Bitstream, "a slice is missing or out of order");
          return;
       end if;
       Work_Budget.Check (Env.Work, Status);
@@ -1343,6 +1385,9 @@ package body Videolib.Internal.Codecs.AVC is
       end if;
       Codec.Slices := Codec.Slices + 1;
       Build_Lists (Codec, Header, Lists, Result);
+      if Result.Kind = Fine then
+         Prepare_Groups (Codec, Header, Result);
+      end if;
       if Result.Kind = Fine then
          if Codec.Active.Bit_Depth = 8 then
             Decode_Pixel_Slice (Codec, Source, Header, Lists, Result);
@@ -1403,6 +1448,40 @@ package body Videolib.Internal.Codecs.AVC is
          Status := Out_Of_Memory;
    end Extract_RBSP;
 
+   --  Keep the explicit slice group map of the picture parameter set Item, which was read from Source.
+   procedure Keep_Explicit_Map
+     (Codec : in out AVC_Decoder; Source : Bit_Source; Item : Picture_Parameters; Status : out Status_Code)
+   is
+      Kept   : Group_Map_Access renames Codec.Explicit_Maps (Item.Id);
+      Bytes  : constant Byte_Count := Byte_Count (Item.Groups.Explicit_Size);
+      Reader : Bit_Source := Source;
+   begin
+      Status := Ok;
+      if Kept /= null then
+         Memory_Budget.Release (Codec.Account, Kept'Length);
+         Codec.Map_Bytes := Codec.Map_Bytes - Kept'Length;
+         Free (Kept);
+      end if;
+      if Bytes = 0 then
+         return;
+      end if;
+      Memory_Budget.Reserve (Codec.Account, Bytes, Status);
+      if Status /= Ok then
+         return;
+      end if;
+      Codec.Map_Bytes := Codec.Map_Bytes + Bytes;
+      Kept := new Group_Map (0 .. Item.Groups.Explicit_Size - 1);
+      Reader.Position := Item.Groups.Ids;
+      for G of Kept.all loop
+         G := Read (Reader, Item.Groups.Id_Bits);
+      end loop;
+   exception
+      when Storage_Error =>
+         Codec.Map_Bytes := Codec.Map_Bytes - Bytes;
+         Memory_Budget.Release (Codec.Account, Bytes);
+         Status := Out_Of_Memory;
+   end Keep_Explicit_Map;
+
    --  Handle one NAL unit with its header byte.
    procedure Decode_Unit
      (Codec  : in out AVC_Decoder;
@@ -1449,6 +1528,10 @@ package body Videolib.Internal.Codecs.AVC is
             begin
                Parse_PPS (Source, Item, Result);
                if Result.Kind = Fine then
+                  Keep_Explicit_Map (Codec, Source, Item, Status);
+                  if Status /= Ok then
+                     return;
+                  end if;
                   Codec.Picture_Sets (Item.Id) := Item;
                end if;
             end;

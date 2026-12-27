@@ -1016,6 +1016,8 @@ package Videolib_Fixtures.External is
       (new String'("CVWP5_TOSHIBA_E.264"), "15bc158205b829c621012ffea06913c9"),
       (new String'("FI1_Sony_E.jsv"), "f9b7ded550f33fdc5202d433a8d33e72"),
       (new String'("FM1_BT_B.h264"), "01da9730feeabf4b5840ae1aeaece40b"),
+      (new String'("FM1_FT_E.264"), "cada8d248610be66a8fea84737599546"),
+      (new String'("FM2_SVA_C.264"), "d0acc5783bfc41bdd2058d35edc121fe"),
       (new String'("HCMP1_HHI_A.264"), "c96e9845c45cc03950d3303e72569405"),
       (new String'("LS_SVA_D.264"), "4ff4b75afa9ace06ebbdaf81572dabf0"),
       (new String'("MIDR_MW_D.264"), "ab80ecdb6d7f65b5ddf8a5cff06f0992"),
@@ -1062,6 +1064,7 @@ package Videolib_Fixtures.External is
       (new String'("cvmp_mot_mbaff0_full_B.26l"), "b4b883a711c70a3fcd198d489cf84ef8"),
       (new String'("cvmp_mot_picaff0_full_B.26l"), "32f315734b5b25ddd788c6743d5b4fee"),
       (new String'("sp1_bt_a.h264"), "5d48ba43dc52819ab3ebfd3df6e07e36"),
+      (new String'("sp2_bt_b.h264"), "14e87c6747461ef7abd045d7ed09ead1"),
       (new String'("src19td.IBP.264"), "ad835c77febd3f8da099f0aea3ca02e0")];
 
    --  Those of the fidelity range extensions, which hold the High profile.
@@ -1123,7 +1126,7 @@ package Videolib_Fixtures.External is
 
    --  The acceptance test a stream belongs to: the profile of a progressive 8-bit 4:2:0 stream, interlaced
    --  coding, or more than 8 bits, 4:2:2 or no chroma.
-   type AVC_Group is (AVC_Baseline, AVC_Main, AVC_High, AVC_Interlaced, AVC_Deep);
+   type AVC_Group is (AVC_Baseline, AVC_Main, AVC_High, AVC_Interlaced, AVC_Deep, AVC_Extended);
 
    --  What a conformance stream decodes to.
    --  @field Name The file name.
@@ -1321,12 +1324,12 @@ package Videolib_Fixtures.External is
       (new String'("PPH422I5_Panasonic_A.264"), "70d580af451d845300a5c476ca8c871d", AVC_Deep),
       (new String'("PPH422I6_Panasonic_A.264"), "b0e2f06678bb37c7c0c048b9d2f62c1f", AVC_Deep),
       (new String'("PPH422I7_Panasonic_A.264"), "9aafc5493e7e0d32bf118bc4a6174c2e", AVC_Deep),
-      (new String'("test8b43.264"), "921c816c14170ead03c19c5c9ed3c0a4", AVC_Main)];
-
-   --  The streams that use a tool outside the subset: slice groups and the Extended profile.
-   AVC_Refused : constant array (Positive range <>) of Name_Access :=
-     [new String'("FM1_BT_B.h264"),
-      new String'("sp1_bt_a.h264")];
+      (new String'("test8b43.264"), "921c816c14170ead03c19c5c9ed3c0a4", AVC_Main),
+      (new String'("FM1_BT_B.h264"), "f21ad956409cfa237099f7ac28390614", AVC_Extended),
+      (new String'("FM1_FT_E.264"), "bf2d60e2a0140368e087580a8565fc99", AVC_Extended),
+      (new String'("FM2_SVA_C.264"), "2ca2331ff02689d0cc036935a7f0d4bf", AVC_Extended),
+      (new String'("sp1_bt_a.h264"), "ca0b3580f448cc1e07f81a4756273b59", AVC_Extended),
+      (new String'("sp2_bt_b.h264"), "77fef826070d3d17174529b16765bb24", AVC_Extended)];
 
    --  The VP9 streams fuzz_video mutates: small key, inter, intra-only and show_existing_frame streams, a
    --  superframe stream with compound prediction, an IVF stream with frame size changes, loop filter deltas

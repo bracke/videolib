@@ -13,6 +13,8 @@
 
 - Interlaced AVC is decoded: field pictures, macroblock-adaptive frames and any mixture with frame pictures.
 - AVC of 9 and 10 bits is decoded, and gray and 4:2:2 AVC of 8 to 10 bits (High 10 and High 4:2:2 profiles).
+- AVC of the Baseline and Extended profiles with slice groups, slices in any order, redundant slices or SP slices is
+  decoded.
 - Changed: `Rendering.Render_Options.Interlace` is `Interleaved_Fields` by default, so that interlaced video plays and
   gets thumbnails. It was `Refuse_Interlaced`, which is still there for callers that deinterlace themselves.
 

@@ -5,17 +5,16 @@ with Videolib.Internal.Codecs.AVC_Syntax;
 
 --  @summary
 --  The AVC (Rec. ITU-T H.264) decoder: progressive and interlaced video of 8 to 10 bits, gray, 4:2:0 or
---  4:2:2, of the Constrained Baseline, Main, High, High 10 and High 4:2:2 profiles.
+--  4:2:2, of the Baseline, Main, Extended, High, High 10 and High 4:2:2 profiles.
 --  @description
 --  Written from Rec. ITU-T H.264 (08/2024); clause numbers in the body refer to it. A packet holds one access
 --  unit, with start codes or length prefixes as its framing says; parameter sets come from the avcC record of
 --  the track or in the stream. Pictures leave in output order (clause C.4), so that a frame may follow only
 --  after later packets or Flush.
 --
---  Flexible macroblock ordering, redundant pictures, data partitioning, switching slices, 4:4:4 chroma and
---  more than 10 bits are refused as unsupported. NAL units of the scalable and
---  multiview extensions are ignored, as the Recommendation asks of decoders of these profiles: the base view
---  or layer is decoded.
+--  Data partitioning, SI slices, 4:4:4 chroma and more than 10 bits are refused as unsupported; redundant slices
+--  are skipped. NAL units of the scalable and multiview extensions are ignored, as the Recommendation asks of
+--  decoders of these profiles: the base view or layer is decoded.
 package Videolib.Internal.Codecs.AVC is
 
    type AVC_Decoder is new Codec_Decoder with private;
@@ -173,6 +172,8 @@ private
       Slice          : Natural := 0;
       Kind           : Macroblock_Kind := Inter;
       Skipped        : Boolean := False;
+      --  Of an SP slice, whose edges are filtered as those of intra macroblocks are.
+      SP             : Boolean := False;
       Field          : Boolean := False;
       --  B_Skip or B_Direct_16x16.
       Direct         : Boolean := False;
@@ -215,6 +216,8 @@ private
 
    type SPS_Table_Access is access SPS_Table;
    type PPS_Table_Access is access PPS_Table;
+   type Group_Map_Access is access Group_Map;
+   type Map_Table is array (PPS_Id) of Group_Map_Access;
 
    type AVC_Decoder is new Codec_Decoder with record
       Track         : Videolib.Tracks.Track_Info;
@@ -246,6 +249,13 @@ private
       Header        : Slice_Header;
       Slices        : Natural := 0;
       Next_MB       : Natural := 0;
+      --  The macroblocks decoded of the picture in progress.
+      Decoded_MBs   : Natural := 0;
+      --  The slice group of each macroblock address, for the slices of a parameter set that has groups, and the
+      --  explicit maps of the picture parameter sets that have one.
+      Groups        : Group_Map_Access;
+      Explicit_Maps : Map_Table := [others => null];
+      Map_Bytes     : Byte_Count := 0;
 
       --  Nothing is decoded before an IDR picture or, after a seek, an intra picture. Pictures that precede
       --  the latter in output order are dropped: they refer to pictures before it.

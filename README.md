@@ -45,9 +45,9 @@ HEVC and AV1 are not decoded yet; MPEG-1/2 video will not be.
 - Decodes VP9 profile 0 from IVF, WebM, Matroska and MP4: key, inter and intra-only frames, superframes, hidden
   and shown-again frames, compound and scaled references, every block and transform size, lossless,
   segmentation, loop filter, tiles and size changes, bit-exact on libvpx's 304 vp90-2 test vectors.
-- Decodes progressive and interlaced AVC (H.264), 8 to 10 bits, gray, 4:2:0 or 4:2:2, of the Constrained
-  Baseline, Main, High, High 10 and High 4:2:2 profiles from MP4, QuickTime, Matroska and AVI, bit-exact on 182 ITU-T
-  conformance streams. Interlaced frames keep both fields; videolib does not deinterlace.
+- Decodes progressive and interlaced AVC (H.264), 8 to 10 bits, gray, 4:2:0 or 4:2:2, of the
+  Baseline, Main, Extended, High, High 10 and High 4:2:2 profiles from MP4, QuickTime, Matroska
+  and AVI, bit-exact on 187 ITU-T conformance streams. Interlaced frames keep both fields; videolib does not deinterlace.
 - Decodes FFV1 version 3 (RFC 9043) from Matroska: 8-bit YCbCr 4:2:0, 4:2:2, 4:4:4, gray and RGB, Golomb-Rice
   and range coding with default or custom state tables, coded initial states, slices with CRCs and dependent
   frames, lossless and exact on an offline oracle's files.
