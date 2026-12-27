@@ -25,13 +25,13 @@ and `docs/FORMAT_SUPPORT.md` what is verified today.
 
 | Path | Content |
 |---|---|
-| `src/` | library: public packages `Videolib.*`, private implementation `Videolib.Internal.*` |
+| `src/` | library: public packages `Videolib.*`, private implementation `Videolib.Internal.*`; `src/avc/` or, with `VIDEOLIB_AVC=disabled`, `src/avc_off/` |
 | `tests/` | crate `videolib_tests`: AUnit suite; test packages are `Videolib.Testing.*` |
 | `tests/src/shared/` | fixture generators (`Videolib_Fixtures`), shared with the tools |
 | `tests/fixtures/` | `MANIFEST.md`: size, digest and licence of every generated fixture |
-| `tools/` | crate `videolib_tools`: `check_all`, `generate_fixtures`, `check_fixtures`, `check_support`, `fuzz_video`, `benchmark_video`, `check_coverage` |
+| `tools/` | crate `videolib_tools`: `check_all`, `fetch_vectors`, `generate_fixtures`, `check_fixtures`, `check_support`, `fuzz_video`, `benchmark_video`, `check_coverage` |
 | `public_api_smoke/` | external consumer using only public packages |
-| `examples/` | headless examples (`inspect_video`) |
+| `examples/` | headless examples (`inspect_video`, `play_video`, `render_frame`) |
 | `docs/` | specification companions; `public_docs.gpr` drives GNATdoc |
 
 ## Commands (alr 2.1.0, gnat_native 15.2.1)

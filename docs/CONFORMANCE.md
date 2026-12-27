@@ -1,7 +1,7 @@
 # Conformance evidence
 
 Support is claimed only from passing evidence (§1.1, §12). This file records, per verified subset, what the
-evidence is, and per planned codec what corpus is required before its milestone can complete.
+evidence is. TESTING.md names the tests.
 
 ## Verified
 
@@ -9,18 +9,17 @@ evidence is, and per planned codec what corpus is required before its milestone 
 |---|---|---|
 | YUV4MPEG2 8-bit progressive (all listed chroma modes) | M3-01, M3-03 tests over generated streams of every mode, rate, odd and 1x1 sizes, truncations and corruptions | expected samples come from the generator formulas, not from the library |
 | Raw video, every `Pixel_Format` | M3-02: every format, both row orders, two row alignments, exact sample comparison; wrong payload sizes rejected | same |
+| Raw video and Motion JPEG in AVI | M4-01 to M4-04: generated files with every index kind, damaged and cyclic indexes, a logical file beyond 4 GiB; M17-04: samples written by FFmpeg | generator formulas; FFmpeg's encoder for the samples (MJPEG within 38 dB PSNR) |
+| GIF animation | M5-01 to M5-04: palettes, interlace, transparency, disposal, timing, damage and bounds, pixel exact; M17-04: a sample written by FFmpeg | generator formulas; FFmpeg's encoder for the sample |
+| Audio tracks: PCM, FLAC, Vorbis, Opus, AAC-LC | M22-01 to M22-04: 25 samples written by FFmpeg, exact for PCM and FLAC and within 2**-14 of the libvorbis, libopus and FFmpeg AAC decoders; the decoders' own conformance evidence is audiolib's | decoders of others |
 | MP4 and QuickTime (non-fragmented), with MJPEG, VP8 and VP9 in MP4 and raw RGB and MJPEG in QuickTime | M7-01: the 39 published ISO BMFF files of the MPEG File Format Conformance framework at commit 767a5bc (fetched at test time, every file's digest checked): every one of the 27 delivered tracks matches, sample by sample, the offsets, sizes, decode and presentation times (with the edit rule of SPECIFICATION.md) and sync flags expanded from the framework's GPAC box dumps; the 7 fragmented files are refused. M7-01 to M7-04 over hand-written files for each table form, edit, matrix, malformed and limit case; decoded pictures compared with jpeglib, the raw generator formulas and the VP8/VP9 corpus digests | the dumps are GPAC's, independent of videolib; expected packets of the hand-written files are computed by the fixture writer from its own sample list |
 | VP9 profile 0 in IVF, WebM and Matroska | M15-01 to M15-03: the 304 vp90-2 streams listed by libvpx `test/test-data.sha1` at commit 58d53b38 decode to the MD5 of every frame (corpus fetched at test time, every file's digest checked), grouped by tool: quantizers and lossless, intra-only, every size, filters and segmentation, references, scaling, hidden and shown-again frames, compound prediction, tiles and superframes; the 20 invalid streams end with a status; M15-04: playback and seeking in the three containers to the same digests, limits and fuzzing | the digests come from libvpx's decoder, not from this one; the stream-to-tool grouping was checked by inspecting the frame headers each stream carries |
 | FFV1 version 3, 8-bit YCbCr 4:2:0, 4:2:2, 4:4:4, gray and RGB, in Matroska | M11-01 to M11-04: 11 files of a test-only offline oracle (owner decision 2026-12-25; FFmpeg 6.1.1's encoder over generator frames, committed with SHA-256, tests/fixtures/MANIFEST.md) decode to the exact samples in every layout, both range coder tables and Golomb-Rice, 1 to 9 slices with and without CRCs, coded initial states and dependent frames; seeking and playback exact; refused and malformed records built by an RFC-derived range encoder | FFV1 is lossless: the expected samples are the generator formula's, never an FFmpeg decode; the encoder is an independent implementation and no FFmpeg code or output decoding is used by the library or the tests |
 | VP8 (RFC 6386 versions 0 to 3) in IVF, WebM and Matroska | M12-01: the 61 vp80-00 to vp80-05 streams of webm/vp8-test-vectors at commit 8afcf05 decode to the MD5 of every frame and its size (corpus fetched at test time, every file's digest checked); M12-02 to M12-04: synthetic streams, malformed and corrupted input | the vectors' digests come from the WebM project; the synthetic streams' pictures follow from the RFC's arithmetic in the fixture writer, not from the decoder |
 | AVC, progressive 8-bit 4:2:0 of the Constrained Baseline, Main and High profiles, in AVI, Matroska, MP4 and QuickTime | M13-02 to M13-04: 94 streams of the ITU-T H.264.1 conformance suite decode to the MD5 of the suite's own decoded pictures (fetched at test time, every file's digest checked), and six streams with other tools are refused; M13-05 to M13-07: output order, seeks, containers, damage, limits; M17-04: four files of an independent encoder | expected pictures come from the ITU-T suite and from FFmpeg's decoder, not from the library |
 
-## Required before later milestones
+## Codecs without support
 
-| Milestone | Corpus required | Status |
-|---|---|---|
-| M4 MJPEG | AVI MJPG files with and without inline Huffman tables, generated by original Ada fixture code through jpeglib-compatible JPEG streams | not started |
-| M14 MPEG-1/2 | — | dropped (owner decision 2026-12-25) |
-
-A milestone whose corpus cannot be obtained is blocked, recorded in ROADMAP.md, and its codec stays
-`planned`; a decoder is never approximated to pass an incomplete corpus.
+HEVC (M20) and AV1 (M21) are not implemented; each needs a corpus before its milestone can complete. MPEG-1/2 video
+(M14) was dropped by the owner on 2026-12-25. A milestone whose corpus cannot be obtained is blocked and recorded in
+ROADMAP.md; a decoder is never approximated to pass an incomplete corpus.

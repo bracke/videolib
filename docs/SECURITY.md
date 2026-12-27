@@ -18,7 +18,7 @@ File content never raises a limit.
 | `Max_Packet_Bytes` | 32 MiB | 8 MiB | `Containers.Read_Payload`, `Packets.Create` |
 | `Max_Compressed_Queue_Bytes` | 32 MiB | 8 MiB | the audio packet queue of a playback session (M16) |
 | `Max_Output_Queue_Frames` | 4 | 4 | decoder output queue (`Need_Output`) |
-| `Max_Reference_Frames` | 16 | 16 | codecs with references: VP8 keeps three (M12), VP9 eight slots (M15; below 8 is `Over_Limit`) |
+| `Max_Reference_Frames` | 16 | 16 | codecs with references: VP8 keeps three (M12), VP9 eight slots (M15; below 8 is `Over_Limit`), AVC as many as the sequence asks for, at most 16 (M13; more than the limit is `Over_Limit`) |
 | `Max_Packet_Queue` | 64 | 64 | the audio packet queue of a playback session (M16): full stops video production |
 | `Max_Subtitle_Bytes` | 16 MiB | 1 MiB | one subtitle file or the packets of one text track (M16) |
 | `Max_Cues`, `Max_Cue_Bytes` | 100,000, 16 KiB | 10,000, 16 KiB | cues per track; bytes of one cue text, identifier or settings (M16) |
@@ -28,7 +28,7 @@ File content never raises a limit.
 | `Max_Index_Entries` | 1,000,000 | same | every index (Y4M frame index now) |
 | `Max_Probe_Read_Bytes` | 64 MiB | 16 MiB | added to the reader's work budget for opening |
 | `Max_Seek_Scan_Bytes`, `Max_Seek_Scan_Packets` | 128 MiB, 8192 | 16 MiB, 8192 | packet scans while seeking without an index (M4+); packets and bytes of frame pre-roll per `Videolib.Seeking` call, all backward-step attempts together (M9) |
-| `Max_Workers`, `Max_Events` | 4, 256 | same | tasks (M10, M18): an asynchronous session's worker plus a decoder's `Workers - 1` helper tasks (VP8, VP9, FFV1, MJPEG), all started at Open or Configure and joined by Close, never one per frame or block; Over_Limit beyond it; queued events (at most 256; Progress and Frame_Dropped coalesced, essential events refuse commands with Need_Output) |
+| `Max_Workers`, `Max_Events` | 4, 256 | same | tasks (M10, M18): an asynchronous session's worker plus a decoder's `Workers - 1` helper tasks (VP8, VP9, AVC, FFV1, MJPEG), all started at Open or Configure and joined by Close, never one per frame or block; Over_Limit beyond it; queued events (at most 256; Progress and Frame_Dropped coalesced, essential events refuse commands with Need_Output) |
 | `Max_Work_Units` | 250 million | 1 million | every operation's work budget |
 
 ## Memory accounting
@@ -42,7 +42,11 @@ live and peak charge.
 Upstream decoders allocate their own working storage, which videolib bounds and charges in advance:
 
 - jpeglib (MJPEG): before each picture `8 x pixels x components + 1 MiB`, capped by what the account has left,
-  is reserved and passed as jpeglib's allocation, coefficient and output limit; released after the picture.
+  is reserved and passed as jpeglib's allocation, coefficient and output limit; released after the picture. With
+  helper tasks each picture under way reserves in advance the most it can need (this, the packet, its planes and its
+  frame); without room for another, the pictures before it are finished first.
+- audiolib (audio tracks): it applies its own default limits, 64 MiB of decoder memory among them, outside the
+  session account.
 - giflib (GIF): while the decoder exists, `13 x canvas pixels + 1 MiB` is reserved (giflib's RGBA canvas and
   restore snapshot, its indexed frame buffer, LZW tables and the output canvas), and giflib's
   `Max_Allocation_Bytes`, canvas, snapshot and output limits are set within it. A logical screen beyond
@@ -59,6 +63,9 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
   before it is parsed; sample tables are never loaded whole, so a table of any length costs the same memory.
   Tracks beyond `Max_Tracks` are ignored with `Track_Limit`. Codec configurations are within
   `Max_Metadata_Field`.
+- AVC: each picture of the decoded picture buffer (at most 16, and the one being decoded) reserves 384 bytes of
+  samples and its motion data per macroblock; the macroblock state, the parameter sets and the unescaped NAL unit are
+  reserved too. All of it is released when the decoder is closed.
 - FFV1: the configured decoder reserves 2 bytes per sample of its planes and 64 bytes per slice raster cell,
   plus 32 bytes per context of coded initial states, within `Max_Side`, `Max_Frame_Pixels` and a configuration
   record within `Max_Metadata_Field`; each key frame reserves per slice 32 bytes (range coder) or 16 bytes
@@ -85,6 +92,7 @@ A work budget is charged before work is done and is never charged zero for a ste
 | IVF frame walk | bytes read, as for every demultiplexer; the key-frame scan for seeking is bounded by `Max_Seek_Scan_Bytes` and `Max_Seek_Scan_Packets` |
 | VP8 frame | 384 per macroblock of each row decoded, 256 per macroblock of each row loop-filtered |
 | VP9 frame | 6144 per 64x64 superblock of each tile row decoded, 4096 per superblock of each row loop-filtered |
+| AVC picture | 768 per macroblock |
 | FFV1 | 32 per coded initial-state context of the configuration record; per frame, the line width plus 1 for every line of every plane of every slice |
 
 A reader's budget, `Max_Probe_Read_Bytes + Max_Work_Units`, covers opening and is restarted for each

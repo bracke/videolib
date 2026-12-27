@@ -12,7 +12,7 @@ outside SPARK (`SPARK_Mode => Off`) and covered by tests instead.
 
 The rest of the library is Ada with all run-time checks enabled in every build mode; tests and fuzzing cover
 it. Units are added to the proof scope when they hold arithmetic that malformed input reaches directly
-(planned: the bit reader, plane geometry and the lacing and box-size arithmetic of M6 and M7).
+(candidates: the bit reader, plane geometry, and the lacing and box-size arithmetic of Matroska and MP4).
 
 ## Running
 

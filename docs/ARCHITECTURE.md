@@ -37,8 +37,9 @@ allocation rolls the reservation back. See SECURITY.md.
 
 Concurrency is bounded the same way. `Videolib.Internal.Worker_Pools` keeps a fixed set of helper tasks per
 decoder, started at Configure and joined at Close; a decoder hands it the independent parts of one frame
-(VP9 tile columns and loop-filter phases, VP8 loop-filter rows with `Progress` waits, FFV1 slices) and runs
-parts itself too. Parts are taken in increasing order and the lowest-numbered failure wins, so outcomes do
+(VP9 tile columns, with loop-filter rows that follow the decoding; VP8 macroblock rows, each behind the one above
+through `Progress` waits; AVC loop-filter rows; FFV1 slices) or, for MJPEG, whole pictures side by side, and runs parts
+itself too. Parts are taken in increasing order and the lowest-numbered failure wins, so outcomes do
 not depend on scheduling; the proofs of independence are in SPECIFICATION.md.
 
 ## Privacy of construction
@@ -64,8 +65,13 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Frames` | decoded frames |
 | `Videolib.Readers` | the demultiplexing facade |
 | `Videolib.Decoders` | the decoding facade |
+| `Videolib.Rendering` | frames to RGBA: conversion, orientation, scaling |
+| `Videolib.Seeking` | frame-exact seeks and steps over a reader and a decoder |
+| `Videolib.Thumbnails` | one rendered frame by time or fraction |
+| `Videolib.Subtitles` | SRT and WebVTT cues, Matroska and WebM text tracks |
+| `Videolib.Playback` | sessions: clock, worker task, events, audio and subtitle hand-over |
 | `Videolib.Audio` | audio decoding through audiolib: track to identifier mapping, media timeline (M22) |
-| `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, row copies |
+| `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, sample kernels and filters |
 
-Packages of later milestones (`Videolib.Rendering`, `Videolib.Seeking`, `Videolib.Thumbnails`,
-`Videolib.Playback`, `Videolib.Subtitles`, `Videolib.Audio`) are listed with their milestones in ROADMAP.md.
+The AVC decoder is in `src/avc/`. The build option `VIDEOLIB_AVC=disabled` compiles `src/avc_off/` in its place
+(CODEC_REVIEW.md).

@@ -7,15 +7,18 @@ and diagnostics, and no foreign code at all — no C, no bindings, no platform d
 **Status: 0.1.0-dev (milestones M0–M13, M15–M18 and M22 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
-is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video, AVI with raw video
-and Motion JPEG, GIF animations, Matroska/WebM with raw video, Motion JPEG, VP8 and VP9, Matroska with FFV1, IVF
-with VP8 and VP9, MP4
-with Motion JPEG, VP8 and VP9, QuickTime with raw RGB and Motion JPEG, RGBA rendering, frame-exact seeking and
-stepping, thumbnails, headless playback, subtitles and fragmented MP4. AVC
-(H.264) is decoded too; read the patent note below. MPEG-1/2 video will not be decoded.
+is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video; AVI with raw video,
+Motion JPEG and AVC (H.264); GIF animations; Matroska with raw video, Motion JPEG, VP8, VP9, AVC and FFV1; WebM and IVF
+with VP8 and VP9; MP4 with Motion JPEG, VP8, VP9 and AVC; QuickTime with raw RGB, Motion JPEG and AVC. Audio tracks
+(PCM, FLAC, Vorbis, Opus, AAC-LC) are decoded too, and there are RGBA rendering, frame-exact seeking and stepping,
+thumbnails, headless playback, subtitles and fragmented MP4. Read the patent notes below before you ship AVC or AAC.
+HEVC and AV1 are not decoded yet; MPEG-1/2 video will not be.
 
 ## What it does now
 
+- Opens only media with a playable video track. Anything else (HEVC or encrypted video, sound or subtitles only) is
+  refused with the reason, for reading, probing, playback and thumbnails alike. `Videolib.Formats` lists the supported
+  file extensions and media types.
 - Detects Y4M, IVF, AVI, GIF, Matroska, WebM, MP4, QuickTime, Ogg, MPEG-TS/PS and ASF by signature, and
   reports the ones it cannot read as recognised but unsupported.
 - Reads YUV4MPEG2 (8-bit progressive 4:2:0 in all three sitings, 4:2:2, 4:4:4, mono) as packets with exact
@@ -29,18 +32,17 @@ stepping, thumbnails, headless playback, subtitles and fragmented MP4. AVC
   sync points.
 - Reads Matroska and WebM (all lacing modes, unknown-size Segments and Clusters, CRC-32, SeekHead, cues
   with a verified scan fallback, tags, chapters, attachment descriptions, header stripping, WebM
-  restrictions), decoding raw video, Motion JPEG, VP8 and VP9 and delivering the packets of the other mapped
-  codecs.
+  restrictions), decoding VP8 and VP9 and, in Matroska, raw video, Motion JPEG, AVC and FFV1.
 - Reads MP4 and QuickTime files, fragmented MP4 included (every `trex`/`tfhd`/`trun` default and base offset
   rule, forward-only fragment by fragment, seeking by a bounded fragment scan with `sidx` verified):
   lazy sample tables of any size, movie box first or last,
   signed composition offsets, simple edit lists, orientation, aspect and colour, and the packets of every
-  track, decoding Motion JPEG, VP8 and VP9 in MP4 and raw RGB and Motion JPEG in QuickTime; other codecs (HEVC,
-  AC-3, ...) are delivered as packets with their configuration, never decoded.
-- Decodes VP8 (RFC 6386, versions 0 to 3) from IVF, WebM and Matroska: every frame type and prediction mode,
+  track, decoding Motion JPEG, VP8, VP9 and AVC in MP4 and raw RGB, Motion JPEG and AVC in QuickTime. Tracks of other
+  codecs beside a playable one (HEVC, AC-3, ...) are delivered as packets with their configuration, never decoded.
+- Decodes VP8 (RFC 6386, versions 0 to 3) from IVF, WebM, Matroska and MP4: every frame type and prediction mode,
   golden and altref references, hidden frames, segmentation, loop filter, token partitions and size changes,
   bit-exact on the WebM project's 61 test vectors.
-- Decodes VP9 profile 0 from IVF, WebM and Matroska: key, inter and intra-only frames, superframes, hidden
+- Decodes VP9 profile 0 from IVF, WebM, Matroska and MP4: key, inter and intra-only frames, superframes, hidden
   and shown-again frames, compound and scaled references, every block and transform size, lossless,
   segmentation, loop filter, tiles and size changes, bit-exact on libvpx's 304 vp90-2 test vectors.
 - Decodes progressive 8-bit 4:2:0 AVC (H.264) of the Constrained
@@ -48,8 +50,8 @@ stepping, thumbnails, headless playback, subtitles and fragmented MP4. AVC
 - Decodes FFV1 version 3 (RFC 9043) from Matroska: 8-bit YCbCr 4:2:0, 4:2:2, 4:4:4, gray and RGB, Golomb-Rice
   and range coding with default or custom state tables, coded initial states, slices with CRCs and dependent
   frames, lossless and exact on an offline oracle's files.
-- Plays video (`Videolib.Playback`) on a monotonic or caller clock, synchronously or with one worker task:
-  rates, pause, seek, steps, track switching, explicit looping and events (`examples/play_video`).
+- Plays video (`Videolib.Playback`) on a monotonic or caller clock, synchronously or with a worker task that
+  decodes ahead: rates, pause, seek, steps, track switching, explicit looping and events (`examples/play_video`).
 - Parses SRT and WebVTT subtitles and Matroska/WebM text tracks into bounded cue tracks that playback follows
   (`Videolib.Subtitles`), and hands the packets of a selected audio track, with a caller-driven audio clock,
   to an external audio consumer.
@@ -64,8 +66,9 @@ stepping, thumbnails, headless playback, subtitles and fragmented MP4. AVC
   session's limits (`examples/render_frame`).
 - Decodes raw video into reference-counted native frames for every pixel format of
   `Videolib.Pixel_Formats` (planar and packed, 8- and 16-bit, bottom-up and padded rows).
-- Decodes VP9 tile columns and loop-filter rows, VP8 macroblock rows, FFV1 slices and MJPEG pictures on a
-  bounded set of helper tasks (`Workers`, `Decode_Workers`) with exactly the serial decode's results; measured per codec and
+- Decodes VP9 tile columns and loop-filter rows, VP8 macroblock rows, FFV1 slices and MJPEG pictures, and filters AVC
+  rows, on a bounded set of helper tasks (`Workers`, `Decode_Workers`; four tasks by default)
+  with exactly the serial decode's results; measured per codec and
   resolution in [BENCHMARKS.md](docs/BENCHMARKS.md), where the targets not reached are marked.
 - Charges every allocation and every unit of work to a per-session budget, including the working storage of
   jpeglib and giflib; malformed, truncated and hostile input ends in a status and a bounded diagnostic list,
@@ -111,11 +114,11 @@ end Show;
 [docs/QUICKSTART.md](docs/QUICKSTART.md) walks through the API; `examples/src/inspect_video.adb` is a
 complete headless program (`alr --chdir=examples build && examples/bin/inspect_video FILE`).
 
-## AVC (H.264)
+## AVC (H.264) and AAC
 
-The MIT licence covers the code of the AVC decoder, but **no patent licence** comes with it. Read
-[docs/CODEC_REVIEW.md](docs/CODEC_REVIEW.md) before you ship it. To leave the decoder out, set the option in the
-`alire.toml` of your crate:
+The MIT licence covers the code of the AVC and AAC decoders, but **no patent licence** comes with them. Read
+[docs/CODEC_REVIEW.md](docs/CODEC_REVIEW.md) before you ship them. AAC has no build option. To leave the
+AVC decoder out, set the option in the `alire.toml` of your crate:
 
 ```toml
 [gpr-set-externals]

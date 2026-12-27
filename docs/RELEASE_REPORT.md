@@ -1,23 +1,31 @@
 # Release report
 
-**No release has been made.** The crate is 0.1.0-dev at the foundation stage (M0–M3 complete; see
-ROADMAP.md). `check_all --release` fails while any milestone of the first release is pending, by design.
+**No release has been made.** The crate is 0.1.0-dev. Every feature milestone of the first release is complete
+(M0 to M13, M15 to M18 and M22; M14 was dropped by the owner); release qualification, M19, is open. See ROADMAP.md.
+`check_all --release` fails while M19 is open, by design.
 
-## Gate state (2026-12-25)
+## Gate state (2026-12-27, revision 2b7d4f4)
 
 | Gate | State |
 |---|---|
-| Builds (validation and release; static, static-pic and relocatable), tests, smoke, example | passing (`check_all`) |
-| Tooling self-test, support truth, documentation, dependency review | passing |
-| SPARK proof scope | passing (SPARK.md) |
-| Fuzz smoke | passing (0 failures) |
-| Line coverage | 93.54 %; `check_coverage` requires the release target of 90 % (TESTING.md) |
-| Platforms | Linux verified locally; Windows and macOS through CI (`.github/workflows/ci.yml`) |
-| Milestones M4–M19 | pending |
+| `check_all` on Linux, development machine | 43 lanes passed, 0 failed, 1 pending (M19). zlib was a checkout with unpublished changes that were edited during the run; CI uses its published revision |
+| Tests | 224 passed; 206 in the build without the AVC decoder |
+| Library kinds | `static`, `static-pic` and `relocatable` build with the whole closure (DEPENDENCIES.md) |
+| SPARK proof scope, fuzz smoke, support truth, public documentation, dependency review | passing, as lanes of `check_all` |
+| Line coverage | 93.54 % (minimum 90 %, TESTING.md), measured before AAC audio was added and not repeated since |
+| CI (`.github/workflows/ci.yml`: Linux, Windows, macOS) | revision ea7024b, before AVC and AAC, passed on all three. The runs of 3d8c22f (AVC) and 2b7d4f4 (AVC and AAC) had not finished on every platform when this was written |
+| Benchmarks | BENCHMARKS.md marks 7 of its targets as missed, all at 1080p. The record predates the overlapped VP8 and VP9 loop filters, and AVC has no dataset |
 
 ## Open release obligations
 
-- Replace the path pins of imagelib, jpeglib, giflib, zlib and textrender by released versions or pinned
-  revisions (DEPENDENCIES.md).
-- Distribution and patent review of each compressed codec before it is advertised (NOTICE.md).
-- Standards access and conformance corpora recorded as blockers in ROADMAP.md.
+- **Dependencies:** replace the path pins of imagelib, jpeglib, giflib, audiolib, zlib and textrender by released
+  versions or pinned revisions, and build from a clean checkout without the sibling directories. The local zlib and
+  textrender checkouts are newer than the reviewed revisions of DEPENDENCIES.md.
+- **Codec review:** the owner's approval for distributing the AVC and AAC decoders is open, and so is the question
+  whether the notice of 3GPP TS 26.410 restricts its use as a reference for AAC. The reviews of the other codecs are
+  not recorded (CODEC_REVIEW.md).
+- **Benchmarks:** record the current revision on an otherwise idle machine; the owner then accepts the missed targets or
+  asks for more work.
+- **Evidence:** measure coverage again; run extended fuzzing, the `ada_quality` report and `check_all --release`.
+- **Publication:** release metadata, checksums and archived evidence (IMPLEMENTATION_PLAN.md, M19); the release itself
+  needs the owner's approval.

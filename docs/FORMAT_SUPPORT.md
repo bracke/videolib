@@ -114,9 +114,9 @@ through `Videolib.Packets.Create`.
   scan of the movi lists. A defective index (entry outside the movi list, decreasing offsets, a standard index
   reached twice, a field index, an unknown index type) is abandoned with a diagnostic for the scan. Each
   packet's own chunk header must name its stream and size.
-- Streams: `vids` (raw DIB `BI_RGB` 24/32-bit bottom-up or top-down, `YUY2`, `I420`, `YV12`, `Y800`, `MJPG`;
-  other FourCCs are inspected and mapped to a codec name but not decoded), `auds` (WAVEFORMATEX and
-  WAVE_FORMAT_EXTENSIBLE; packets delivered on selection, not decoded), `txts` (inspected only).
+- Streams: `vids` (raw DIB `BI_RGB` 24/32-bit bottom-up or top-down, `YUY2`, `I420`, `YV12`, `Y800`, `MJPG`,
+  AVC; other FourCCs are inspected and mapped to a codec name but not decoded), `auds` (WAVEFORMATEX and
+  WAVE_FORMAT_EXTENSIBLE; packets delivered on selection, decoding by M22), `txts` (inspected only).
 - Time: `dwScale / dwRate` seconds per tick from `dwStart`; a zero-length video chunk is a dropped frame that
   advances time. Audio chunks of streams with `dwSampleSize > 0` last `size / dwSampleSize` ticks.
   `vprp` gives the sample aspect ratio and field count.
@@ -277,12 +277,11 @@ through `Videolib.Packets.Create`.
 
 ### Playback (M10)
 
-- `Videolib.Playback` plays every verified container and binding above (raw video, Motion JPEG, GIF; YUV4MPEG2,
-  AVI, GIF, Matroska/WebM): synchronous on the caller's thread or with one worker task, with identical frames.
+- `Videolib.Playback` plays every verified video binding of the table above: synchronous on the caller's thread or with one worker task, with identical frames.
 - Exact rational scheduling on an injectable monotonic clock, variable frame rates, gaps, rates from 1/4 to
   4, pause, seek, paused steps in both directions, video track switching, explicit looping (also as a GIF
   signals it), optional late display drop, discontinuity handling, bounded events.
-- Video only by default: audio tracks are reported (Audio_Not_Decoded), not decoded or played. Frames
+- Video only by default: audio tracks are reported (Audio_Not_Decoded) until the caller selects one (M16, M22). Frames
   without timestamps are scheduled only with a caller-given fallback rate.
 
 ### IVF and VP8 (M12)

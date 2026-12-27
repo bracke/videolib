@@ -52,8 +52,9 @@ library applies none.
 resubmit the same packet); `Receive` returns frames in presentation order (`Need_Input` when none is ready);
 `Drain` flushes delayed frames, after which `Receive` ends with `End_Of_Stream`; `Reset` discards state and
 starts a new generation; a fatal error leaves the decoder `Failed` until `Reset`. `Configure (..., Workers)`
-gives VP8, VP9, FFV1 and MJPEG `Workers - 1` helper tasks (at most `Max_Workers`), started at
-Configure and joined at Close; both are 4 by default. The frames, statuses and diagnostics are those of one worker. MJPEG decodes whole
+gives VP8, VP9, AVC, FFV1 and MJPEG `Workers - 1` helper tasks (at most `Max_Workers`), started at
+Configure and joined at Close; both are 4 by default. The frames, statuses and diagnostics are those of one
+worker. AVC frames leave in display order, so some come only with later packets or `Drain`. MJPEG decodes whole
 pictures side by side, so up to `Workers - 1` frames come only with later packets, `Catch_Up`
 (which completes the pictures under way) or `Drain`.
 
