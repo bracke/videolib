@@ -114,6 +114,10 @@ procedure Make_Audio_Samples is
             Add ("-aac_pns"); Add ("0");
          when Audio.AC3_Codec | Audio.EAC3_Codec =>
             Add ("-b:a"); Add (if Item.Channels = 6 then "448k" else "192k");
+         when Audio.DTS_Codec =>
+            --  For the sound alone: it would change how QuickTime names raw video.
+            Add ("-strict:a"); Add ("-2");
+            Add ("-b:a"); Add (if Item.Channels = 6 then "768k" else "384k");
          when Audio.MP3_Codec | Audio.MP2_Codec =>
             Add ("-b:a"); Add (if Item.Rate < 32_000 then "48k" elsif Item.Channels = 1 then "96k" else "128k");
          when Audio.FLAC_Codec =>
@@ -136,10 +140,12 @@ procedure Make_Audio_Samples is
          Args.Clear;
          Add ("-hide_banner"); Add ("-loglevel"); Add ("error"); Add ("-y");
          Add ("-c:a"); Add (if Item.Audio = Audio.Opus_Codec then "libopus"
-                           elsif Item.Audio in Audio.Companded then Audio.Encoder_Name (Item.Audio)
+                           elsif Item.Audio in Audio.Companded | Audio.ADPCM_Encoding
+                           then Audio.Encoder_Name (Item.Audio)
                            elsif Item.Audio in Audio.AAC_Encoding then "aac"
                            elsif Item.Audio = Audio.AC3_Codec then "ac3"
                            elsif Item.Audio = Audio.EAC3_Codec then "eac3"
+                           elsif Item.Audio = Audio.DTS_Codec then "dca"
                            elsif Item.Audio = Audio.MP3_Codec then "mp3float"
                            elsif Item.Audio = Audio.MP2_Codec then "mp2float" else "libvorbis");
          Add ("-i"); Add (Output); Add ("-map"); Add ("0:a"); Add ("-c:a"); Add ("pcm_f32le");

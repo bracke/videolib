@@ -30,6 +30,8 @@ package body Videolib.Capabilities is
       (MP4, MP3, Verified), (QuickTime, MP3, Verified), (Matroska, MP3, Verified), (QuickTime, MP2, Verified),
       (Matroska, MP2, Verified), (Matroska, MP1, Verified), (AVI, MP3, Verified),
       (AVI, MP2, Verified), (AVI, AC3, Verified), (AVI, AAC, Verified),
+      (AVI, DTS, Verified), (MP4, DTS, Verified), (QuickTime, DTS, Verified), (Matroska, DTS, Verified),
+      (AVI, ADPCM, Verified), (QuickTime, ADPCM, Verified), (Matroska, ADPCM, Verified),
       (AVI, AVC, AVC_Level), (Matroska, AVC, AVC_Level), (MP4, AVC, AVC_Level), (QuickTime, AVC, AVC_Level)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
@@ -123,9 +125,19 @@ package body Videolib.Capabilities is
             when EAC3 =>
               "Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; "
               & (if Kind = Matroska then "A_EAC3" else "ec-3 with its dec3"),
+            when DTS =>
+              "the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their"
+              & " core; "
+              & (if Kind = Matroska then "A_DTS" elsif Kind = AVI then "format tag 0x2001"
+                 elsif Kind = QuickTime then "dtsc" else "dtsc, dtsh and dtsl, or mp4a with a DTS object type"),
             when ALAC =>
               "ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; "
               & (if Kind = Matroska then "A_ALAC" else "alac with its magic cookie"),
+            when ADPCM =>
+              "ADPCM with 4-bit codes via audiolib: "
+              & (if Kind = QuickTime then "ima4 (IMA), and Microsoft and IMA ADPCM in 'ms' entries with a WAVEFORMATEX"
+                 else "Microsoft (format tag 0x0002, mono and stereo) and IMA (0x0011)")
+              & (if Kind = Matroska then "; A_MS/ACM" else ""),
             when MP3 =>
               "MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; "
               & (case Kind is

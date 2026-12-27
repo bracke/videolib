@@ -40,6 +40,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; format tag 0x0055, chunks cut anywhere |
 | avi | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; format tag 0x0050, chunks cut anywhere |
 | avi | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; format tag 0x2000 |
+| avi | adpcm | ADPCM with 4-bit codes via audiolib: Microsoft (format tag 0x0002, mono and stereo) and IMA (0x0011) |
+| avi | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; format tag 0x2001 |
 | gif | gif_animation | GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3, composed to straight RGBA_32 with centisecond timing and repetition metadata |
 | matroska | raw_video | V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY |
 | matroska | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
@@ -57,6 +59,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; A_AC3 |
 | matroska | eac3 | Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; A_EAC3 |
 | matroska | alac | ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; A_ALAC |
+| matroska | adpcm | ADPCM with 4-bit codes via audiolib: Microsoft (format tag 0x0002, mono and stereo) and IMA (0x0011); A_MS/ACM |
+| matroska | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; A_DTS |
 | webm | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | webm | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | webm | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS with CodecDelay and DiscardPadding applied |
@@ -73,6 +77,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; ac-3 with its dac3 |
 | mp4 | eac3 | Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; ec-3 with its dec3 |
 | mp4 | alac | ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; alac with its magic cookie |
+| mp4 | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; dtsc, dtsh and dtsl, or mp4a with a DTS object type |
 | quicktime | raw_video | 'raw ' 24-bit RGB, rows padded to an even length |
 | quicktime | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | quicktime | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
@@ -83,6 +88,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | quicktime | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; ac-3 with its dac3 |
 | quicktime | eac3 | Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; ec-3 with its dec3 |
 | quicktime | alac | ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; alac with its magic cookie |
+| quicktime | adpcm | ADPCM with 4-bit codes via audiolib: ima4 (IMA), and Microsoft and IMA ADPCM in 'ms' entries with a WAVEFORMATEX |
+| quicktime | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; dtsc |
 
 ### Features
 
@@ -439,12 +446,16 @@ through `Videolib.Packets.Create`.
   audio crate; owner decision 2026-12-26), and `Playback.Next_Audio_Samples` gives a session's decoded audio
   instead of its packets. Sound output stays the caller's.
 - A Matroska `A_MS/ACM` track holds a WAVEFORMATEX, as AVI does, and decodes with every format tag that AVI has: PCM, IEEE
-  float, A-law, mu-law, MP3, MP2, AC-3 and AAC (M22-01).
+  float, A-law, mu-law, ADPCM, MP3, MP2, AC-3, DTS and AAC (M22-01).
 - Codecs, as audiolib verifies them: PCM with A-law and mu-law (ITU-T G.711), FLAC (RFC 9639), Vorbis I, Opus (RFC 6716 SILK, CELT and hybrid,
-  channel mapping families 0, 1 and 255), AAC-LC, AC-3, Enhanced AC-3, ALAC, MP3 and MP2. Bindings: the `pcm_audio`, `flac`, `opus`,
-  `vorbis`, `aac`, `ac3`, `eac3`, `alac`, `mp3` and `mp2` rows of the table above. Each has an independent sample written offline by FFmpeg 6.1.1 (55 files in
+  channel mapping families 0, 1 and 255), AAC-LC, AC-3, Enhanced AC-3, DTS (the core), ALAC, MP3, MP2 and ADPCM (Microsoft, IMA in WAVE blocks and
+  `ima4`). Bindings: the `pcm_audio`, `flac`, `opus`,
+  `vorbis`, `aac`, `ac3`, `eac3`, `dts`, `alac`, `mp3`, `mp2` and `adpcm` rows of the table above. Each has an independent sample written offline by FFmpeg 6.1.1 (67 files in
   tests/fixtures/interop/audio/): PCM, FLAC and ALAC decode exactly to the source signal, Opus and Vorbis within
-  2**-14 of libopus 1.4 and libvorbis 1.3.7, with the same length, and AAC within 2**-14 of FFmpeg's decoder.
+  2**-14 of libopus 1.4 and libvorbis 1.3.7, with the same length, AAC, DTS and
+  Microsoft and QuickTime ADPCM within 2**-14 of FFmpeg's decoders, and IMA ADPCM in WAVE blocks within 2**-8: FFmpeg
+  multiplies where the IMA document shifts and adds.
+- QuickTime counts `ima4` sound in single frames, other writers in packets; both are read (M22-01).
   AC-3 decoders each draw random noise for coefficients without bits, so those samples are compared by the root mean
   square difference, within 2**-9.
 - AAC: the encoder's delay is removed by the edit list or the CodecDelay; the padding of the last block stays.
@@ -452,6 +463,10 @@ through `Videolib.Packets.Create`.
   reached, so the sound after it is that of a linear decode; SSR needs 2.
   HE-AAC signalled explicitly is refused; signalled compatibly, its AAC-LC part is decoded, without the upper
   frequencies. No patent licence is included (docs/CODEC_REVIEW.md).
+- DTS: of DTS-ES, DTS 96/24 and DTS-HD tracks only the core is decoded, and tracks without one (DTS Express, some lossless
+  tracks) are refused. In MP4 and QuickTime the first frame, not the sample entry, says how many channels there are. AVI and WAVE
+  sound that holds DTS under the format tag of PCM is taken for PCM. The dynamic range gain is not applied. A seek gives
+  the decoder 32 frames before the time reached, since some streams predict from frame to frame.
 - AC-3: the dynamic range words are applied, dialogue normalisation is not. The encoder's delay is removed as for AAC.
   A track without its `dac3` or `dec3` (Matroska has none) is described by the container.
 - Timeline: a buffer's first sample is at the packet's time less the track's CodecDelay, or where the previous

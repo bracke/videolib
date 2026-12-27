@@ -28,6 +28,10 @@ package body Videolib.Internal.Containers.MP4 is
    --  Decode times are kept below this bound, so that offsets and edit shifts cannot overflow a tick.
    Time_Limit : constant Natural_64 := 2 ** 61;
 
+   --  QuickTime sample entries, and the boxes in their wave atom, that name the WAVE formats of ADPCM.
+   MS_ADPCM  : constant String := "ms" & Character'Val (0) & Character'Val (2);
+   IMA_ADPCM : constant String := "ms" & Character'Val (0) & Character'Val (16#11#);
+
    --  An unbounded parent: the box extends to the end of an unsized source.
    Unbounded_End : constant Byte_Count := Byte_Count'Last;
 
@@ -353,6 +357,14 @@ package body Videolib.Internal.Containers.MP4 is
    begin
       Status := Ok;
       C.Stts_Left := 0;
+      if S.Unit > 1 then
+         --  Every frame lasts one unit (Validate): one run of packets.
+         if C.Stts_Entry = 0 then
+            C.Stts_Left := S.Samples;
+            C.Stts_Delta := S.Unit;
+         end if;
+         return;
+      end if;
       while C.Stts_Entry < S.Stts.Count loop
          Entry_Field (Env, S.Stts, C.Stts_Entry, 0, 4, Count, Status);
          if Status = Ok then
@@ -411,6 +423,8 @@ package body Videolib.Internal.Containers.MP4 is
       Entry_Field (Env, S.Stsc, C.Stsc_Entry, 0, 4, First, Status);
       if Status = Ok then
          Entry_Field (Env, S.Stsc, C.Stsc_Entry, 4, 4, C.Per_Chunk, Status);
+         --  A last chunk with less than a packet comes after every sample counted: it only has to be passed.
+         C.Per_Chunk := Natural_64'Max (1, C.Per_Chunk / S.Unit);
       end if;
       if Status = Ok then
          Entry_Field (Env, S.Stsc, C.Stsc_Entry, 8, 4, C.Description, Status);
@@ -694,6 +708,8 @@ package body Videolib.Internal.Containers.MP4 is
    is
       Total, Count, Value, Previous : Natural_64 := 0;
       Delta_Seen, Varied            : Boolean := False;
+      --  The entries that the sample size table states.
+      Stated                        : constant Natural_64 := S.Sizes.Count;
 
       procedure Bad (Detail : String) is
       begin
@@ -729,7 +745,7 @@ package body Videolib.Internal.Containers.MP4 is
             if Status /= Ok then
                return;
             end if;
-            if Count > S.Samples - Total then
+            if Count > Stated - Total then
                Bad ("time-to-sample counts exceed the sample count");
                return;
             elsif Value > 0 and then Count > (Time_Limit - Duration) / Value then
@@ -748,13 +764,20 @@ package body Videolib.Internal.Containers.MP4 is
             end if;
          end;
       end loop;
-      if Total /= S.Samples then
-         Bad ("time-to-sample counts" & Natural_64'Image (Total) & " for" & Natural_64'Image (S.Samples)
+      if Total /= Stated then
+         Bad ("time-to-sample counts" & Natural_64'Image (Total) & " for" & Natural_64'Image (Stated)
               & " samples");
          return;
       end if;
       if Varied then
          Single_Delta := 0;
+      end if;
+      if S.Unit > 1 then
+         if Single_Delta /= 1 or else S.Ctts.Present or else S.Stss.Present then
+            Bad ("sound frames that are not one time unit each");
+            return;
+         end if;
+         Duration := S.Samples * S.Unit;
       end if;
 
       if S.Ctts.Present then
@@ -810,6 +833,10 @@ package body Videolib.Internal.Containers.MP4 is
             elsif Per = 0 then
                Bad ("chunk without samples");
                return;
+            elsif Per mod S.Unit /= 0 and then First < S.Chunks then
+               --  Only the last chunk may end so: the packet cut short there is not played.
+               Bad ("a chunk that ends inside a sound packet");
+               return;
             elsif Description = 0 or else Description > Descriptions then
                Bad ("sample description index out of range");
                return;
@@ -824,13 +851,13 @@ package body Videolib.Internal.Containers.MP4 is
                end;
             end if;
             Previous := First;
-            S.Last_Per := Per;
+            S.Last_Per := Per / S.Unit;
             if Description /= 1 then
                S.Other_Description := True;
             end if;
          end;
       end loop;
-      if Total < S.Samples then
+      if Total < S.Samples and then S.Last_Per > 0 then
          declare
             Span : constant Natural_64 := S.Chunks - Previous + 1;
          begin
@@ -1305,6 +1332,27 @@ package body Videolib.Internal.Containers.MP4 is
             Track.Support := Malformed;
          end Bad;
 
+         --  The tables of ADPCM sound count single frames in files written by QuickTime, and packets in others: then
+         --  the size of a sample is that of a packet, or each has its own.
+         procedure Count_Packets (Version : Natural_64) is
+            Frames : Natural_64 := 64;
+            Bytes  : Natural_64 := 34 * Natural_64 (Track.Audio.Channels);
+         begin
+            if Format /= "ima4" then
+               if Version /= 1 then
+                  return;
+               end if;
+               Frames := BE (Data, 36, 4);
+               Bytes := BE (Data, 44, 4);
+            end if;
+            if Frames > 1 and then Bytes > 0 and then S.Sizes.Constant_Size in 1 .. Bytes - 1 then
+               S.Unit := Frames;
+               S.Samples := S.Sizes.Count / Frames;
+               S.Sizes.Constant_Size := Bytes;
+               Track.Packet_Count := S.Samples;
+            end if;
+         end Count_Packets;
+
          --  Walk the child boxes from Children to the end; Inner gives the range of each.
          procedure Walk (From, To : Byte_Offset; Depth : Natural);
 
@@ -1315,6 +1363,9 @@ package body Videolib.Internal.Containers.MP4 is
                       | "pcmC" | "enda"
               and then Track.Codec_Private.Is_Empty
             then
+               Set_Private (Track, Data, First, Last);
+            elsif Kind = Format and then Kind in MS_ADPCM | IMA_ADPCM and then Track.Codec_Private.Is_Empty then
+               --  The WAVEFORMATEX, in the box named like the sample entry.
                Set_Private (Track, Data, First, Last);
             end if;
             if Kind = "avcC" or else Kind = "hvcC" then
@@ -1565,6 +1616,8 @@ package body Videolib.Internal.Containers.MP4 is
                   Track.Codec := AC3;
                elsif Format = "ec-3" then
                   Track.Codec := EAC3;
+               elsif Format in "dtsc" | "dtsh" | "dtsl" | "dtse" then
+                  Track.Codec := DTS;
                elsif Format = "alac" then
                   Track.Codec := ALAC;
                elsif Format in ".mp3" | "ms" & Character'Val (0) & Character'Val (16#55#) then
@@ -1575,6 +1628,9 @@ package body Videolib.Internal.Containers.MP4 is
                              | "alaw" | "ulaw"
                then
                   Track.Codec := PCM_Audio;
+               elsif Format = "ima4" or else Format in MS_ADPCM | IMA_ADPCM then
+                  Track.Codec := ADPCM;
+                  Count_Packets (Version);
                elsif Format = "enca" then
                   Track.Codec := Unknown_Codec;
                else
@@ -1614,6 +1670,7 @@ package body Videolib.Internal.Containers.MP4 is
                   when 16#6C# => Track.Codec := MJPEG;
                   when 16#40# | 16#66# .. 16#68# => Track.Codec := AAC;
                   when 16#69# | 16#6B# => Track.Codec := MP3;
+                  when 16#A9# .. 16#AB# => Track.Codec := DTS;
                   when others => null;
                end case;
             end;
@@ -2076,7 +2133,7 @@ package body Videolib.Internal.Containers.MP4 is
             end if;
          end if;
 
-         if Track.Codec in AAC | AC3 | EAC3 | MP2 | MP3 and then P.Scale > 0 then
+         if Track.Codec in AAC | AC3 | EAC3 | DTS | MP2 | MP3 and then P.Scale > 0 then
             declare
                --  The 16 bits of a sample entry leave out rates from 65536 Hz on; the time scale of such a track is its
                --  rate.
@@ -2085,7 +2142,8 @@ package body Videolib.Internal.Containers.MP4 is
                   else P.Scale);
                Frames : constant Natural_64 :=
                  (case Track.Codec is
-                     when AAC => 1_024 * Natural_64 (Audio_Lead.History (Track)),
+                     when AAC | DTS =>
+                       Natural_64 (Audio_Lead.Packet_Samples (Track.Codec)) * Natural_64 (Audio_Lead.History (Track)),
                      when MP2 => 1_152,
                      when MP3 => 3 * 1_152,
                      when others => 1_536);
@@ -2419,6 +2477,33 @@ package body Videolib.Internal.Containers.MP4 is
             end;
          end if;
       end Open_Fragments;
+
+      --  A DTS track's sample entry often states a channel count that is not the stream's, and nothing audiolib could
+      --  read instead: the first bytes of the first frame become the codec private data, when that is one.
+      procedure Read_DTS_Headers (Result : out Status_Code) is
+         Header : Byte_Array (0 .. 19);
+         Size   : Natural_64;
+      begin
+         Result := Ok;
+         for I in 1 .. Natural (D.Tracks.Length) loop
+            if Info.Tracks (I).Codec = DTS and then D.Tracks (I).Active and then D.Tracks (I).Next.Sample = 0 then
+               Sample_Size (Env, D.Tracks (I).all, 0, Size, Result);
+               if Result = Ok and then Size >= Header'Length
+                 and then Media_Holds (D, D.Tracks (I).Next.Offset, Size)
+               then
+                  Read_Exact (Env, D.Tracks (I).Next.Offset, Header, Result);
+                  if Result = Ok and then Header (0) in 16#7F# | 16#FE# | 16#1F# | 16#FF# | 16#64# then
+                     Set_Private (Info.Tracks (I), Header, 0, Header'Last);
+                  end if;
+               end if;
+               if Result in Truncated | End_Of_Stream then
+                  Result := Ok;  --  reading the packet will tell
+               elsif Result /= Ok then
+                  return;
+               end if;
+            end if;
+         end loop;
+      end Read_DTS_Headers;
    begin
       Info := (others => <>);
       Release_Tracks (D);
@@ -2527,6 +2612,14 @@ package body Videolib.Internal.Containers.MP4 is
       end if;
       if D.Fragmented then
          Open_Fragments (Status);
+         if Status /= Ok then
+            Release_Tracks (D);
+            Info.Tracks.Clear;
+            return;
+         end if;
+      end if;
+      if Seekable then
+         Read_DTS_Headers (Status);
          if Status /= Ok then
             Release_Tracks (D);
             Info.Tracks.Clear;

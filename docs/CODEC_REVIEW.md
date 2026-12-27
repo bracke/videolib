@@ -76,6 +76,29 @@ decoder, `Optional` without.
 | Test data | Five committed samples of this project's own signal, encoded offline by LAME and FFmpeg |
 | Owner's approval for distribution | **Open** |
 
+## DTS (the core)
+
+| Question | Record |
+|---|---|
+| Source of the code | audiolib, written in Ada from ETSI TS 102 114 V1.6.1. Two tables of numbers that the specification leaves out, the prediction coefficients and the high frequency vectors, were copied from FFmpeg's `libavcodec/dcadata.c` (commit bce9601c), which is under the **LGPL 2.1 or later**; the owner allowed this on 2026-12-27. No code was copied. Whether such tables are protected, and what the LGPL would then ask of a distribution, has not been examined |
+| What is decoded | The core: up to 5.1 channels at 48 kHz. DTS-HD's lossless and high-rate extensions are passed over |
+| In the default build | **Yes**, with no option to leave it out |
+| Patent licence included | **None** |
+| Patents | Not checked for any country. The core was published in the 1990s; its extensions, which are not decoded, are newer. "DTS" is a trademark |
+| Test data | Four committed samples of this project's own signal, encoded offline; audiolib's tests fetch published streams, which are not redistributed |
+| Owner's approval for distribution | **Open** |
+
+## ADPCM (Microsoft and IMA)
+
+| Question | Record |
+|---|---|
+| Source of the code | audiolib, written in Ada from the published format descriptions of Microsoft, the IMA and Apple |
+| In the default build | **Yes**, with no option to leave it out |
+| Patent licence included | **None** |
+| Patents | The formats date from about 1992, so patents on them should have expired; this was not checked for any country |
+| Test data | Eight committed samples of this project's own signal, encoded offline |
+| Owner's approval for distribution | **Open** |
+
 ## Other codecs
 
 The reviews of MJPEG, VP8, VP9, FFV1, GIF and the other audio codecs are not recorded yet; they are part of M19. HEVC and
