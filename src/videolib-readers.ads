@@ -23,8 +23,13 @@ package Videolib.Readers is
    --
    --  Track selection: by default the first playable enabled video track marked default is selected, else
    --  the first playable enabled video track. Explicit selection wins; selecting a track that does not exist
-   --  is Invalid_Argument and nothing is substituted. Unsupported tracks may still be inspected and selected
-   --  (their packets are delivered); a decoder refuses them.
+   --  is Invalid_Argument and nothing is substituted.
+   --
+   --  Media without a playable video track do not open: Open fails with the reason of the first enabled video
+   --  track (its Support: Unsupported_Codec, Protected_Content, Malformed or another failure), and with
+   --  Unsupported_Codec when there is no enabled video track, as in a file with sound only. Beside a playable
+   --  video track, other tracks may be unsupported: they are described and may be selected (their packets are
+   --  delivered); a decoder refuses them.
    --
    --  Every packet-level seek, track switch and reopen increments the generation. A seek that fails before
    --  any byte was consumed leaves the position unchanged; one that fails after leaves the reader Failed
@@ -84,7 +89,8 @@ package Videolib.Readers is
    --  @param Options Track selection and cancellation.
    --  @param Bounds The limits.
    --  @param Status Ok, Need_Input, Unknown_Format, Unsupported_Container, Malformed, Truncated, Over_Limit,
-   --  Out_Of_Memory, Io_Error, Invalid_Argument or Invalid_State.
+   --  Out_Of_Memory, Io_Error, Invalid_Argument or Invalid_State; without a playable video track
+   --  Unsupported_Codec or the Support of the first enabled video track.
    procedure Open
      (Item    : in out Reader;
       Source  : aliased in out Videolib.Sources.Source;
@@ -215,6 +221,9 @@ private
       Chosen   : Videolib.Tracks.Track_Id_Vectors.Vector;
       Gen      : Generation_Number := 0;
       Options  : Reader_Options;
+      --  Also open media without a playable video track. No public operation sets it: the demultiplexer tests
+      --  do, through a child package of the test crate.
+      Any_Tracks : Boolean := False;
    end record;
 
    --  Closes the reader, its demultiplexer and an owned source.

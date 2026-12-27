@@ -16,6 +16,7 @@ with Videolib.Metadata;
 with Videolib.Packets;
 with Videolib.Pixel_Formats;
 with Videolib.Readers;
+with Videolib.Readers.Testing;
 with Videolib.Seeking;
 with Videolib.Sources;
 with Videolib.Timestamps;
@@ -884,6 +885,7 @@ package body Videolib.Testing.Test_VP8 is
          Expect_Open (V, Malformed, "rate 0");
          V := Data;
          V (First + 8 .. First + 11) := [16#58#, 16#56#, 16#49#, 16#44#];
+         Readers.Testing.Accept_Any_Tracks (R);
          Readers.Open_Memory (R, V, Readers.Default_Options, Defaults, S);
          Check_Status (S, Ok, "unknown FourCC: open");
          Check (Readers.Inspect (R).Tracks.First_Element.Codec = Unknown_Codec

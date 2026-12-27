@@ -11,6 +11,7 @@ with Videolib.Metadata;
 with Videolib.Packets;
 with Videolib.Pixel_Formats;
 with Videolib.Readers;
+with Videolib.Readers.Testing;
 with Videolib.Sources;
 with Videolib.Timestamps;
 with Videolib.Tracks;
@@ -126,6 +127,7 @@ package body Videolib.Testing.Test_Matroska is
       Bounds  : Videolib.Limits.Limit_Set := Defaults) is
    begin
       Videolib.Readers.Close (R);
+      Videolib.Readers.Testing.Accept_Any_Tracks (R);
       Videolib.Readers.Open_Memory (R, Data, Options, Bounds, Status);
    end Open;
 

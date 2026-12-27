@@ -1,5 +1,6 @@
 with Videolib.Capabilities;
 with Videolib.Formats;
+with Videolib.Internal.Codecs;
 with Videolib.Internal.Containers.Factory;
 with Videolib.Internal.Memory_Budget;
 with Videolib.Internal.Work_Budget;
@@ -35,6 +36,37 @@ package body Videolib.Readers is
          end if;
       end loop;
    end Settle_Support;
+
+   --  Ok when some enabled video track can be played, else why not: the first enabled video track's reason, or
+   --  Unsupported_Codec without one. A refusal is recorded in the diagnostics. A fake decoder that a test
+   --  installed plays Other_Video tracks.
+   procedure Check_Playable (Item : in out Reader; Status : out Status_Code) is
+      First : Videolib.Tracks.Track_Info;
+      Found : Boolean := False;
+   begin
+      for T of Item.Info.Tracks loop
+         if T.Kind = Videolib.Tracks.Video_Track and then T.Enabled then
+            if T.Support = Ok or else (T.Codec = Other_Video and then Codecs."/=" (Codecs.Test_Factory, null)) then
+               Status := Ok;
+               return;
+            elsif not Found then
+               First := T;
+               Found := True;
+            end if;
+         end if;
+      end loop;
+      if Found then
+         Status := First.Support;
+         Videolib.Diagnostics.Add
+           (Item.Env.Diagnostics, Videolib.Diagnostics.Generic_Unsupported,
+            Detail => "no playable video track: " & Codec_Image (First.Codec) & " " & Status_Image (First.Support),
+            Track  => First.Id);
+      else
+         Status := Unsupported_Codec;
+         Videolib.Diagnostics.Add (Item.Env.Diagnostics, Videolib.Diagnostics.Generic_Unsupported,
+                                   Detail => "no enabled video track");
+      end if;
+   end Check_Playable;
 
    procedure Default_Selection (Item : in out Reader) is
       Video : Track_Id := No_Track;
@@ -167,6 +199,13 @@ package body Videolib.Readers is
       Item.Info.Size := Videolib.Sources.Size (Item.Source.all);
       Item.Info.Seekable := Item.Info.Seekable and then Videolib.Sources.Can_Seek (Item.Source.all);
       Settle_Support (Item.Info);
+      if not Item.Any_Tracks then
+         Check_Playable (Item, Status);
+         if Status /= Ok then
+            Release_Everything (Item);
+            return;
+         end if;
+      end if;
       --  Diagnostics from parsing go into the description too.
       for I in 1 .. Item.Env.Diagnostics.Count loop
          Videolib.Diagnostics.Add (Item.Info.Diagnostics, Item.Env.Diagnostics.Items (I));

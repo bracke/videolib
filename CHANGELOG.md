@@ -2,6 +2,13 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Media that cannot be played do not open
+
+- `Readers.Open`, `Open_File` and `Open_Memory` refuse media without a playable video track, with the reason of the
+  first enabled video track (`Unsupported_Codec`, `Protected_Content`, ...) and a diagnostic; `Unsupported_Codec` when
+  there is no video at all. `Formats.Probe_*` and `Subtitles.Load_File`/`Load_Memory` open through a reader and
+  refuse them too. Such files used to open for inspection. Playback and thumbnails already refused them.
+
 ### Faster decoding and rendering
 
 - Rendering, VP8 and VP9 inter prediction and loop filters, and the VP9 inverse DCT work on short runs of samples

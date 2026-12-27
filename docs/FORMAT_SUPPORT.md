@@ -3,7 +3,8 @@
 This page states what videolib supports **today**. The block between the markers is generated from
 `Videolib.Capabilities` (`check_support --write`) and compared with it by `check_all`, so it can be neither
 ahead of nor behind the library. Only `verified` entries are supported: they have passing acceptance tests
-named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.md, not a feature.
+named in docs/TESTING.md. `planned` is a milestone of docs/IMPLEMENTATION_PLAN.md, not a feature. Media without a
+playable video track do not open (`Videolib.Readers`); other tracks beside one are described.
 
 <!-- support:begin -->
 

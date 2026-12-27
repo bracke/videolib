@@ -5,11 +5,17 @@ with Videolib.Diagnostics;
 with Videolib.Formats;
 with Videolib.Limits;
 with Videolib.Metadata;
+with Videolib.Playback;
 with Videolib.Readers;
+with Videolib.Readers.Testing;
 with Videolib.Sources;
+with Videolib.Thumbnails;
 with Videolib.Tracks;
 with Videolib.Testing.Support;
 with Videolib_Fixtures.AVI;
+with Videolib_Fixtures.Matroska;
+with Videolib_Fixtures.Matroska_Set;
+with Imagelib;
 
 package body Videolib.Testing.Test_Recognition is
 
@@ -118,6 +124,7 @@ package body Videolib.Testing.Test_Recognition is
       begin
          Item.Data := From (Zeros (16));
          Chunks.Append (Item);
+         Videolib.Readers.Testing.Accept_Any_Tracks (R);
          Videolib.Readers.Open_Memory
            (R, Build_Bytes ([1 => S], Chunks, (others => <>)), Videolib.Readers.Default_Options, Defaults, Status);
          Check_Status (Status, Ok, "AVI with " & S.Compression & S.Format_Tag'Image);
@@ -176,6 +183,106 @@ package body Videolib.Testing.Test_Recognition is
          end;
       end loop;
    end AVI_Tags;
+
+   --  Media without a playable video track do not open, in any way of opening them.
+   procedure Unplayable_Media (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use Videolib_Fixtures.AVI;
+      use type Videolib.Playback.Playback_State;
+      use type Videolib.Readers.Reader_State;
+
+      function File (Streams : Stream_Array) return Byte_Array is
+         Chunks : Chunk_Vectors.Vector;
+         Item   : Chunk;
+      begin
+         Item.Data := From (Zeros (16));
+         Chunks.Append (Item);
+         return Build_Bytes (Streams, Chunks, (others => <>));
+      end File;
+
+      Scratch : constant String := Scratch_Path ("unplayable.bin");
+
+      procedure Refused (Data : Byte_Array; Want : Status_Code; Label : String) is
+         Input  : aliased Videolib.Sources.Source;
+         R      : Videolib.Readers.Reader;
+         P      : Videolib.Playback.Session;
+         Info   : Videolib.Metadata.Media_Info;
+         Image  : Imagelib.Image;
+         Report : Videolib.Thumbnails.Thumbnail_Report;
+         S      : Status_Code;
+         Live   : Byte_Count;
+         Peak   : Byte_Count;
+         Pick   : Videolib.Readers.Reader_Options := Videolib.Readers.Default_Options;
+
+         procedure Is_Closed (Way : String) is
+         begin
+            Check_Status (S, Want, Label & ": " & Way);
+            Check (Videolib.Readers.State (R) = Videolib.Readers.Closed
+                   and then Videolib.Readers.Inspect (R).Tracks.Is_Empty, Label & ": closed after " & Way);
+            Check (Videolib.Diagnostics.Contains (Videolib.Readers.Diagnostics (R),
+                                                  Videolib.Diagnostics.Generic_Unsupported),
+                   Label & ": the reason is recorded after " & Way);
+            Videolib.Readers.Accounting (R, Live, Peak);
+            Check (Live = 0, Label & ": nothing held after " & Way);
+         end Is_Closed;
+      begin
+         Videolib.Readers.Open_Memory (R, Data, Videolib.Readers.Default_Options, Defaults, S);
+         Is_Closed ("Open_Memory");
+         Pick.Tracks.Append (1);
+         Videolib.Readers.Open_Memory (R, Data, Pick, Defaults, S);
+         Is_Closed ("naming a track");
+         Write_File (Scratch, Data);
+         Videolib.Readers.Open_File (R, Scratch, Videolib.Readers.Default_Options, Defaults, S);
+         Is_Closed ("Open_File");
+         Videolib.Sources.Open_Memory (Input, Data, Defaults, S);
+         Videolib.Readers.Open (R, Input, Videolib.Readers.Default_Options, Defaults, S);
+         Is_Closed ("Open");
+         Videolib.Sources.Close (Input, S);
+         Check_Status (S, Ok, Label & ": the borrowed source was given back");
+         Videolib.Formats.Probe_Memory (Data, Info, S);
+         Check (S = Want and then Info.Tracks.Is_Empty, Label & ": Probe_Memory");
+         Videolib.Formats.Probe_File (Scratch, Info, S);
+         Check (S = Want and then Info.Tracks.Is_Empty, Label & ": Probe_File");
+         Videolib.Playback.Open_Memory (P, Data, S);
+         Check (S = Want and then Videolib.Playback.State (P) = Videolib.Playback.Closed, Label & ": Playback");
+         Videolib.Thumbnails.Extract_Memory (Data, (others => <>), Image, Report, S);
+         Check (S = Want and then Image.Pixels.Is_Empty, Label & ": Thumbnails");
+      end Refused;
+
+      R : Videolib.Readers.Reader;
+      S : Status_Code;
+   begin
+      Refused (File ([1 => (Compression => "H264", others => <>)]), Unsupported_Codec, "AVC");
+      Refused (File ([(Compression => "H264", others => <>), (Kind => Audio, others => <>)]), Unsupported_Codec,
+               "AVC with playable sound");
+      Refused (File ([1 => (Kind => Audio, others => <>)]), Unsupported_Codec, "sound only");
+      Refused (File ([1 => (RGB => True, Bit_Count => 8, others => <>)]), Unsupported_Feature, "8-bit RGB");
+      declare
+         use Videolib_Fixtures.Matroska;
+      begin
+         Refused
+           (Videolib_Fixtures.To_Array
+              (Videolib_Fixtures.Matroska_Set.Wrap
+                 ("matroska", Videolib_Fixtures.Matroska_Set.Basic_Info
+                     & Videolib_Fixtures.Matroska_Set.Basic_Tracks
+                         (Element (Encodings_Id, Element (Encoding_Id, UInt (Encoding_Type_Id, 1)
+                                                          & Element (Encryption_Id, UInt (16#47E1#, 5))))))),
+            Protected_Content, "encrypted");
+      end;
+      --  One playable video track is enough; the default selection takes it and the others are described.
+      Videolib.Readers.Open_Memory
+        (R, File ([(Compression => "H264", others => <>), (others => <>),
+                   (Kind => Audio, Format_Tag => 16#1234#, others => <>)]),
+         Videolib.Readers.Default_Options, Defaults, S);
+      Check_Status (S, Ok, "a playable track beside AVC");
+      declare
+         Info : constant Videolib.Metadata.Media_Info := Videolib.Readers.Inspect (R);
+      begin
+         Check (Info.Tracks.Length = 3 and then Info.Tracks (1).Support = Unsupported_Codec
+                and then Videolib.Readers.Selected_Video (R) = Info.Tracks (2).Id,
+                "the playable track is selected, the other described");
+      end;
+   end Unplayable_Media;
 
    procedure Colour_Codes (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -415,6 +522,7 @@ package body Videolib.Testing.Test_Recognition is
       Register_Routine (T, Source_States'Access, "M1-02 source states, positions, leases and impossible counts");
       Register_Routine (T, Forward_Only'Access, "M1-02 forward-only sources skip ahead and never go back");
       Register_Routine (T, AVI_Tags'Access, "M4-01 AVI codec tags and unsupported DIB depths");
+      Register_Routine (T, Unplayable_Media'Access, "M4-01 media without a playable video track do not open");
       Register_Routine (T, Colour_Codes'Access, "M8-01 colour code points");
       Register_Routine (T, Colour_Merge'Access, "M8-01 codec colour wins over the container's");
       Register_Routine (T, Conversions'Access, "M8-01 identity, YCgCo, FCC, 240M and 2020 conversions and refusals");

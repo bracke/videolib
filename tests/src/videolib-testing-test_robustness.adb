@@ -10,6 +10,7 @@ with Videolib.Limits;
 with Videolib.Metadata;
 with Videolib.Packets;
 with Videolib.Readers;
+with Videolib.Readers.Testing;
 with Videolib.Sources;
 with Videolib.Tracks;
 with Videolib.Testing.Support;
@@ -163,6 +164,7 @@ package body Videolib.Testing.Test_Robustness is
       R      : Videolib.Readers.Reader;
       Result : Outcome;
    begin
+      Videolib.Readers.Testing.Accept_Any_Tracks (R);
       Videolib.Readers.Open_Memory (R, Data, Videolib.Readers.Default_Options, Bounds, Result.Status);
       if Result.Status = Ok then
          Finish (R, Result, Keep);
@@ -220,6 +222,7 @@ package body Videolib.Testing.Test_Robustness is
           Live => False),
          Videolib.Limits.Fuzz_Limits, Status);
       Check_Status (Status, Ok, "adapter opened");
+      Videolib.Readers.Testing.Accept_Any_Tracks (R);
       Videolib.Readers.Open (R, Source, Options, Videolib.Limits.Fuzz_Limits, Result.Status);
       if Result.Status = Ok then
          Finish (R, Result, Keep => False);

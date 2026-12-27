@@ -24,6 +24,7 @@ with Videolib.Packets;
 with Videolib.Pixel_Formats;
 with Videolib.Playback;
 with Videolib.Readers;
+with Videolib.Readers.Testing;
 with Videolib.Seeking;
 with Videolib.Sources;
 with Videolib.Timestamps;
@@ -274,6 +275,7 @@ package body Videolib.Testing.Test_MP4 is
    begin
       Got.Clear;
       Final := Ok;
+      Readers.Testing.Accept_Any_Tracks (R);
       Readers.Open_Memory (R, Data, Readers.Default_Options, Bounds, Opened);
       Info := Readers.Inspect (R);
       Info.Diagnostics := Readers.Diagnostics (R);

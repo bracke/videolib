@@ -515,10 +515,18 @@ package body Videolib.Testing.Test_Subtitles is
       declare
          use Videolib_Fixtures.Matroska;
          use Videolib_Fixtures.Matroska_Set;
+         Text_Entry  : constant Videolib_Fixtures.Builder :=
+           Element (Track_Entry_Id, UInt (Track_Number_Id, 1) & UInt (Track_UID_Id, 1)
+                                    & UInt (Track_Type_Id, 17) & Str (Codec_Id_Id, "S_TEXT/UTF8"));
+         Video_Entry : constant Videolib_Fixtures.Builder :=
+           Element (Track_Entry_Id, UInt (Track_Number_Id, 2) & UInt (Track_UID_Id, 2)
+                                    & UInt (Track_Type_Id, 1) & Str (Codec_Id_Id, "V_VP8")
+                                    & Element (Video_Id, UInt (Pixel_Width_Id, 16) & UInt (Pixel_Height_Id, 16)));
+         Text_Only   : constant Byte_Array := Videolib_Fixtures.To_Array
+           (Wrap ("matroska", Basic_Info & Element (Tracks_Id, Text_Entry)
+                  & Element (Cluster_Id, UInt (Timestamp_Id, 0) & Group (1, 10, From ("y"), Duration => 5))));
          No_Duration : constant Byte_Array := Videolib_Fixtures.To_Array
-           (Wrap ("matroska", Basic_Info
-                  & Element (Tracks_Id, Element (Track_Entry_Id, UInt (Track_Number_Id, 1) & UInt (Track_UID_Id, 1)
-                                                 & UInt (Track_Type_Id, 17) & Str (Codec_Id_Id, "S_TEXT/UTF8")))
+           (Wrap ("matroska", Basic_Info & Element (Tracks_Id, Text_Entry & Video_Entry)
                   & Element (Cluster_Id, UInt (Timestamp_Id, 0) & Simple (1, 0, From ("x"))
                              & Group (1, 10, From ("y"), Duration => 5))));
       begin
@@ -527,6 +535,9 @@ package body Videolib.Testing.Test_Subtitles is
          Load_Memory (No_Duration, 1, Cues, Status, (Errors => Skip_Cue, others => <>));
          Check (Status = Ok and then Length (Cues) = 1 and then Skipped (Cues) = 1, "block without duration skipped");
          Check_Cue (Cues, 1, 10, 15, "y", "the timed block");
+         Load_Memory (Text_Only, 1, Cues, Status);
+         Check_Status (Status, Unsupported_Codec, "a file with text only does not open");
+         Check (Length (Cues) = 0, "no cues of a refused file");
       end;
    end Matroska_Tracks;
 

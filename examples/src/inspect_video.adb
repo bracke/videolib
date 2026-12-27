@@ -68,6 +68,14 @@ procedure Inspect_Video is
       return (if S = Ok then Tick'Image (Ns / 1_000_000) & " ms" else "out of range");
    end Time_Image;
 
+   procedure Print_Diagnostics (List : Videolib.Diagnostics.Diagnostic_List) is
+   begin
+      for D of List.Items (1 .. List.Count) loop
+         Put_Line ("diagnostic: " & Videolib.Diagnostics.Code_Image (D.Code) & ": "
+                   & Videolib.Diagnostics.Detail_Text (D));
+      end loop;
+   end Print_Diagnostics;
+
    procedure Print_Info (Info : Videolib.Metadata.Media_Info) is
       use Ada.Strings.Unbounded;
    begin
@@ -84,10 +92,7 @@ procedure Inspect_Video is
          end if;
          Put_Line ("  support: " & Status_Image (T.Support));
       end loop;
-      for D of Info.Diagnostics.Items (1 .. Info.Diagnostics.Count) loop
-         Put_Line ("diagnostic: " & Videolib.Diagnostics.Code_Image (D.Code) & ": "
-                   & Videolib.Diagnostics.Detail_Text (D));
-      end loop;
+      Print_Diagnostics (Info.Diagnostics);
    end Print_Info;
 
    procedure Decode is
@@ -160,7 +165,7 @@ begin
    end if;
    if Status /= Ok then
       Put_Line ("open: " & Status_Image (Status));
-      Print_Info (Videolib.Readers.Inspect (Reader));
+      Print_Diagnostics (Videolib.Readers.Diagnostics (Reader));
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
       return;
    end if;

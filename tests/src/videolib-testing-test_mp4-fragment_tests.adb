@@ -162,6 +162,7 @@ package body Fragment_Tests is
       A.Chunk := 11;
       Videolib.Sources.Open_Adapter (Src, A'Access, (others => <>), Defaults, S);
       Check_Status (S, Ok, "forward-only source");
+      Readers.Testing.Accept_Any_Tracks (R);
       Readers.Open (R, Src, Readers.Default_Options, Defaults, Opened);
       Info := Readers.Inspect (R);
       Info.Diagnostics := Readers.Diagnostics (R);
@@ -634,6 +635,7 @@ package body Fragment_Tests is
                      end if;
                   end loop;
                end if;
+               Readers.Testing.Accept_Any_Tracks (R);
                Readers.Open_Memory (R, Data, Readers.Default_Options, Defaults, S);
                Select_All (R);
                Readers.Seek (R, 1, Tick (Target) * 1_000_000, Mode, Result, S);
@@ -783,6 +785,7 @@ package body Fragment_Tests is
                            end if;
                            --  Seek to every sync sample (at most 40 per track): the landing is that sample, and
                            --  the next packet of the track is it.
+                           Readers.Testing.Accept_Any_Tracks (R);
                            Readers.Open_Memory (R, Data.all, Readers.Default_Options, Defaults, S);
                            Select_All (R);
                            declare
