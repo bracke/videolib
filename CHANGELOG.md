@@ -2,6 +2,13 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Playing a video with its sound
+
+- `Videolib.Players.Player` plays a video on its own task with its first audio track heard through the system's
+  sound output (`Audiolib.Playback`), the pictures timed by the frames heard: pause, resume, seek, the end and the
+  picture to show. Without a sound output, or with `Sound => False`, it plays silently on elapsed time. hostkit
+  comes in through audiolib; tested with PipeWire on Linux, compile-checked only on Windows and macOS.
+
 ### AC-3, ALAC, MP3 and MP2 audio, and Opus in MP4
 
 - AC-3 and Enhanced AC-3 audio in MP4, QuickTime and Matroska, and Opus in MP4, are decoded through audiolib. No patent

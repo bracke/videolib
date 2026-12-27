@@ -57,8 +57,12 @@ HEVC and AV1 are not decoded yet; MPEG-1/2 video will not be.
   to an external audio consumer.
 - Decodes audio tracks through [audiolib](https://github.com/bracke/audiolib) (`Videolib.Audio`,
   `Playback.Next_Audio_Samples`): PCM, FLAC, ALAC, Vorbis, Opus, AAC (LC, Main, SSR and LTP), AC-3, E-AC-3, MP3 and MP2 from Matroska, WebM, AVI, MP4 and QuickTime,
-  on the media timeline (codec delay and discard padding applied). Sound output is the application's;
+  on the media timeline (codec delay and discard padding applied);
   `play_video FILE --audio-wav OUT.wav` decodes while playing and writes the audio as WAV.
+- Plays a video with its sound (`Videolib.Players`): the first audio track is heard through the system's sound
+  output (audiolib's `Playback`, over hostkit) and the pictures follow the sound actually heard, so a pause stops
+  both and nothing drifts; the caller only takes the picture to show. Without a sound output the video plays
+  silently on elapsed time.
 - Seeks frame-exactly (or to the nearest frame, or a sync point), steps forward and backward, and makes
   thumbnails by time or fraction of the duration (`Videolib.Seeking`, `Videolib.Thumbnails`).
 - Renders any decoded frame to straight RGBA as an `Imagelib.Image` or into a caller buffer: exact integer

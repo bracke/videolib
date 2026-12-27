@@ -60,7 +60,8 @@ package Videolib.Playback is
    --  waits for it to end and releases everything except the frames the caller kept. A Session is controlled
    --  from one task; the clock must be safe to read from the worker.
    --
-   --  Audio is never played: the consumer owns the sound device. A session is video-only unless an audio
+   --  A session never plays audio itself; Videolib.Players plays a video with its sound through audiolib, the
+   --  pictures following the sound heard, for a caller that does not want to. A session is video-only unless an audio
    --  track is chosen (Session_Options.Audio or Select_Audio): its packets are then delivered by Next_Audio
    --  with their container timestamps, in container order, to an external consumer (Media gives the track's
    --  descriptor and codec configuration), or decoded by Next_Audio_Samples (Videolib.Audio, through

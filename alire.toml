@@ -60,3 +60,6 @@ command = ["alr", "--chdir=tests", "build"]
 [[actions]]
 type = "test"
 command = ["tests/bin/videolib_tests"]
+
+[[pins]]
+hostkit = { path = "../hostkit" }

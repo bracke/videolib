@@ -15,13 +15,14 @@ reviewed ones. Publication needs released versions or pinned Git revisions in pl
 | `imagelib` | 0.1.0-dev | b327a26d4fe10f7bb74295f3708f525a6e5b5c49 | MIT | RGBA image type, Scale/Fit at the presentation boundary (M8) | Ada only (`src/`); its Python files under `tests/` and `tools/` are development scripts of that repository, not built or linked |
 | `jpeglib` | 0.1.0-dev | e66fcfc309d47e63cf882f4d2f4b338e8e54d6dd | MIT | MJPEG frames (M4) | Ada only; `config/*.h` are Alire-generated headers, not compiled |
 | `giflib` | 0.1.0-dev | 5e32483138acb54cfe2c1e54c01e698ef38d8ff3 | MIT | GIF animation (M5) | Ada only |
-| `audiolib` | 0.1.0-dev | b8842059e73a1d51800940968b8e28603bc6411f | MIT | audio decoding: PCM, FLAC, Vorbis, Opus, AAC (LC, Main, SSR and LTP), AC-3, Enhanced AC-3, ALAC, MP3, MP2 (M22; owner decision 2026-12-26) | Ada only, no dependency but the toolchain; its tools run FFmpeg only offline to make test oracles, never from the library |
+| `audiolib` | 0.1.0-dev | ede3fe63a1787ac8bc4aed413d3f791ced6ce6de | MIT | audio decoding: PCM, FLAC, Vorbis, Opus, AAC (LC, Main, SSR and LTP), AC-3, Enhanced AC-3, ALAC, MP3, MP2 (M22; owner decision 2026-12-26) | Ada only, no dependency but the toolchain; its tools run FFmpeg only offline to make test oracles, never from the library |
 | `zlib` | 0.1.0 | c6cee13f1ee50335819f40b6e2936dfaaa3d07c3 | MIT | transitive (imagelib); Matroska zlib content compression if implemented | Ada only; imports the C library calls `utimes` and `rename` of the operating system in `src/platform/posix` (no foreign source) |
 | `textrender` | 1.1.0 | 3db6a70dff43a1fabcf95c437deeb0f76f0e1dc7 | MIT OR Apache-2.0 WITH LLVM-exception | transitive (imagelib); not used directly | Ada only; `tests/make_collection.py` is a development script of that repository |
 | `cryptolib` | 0.1.0-dev | b37c4c1426e9c5726b75984ff495727e96bab895 | MIT | transitive (zlib) | Ada only; imports `getrandom` of the operating system |
+| `hostkit` | 0.2.0-dev | c1306acb35021afdda19cbb5caba4d105bd0ca93 | MIT | the system's sound output for `Videolib.Players`, through audiolib's `Playback` (transitive) | Ada only; loads the platform's sound library by name at run time (libpulse-simple on Linux, AudioToolbox on macOS) and imports winmm's waveOut calls on Windows; links none at build time |
 
 No crate of the closure contains or links foreign source code. The only foreign symbols are operating-system
-library calls of zlib and cryptolib named above.
+library calls of zlib, cryptolib and hostkit named above.
 
 ## Library kinds
 
@@ -35,11 +36,11 @@ relocated build tree (`gprbuild --relocate-build-tree`, under `obj/kinds/`).
 | Crate | Version | Reviewed revision | Licence | Used for |
 |---|---|---|---|---|
 | `aunit` | ^26.0.0 | Alire index | GPL-3.0 with runtime exception | test framework (tests crate) |
-| `project_tools` | 0.1.0 | e10adc26e2ef1ece624a9341f837e29567a21b72 | MIT | process, file and gcov helpers (tools crate) |
+| `project_tools` | 0.1.0 | e2e873676fca4be4dcd9b847a91af4e15c6ab2e7 | MIT | process, file and gcov helpers (tools crate) |
 | GNATdoc, GNATprove | Alire | — | GPL-3.0 | documentation and proof |
 
 ## Not dependencies
 
-No dependency on guikit, hostkit, a11y, browse, files, model_runner or an audio output library (§2.1; audiolib
-only decodes). The i18n
+No dependency on guikit, a11y, browse, files or model_runner, and none of its own on hostkit or an audio output
+library: sound is played by audiolib's `Playback`, which brings hostkit in (owner decision 2026-12-27). The i18n
 crate is not used: diagnostics are stable machine-readable codes that consumers localise.

@@ -37,3 +37,6 @@ textrender = { path = "../../textrender" }
 
 [build-profiles]
 "*" = "development"
+
+[[pins]]
+hostkit = { path = "../../hostkit" }

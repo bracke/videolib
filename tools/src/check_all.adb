@@ -5,6 +5,7 @@ with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with GNAT.OS_Lib;
 with Project_Tools.Files;
+with Project_Tools.Lanes;
 with Project_Tools.Processes;
 with Videolib_Checks;
 with Videolib_Fixtures.External;
@@ -12,7 +13,12 @@ with Videolib_Tool_Support;
 
 --  The videolib quality gate. Run from anywhere inside the repository:
 --
---     alr --chdir=tools exec -- ./bin/check_all [--release]
+--     alr --chdir=tools exec -- ./bin/check_all [--release] [--fresh] [--only WORD ...]
+--
+--  --only runs just the lanes whose label contains one of the words, such as an acceptance ID ("M0-03") or
+--  "fuzz". The test suite, fuzz, proof and GNATdoc lanes are skipped while their inputs are those they last
+--  passed with (recorded under obj/gate-stamps); --fresh and --release run them anyway. Independent lanes
+--  run side by side.
 --
 --  Every lane runs a direct command (no shell) or an in-process Ada check and is named by the acceptance ID
 --  it evidences. Lanes of milestones that are not complete are reported PENDING; with --release a pending
@@ -21,6 +27,7 @@ with Videolib_Tool_Support;
 procedure Check_All is
    use Ada.Strings.Unbounded;
    package Processes renames Project_Tools.Processes;
+   use type Processes.Argument_Items;
    function A (Value : String) return Unbounded_String renames Processes.Argument;
 
    Release  : constant Boolean := Processes.Has_Argument ("--release");
@@ -59,9 +66,12 @@ procedure Check_All is
    function Run (Label, Dir, Program : String; Items : Processes.Argument_Items) return Boolean is
      (Processes.Run_Status (Label, Dir, Program, Processes.Arguments (Items), Quiet => True) = 0);
 
+   --  Runs alr with Items in Dir as a lane, unless --only leaves the lane out.
    procedure Alr_Lane (Lane, Dir : String; Items : Processes.Argument_Items) is
    begin
-      Report (Lane, Run (Lane, Dir, Alr, Items));
+      if Project_Tools.Lanes.Selected (Lane) then
+         Report (Lane, Run (Lane, Dir, Alr, Items));
+      end if;
    end Alr_Lane;
 
    --  An executable path with the platform's suffix (".exe" on Windows).
@@ -75,6 +85,56 @@ procedure Check_All is
 
    function Tool (Name : String) return String is (Exe (Root & "/tools/bin/" & Name));
 
+   function Wanted (Lane : String) return Boolean renames Project_Tools.Lanes.Selected;
+
+   --  Where a lane records the fingerprint of the inputs it last passed with.
+   Stamps : constant String := Root & "/obj/gate-stamps/";
+
+   function Paths (Items : Processes.Argument_Items) return Project_Tools.Files.Path_List is
+     (Project_Tools.Files.Path_List (Items));
+
+   --  The library's own code and the code of the crates it builds on.
+   function Code_Inputs return Processes.Argument_Items is
+     [A (Root & "/src"), A (Root & "/videolib.gpr"), A (Root & "/alire.toml"), A (Root & "/../audiolib/src"),
+      A (Root & "/../audiolib/audiolib.gpr"), A (Root & "/../hostkit/src"), A (Root & "/../hostkit/hostkit.gpr"),
+      A (Root & "/../imagelib/src"), A (Root & "/../jpeglib/src"), A (Root & "/../giflib/src"),
+      A (Root & "/../zlib/src"), A (Root & "/../textrender/src"), A (Root & "/../cryptolib/src")];
+
+   --  The inputs of the test suite: the code, the tests and the fixture list.
+   function Test_Print return String is
+     (Project_Tools.Lanes.Fingerprint
+        (Paths (Code_Inputs & [A (Root & "/tests/src"), A (Root & "/tests/alire.toml"),
+                               A (Root & "/tests/fixtures/MANIFEST.md")])));
+
+   --  The inputs of the fuzz lanes: the code, the fuzzer and the fixture list.
+   function Fuzz_Print return String is
+     (Project_Tools.Lanes.Fingerprint
+        (Paths (Code_Inputs & [A (Root & "/tools/src"), A (Root & "/tests/fixtures/MANIFEST.md")])));
+
+   procedure Run_Lanes_In is new Project_Tools.Lanes.Run_Lanes (Report);
+
+   --  A lane for Run_Lanes, run with Program; with a Stamp name it may be skipped while its inputs are unchanged.
+   function Lane
+     (Label, Program : String; Items : Processes.Argument_Items; Stamp : String := "")
+      return Project_Tools.Lanes.Lane_Job is
+     (Project_Tools.Lanes.Lane (Label, Program, Items, (if Stamp = "" then "" else Stamps & Stamp)));
+
+   --  Runs the wanted lanes of Items side by side in Dir and reports each; a release run never skips.
+   procedure Run_Lanes (Items : Project_Tools.Lanes.Lane_Job_List; Print : String := ""; Dir : String := Root) is
+   begin
+      Run_Lanes_In (Items, Dir, Print, Always_Run => Release);
+   end Run_Lanes;
+
+   --  Whether a lane may be skipped: its inputs, of fingerprint Print, are those it last passed with.
+   function Unchanged (Lane, Stamp, Print : String) return Boolean is
+     (Project_Tools.Lanes.Unchanged (Lane, Stamps & Stamp, Print, Always_Run => Release));
+
+   --  Records or forgets a lane's pass, so the next run may skip it.
+   procedure Remember (Stamp, Print : String; Passed : Boolean) is
+   begin
+      Project_Tools.Lanes.Remember (Stamps & Stamp, Print, Passed, Always_Run => Release);
+   end Remember;
+
    --  GNATdoc and its libadalang closure build only on Linux (see the CI workflow).
    Is_Linux : constant Boolean := Ada.Directories.Exists ("/proc/self");
 
@@ -82,6 +142,9 @@ procedure Check_All is
    procedure Check_Toolchain is
       Status : aliased Integer := -1;
    begin
+      if not Wanted ("M0-01 toolchain gnat_native 15.2.1") then
+         return;
+      end if;
       Ada.Directories.Set_Directory (Root);
       declare
          Output : constant String :=
@@ -90,8 +153,10 @@ procedure Check_All is
                                               new String'("gnatls"), new String'("--version")],
               Status => Status'Access);
       begin
-         Report ("M0-01 toolchain gnat_native 15.2.1",
-                 Status = 0 and then Ada.Strings.Fixed.Index (Output, "GNATLS 15.2.") > 0);
+         if Wanted ("M0-01 toolchain gnat_native 15.2.1") then
+            Report ("M0-01 toolchain gnat_native 15.2.1",
+                    Status = 0 and then Ada.Strings.Fixed.Index (Output, "GNATLS 15.2.") > 0);
+         end if;
       end;
    end Check_Toolchain;
 
@@ -108,10 +173,12 @@ procedure Check_All is
                  A ("-XAUDIOLIB_LIBRARY_KIND=" & Kind)]);
       --  Elsewhere the shared libraries are not on the loader's path; there the build is the evidence.
       if Is_Linux then
-         Report ("M0-01 public API smoke run passes (" & Kind & ")",
-                 Run ("smoke " & Kind, Root & "/public_api_smoke",
-                      Tree & "/" & Ada.Directories.Simple_Name (Root) & "/public_api_smoke/bin/public_api_smoke",
-                      [1 .. 0 => <>]));
+         if Wanted ("M0-01 public API smoke run passes (" & Kind & ")") then
+            Report ("M0-01 public API smoke run passes (" & Kind & ")",
+                    Run ("smoke " & Kind, Root & "/public_api_smoke",
+                         Tree & "/" & Ada.Directories.Simple_Name (Root) & "/public_api_smoke/bin/public_api_smoke",
+                         [1 .. 0 => <>]));
+         end if;
       end if;
    end Check_Library_Kind;
 
@@ -123,8 +190,10 @@ procedure Check_All is
                 [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_BUILD_MODE=release"), A ("-XVIDEOLIB_AVC=disabled")]);
       Alr_Lane ("M13-01 test suite builds without the AVC decoder", Root & "/tests",
                 [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_AVC=disabled")]);
-      Report ("M13-01 test suite passes without the AVC decoder",
-              Run ("no AVC tests", Root & "/tests", Exe (Root & "/tests/bin/no_avc/videolib_tests"), [1 .. 0 => <>]));
+      Run_Lanes
+        ([Lane ("M13-01 test suite passes without the AVC decoder", Exe (Root & "/tests/bin/no_avc/videolib_tests"),
+                [1 .. 0 => <>], Stamp => "tests-no-avc")],
+         Print => Test_Print, Dir => Root & "/tests");
    end Check_AVC_Option;
 
    --  M0-01: library, tests, smoke crate and examples build from the pinned closure and their runs pass.
@@ -138,34 +207,48 @@ procedure Check_All is
       Check_Library_Kind ("relocatable");
       Alr_Lane ("M0-01 test suite builds", Root & "/tests", [A ("-n"), A ("build")]);
       --  The external conformance corpora are fetched at test time, never committed (docs/TESTING.md).
-      Report ("M7-01, M12-01, M13-07 and M15-01 MP4, VP8, AVC and VP9 conformance corpora fetched at their pinned"
-              & " versions and verified",
-              Run ("fetch_vectors", Root, Tool ("fetch_vectors"), [1 .. 0 => <>]));
-      Report ("M0-01 test suite passes (a failure exits nonzero)",
-              Run ("tests", Root & "/tests", Exe (Root & "/tests/bin/videolib_tests"), [1 .. 0 => <>]));
+      Run_Lanes
+        ([Lane ("M7-01, M12-01, M13-07 and M15-01 MP4, VP8, AVC and VP9 conformance corpora fetched at their pinned"
+                & " versions and verified", Tool ("fetch_vectors"), [1 .. 0 => <>])]);
+      Run_Lanes
+        ([Lane ("M0-01 test suite passes (a failure exits nonzero)", Exe (Root & "/tests/bin/videolib_tests"),
+                [1 .. 0 => <>], Stamp => "tests")],
+         Print => Test_Print, Dir => Root & "/tests");
       Check_AVC_Option;
       Alr_Lane ("M0-01 public API smoke crate builds", Root & "/public_api_smoke", [A ("-n"), A ("build")]);
-      Report ("M0-01 public API smoke run passes",
-              Run ("smoke", Root & "/public_api_smoke", Exe (Root & "/public_api_smoke/bin/public_api_smoke"),
-                   [1 .. 0 => <>]));
+      if Wanted ("M0-01 public API smoke run passes") then
+         Report ("M0-01 public API smoke run passes",
+                 Run ("smoke", Root & "/public_api_smoke", Exe (Root & "/public_api_smoke/bin/public_api_smoke"),
+                      [1 .. 0 => <>]));
+      end if;
       Alr_Lane ("M0-01 examples build", Root & "/examples", [A ("-n"), A ("build")]);
-      Report ("M0-01 headless example reads a generated stream",
-              Run ("example", Root & "/examples", Exe (Root & "/examples/bin/inspect_video"), [A ("--self-test")]));
-      Report ("M10-05 headless playback example presents frames on time in both modes",
-              Run ("playback example", Root & "/examples", Exe (Root & "/examples/bin/play_video"),
-                   [A ("--self-test")]));
-      Report ("M8-03 render example decodes, renders straight RGBA and checks its pixels",
-              Run ("render example", Root & "/examples", Exe (Root & "/examples/bin/render_frame"),
-                   [A ("--self-test")]));
+      if Wanted ("M0-01 headless example reads a generated stream") then
+         Report ("M0-01 headless example reads a generated stream",
+                 Run ("example", Root & "/examples", Exe (Root & "/examples/bin/inspect_video"), [A ("--self-test")]));
+      end if;
+      if Wanted ("M10-05 headless playback example presents frames on time in both modes") then
+         Report ("M10-05 headless playback example presents frames on time in both modes",
+                 Run ("playback example", Root & "/examples", Exe (Root & "/examples/bin/play_video"),
+                      [A ("--self-test")]));
+      end if;
+      if Wanted ("M8-03 render example decodes, renders straight RGBA and checks its pixels") then
+         Report ("M8-03 render example decodes, renders straight RGBA and checks its pixels",
+                 Run ("render example", Root & "/examples", Exe (Root & "/examples/bin/render_frame"),
+                      [A ("--self-test")]));
+      end if;
    end Check_Builds;
 
    --  M0-02: every check rejects its mutations; the tree holds no foreign source or script.
    procedure Check_Tooling is
    begin
-      Report_Findings
-        ("M0-02 tooling rejects foreign source, missing IDs, unsupported claims, unlicensed fixtures",
-         Videolib_Checks.Self_Test);
-      Report_Findings ("M0-02 no foreign source or scripts in the tree", Videolib_Checks.Foreign_Sources (Root));
+      if Wanted ("M0-02 tooling rejects foreign source, missing IDs, unsupported claims, unlicensed fixtures") then
+         Report_Findings
+           ("M0-02 tooling rejects foreign source, missing IDs, unsupported claims, unlicensed fixtures",
+            Videolib_Checks.Self_Test);
+      end if;
+      if Wanted ("M0-02 no foreign source or scripts in the tree") then
+         Report_Findings ("M0-02 no foreign source or scripts in the tree", Videolib_Checks.Foreign_Sources (Root));
+      end if;
       declare
          Evidence : Unbounded_String;
       begin
@@ -173,33 +256,44 @@ procedure Check_All is
             Append (Evidence, Project_Tools.Files.Read_Raw_File (To_String (Path)));
          end loop;
          Append (Evidence, Project_Tools.Files.Read_Raw_File (Root & "/tools/src/check_all.adb"));
-         Report_Findings
-           ("M0-02 every acceptance ID of " & Completed & " is named by a test or lane",
-            Videolib_Checks.Missing_Acceptance_IDs
-              (Project_Tools.Files.Read_Raw_File (Root & "/docs/IMPLEMENTATION_PLAN.md"), Completed,
-               To_String (Evidence)));
+         if Wanted ("M0-02 every acceptance ID of " & Completed & " is named by a test or lane") then
+            Report_Findings
+              ("M0-02 every acceptance ID of " & Completed & " is named by a test or lane",
+               Videolib_Checks.Missing_Acceptance_IDs
+                 (Project_Tools.Files.Read_Raw_File (Root & "/docs/IMPLEMENTATION_PLAN.md"), Completed,
+                  To_String (Evidence)));
+         end if;
       end;
-      Report_Findings ("M0-02 every fixture has a licence",
-                       Videolib_Checks.Unlicensed_Fixtures
-                         (Project_Tools.Files.Read_Raw_File (Root & "/tests/fixtures/MANIFEST.md")));
-      Report ("M0-02 fixture manifest matches the generators",
-              Run ("check_fixtures", Root, Tool ("check_fixtures"), [1 .. 0 => <>]));
+      if Wanted ("M0-02 every fixture has a licence") then
+         Report_Findings ("M0-02 every fixture has a licence",
+                          Videolib_Checks.Unlicensed_Fixtures
+                            (Project_Tools.Files.Read_Raw_File (Root & "/tests/fixtures/MANIFEST.md")));
+      end if;
+      if Wanted ("M0-02 fixture manifest matches the generators") then
+         Report ("M0-02 fixture manifest matches the generators",
+                 Run ("check_fixtures", Root, Tool ("check_fixtures"), [1 .. 0 => <>]));
+      end if;
       --  The committed offline-oracle files are verified only: FFmpeg is never run here.
-      Report ("M11-01 FFV1 oracle files match their pinned SHA-256",
-              Run ("FFV1 oracle", Root, Tool ("make_ffv1_oracle"), [A ("--check")]));
-      Report ("M17-04 interoperability samples match their pinned SHA-256",
-              Run ("interoperability samples", Root, Tool ("make_interop_samples"), [A ("--check")]));
-      Report ("M22-01 audio interoperability samples and decoder outputs match their pinned SHA-256",
-              Run ("audio samples", Root, Tool ("make_audio_samples"), [A ("--check")]));
+      Run_Lanes
+        ([Lane ("M11-01 FFV1 oracle files match their pinned SHA-256", Tool ("make_ffv1_oracle"), [A ("--check")]),
+          Lane ("M17-04 interoperability samples match their pinned SHA-256", Tool ("make_interop_samples"),
+                [A ("--check")]),
+          Lane ("M22-01 audio interoperability samples and decoder outputs match their pinned SHA-256",
+                Tool ("make_audio_samples"), [A ("--check")])]);
    end Check_Tooling;
 
    --  M0-03: GNATdoc generates the public documentation with no warning in a public specification.
    procedure Check_GNATdoc is
+      Docs_Lane  : constant String := "M0-03 GNATdoc public documentation with zero warnings";
+      Docs_Print : constant String :=
+        Project_Tools.Lanes.Fingerprint (Paths ([A (Root & "/src"), A (Root & "/docs/public_docs.gpr")]));
       Status : aliased Integer := -1;
       Bad    : Natural := 0;
    begin
       if not Is_Linux then
          Ada.Text_IO.Put_Line ("SKIP    M0-03 GNATdoc public documentation (runs on the Linux lane)");
+         return;
+      elsif not Wanted (Docs_Lane) or else Unchanged (Docs_Lane, "gnatdoc", Docs_Print) then
          return;
       end if;
       Project_Tools.Files.Delete_Tree (Root & "/obj/docs/html");
@@ -242,17 +336,24 @@ procedure Check_All is
             end;
          end loop;
       end;
-      Report ("M0-03 GNATdoc public documentation with zero warnings",
-              Status = 0 and then Bad = 0 and then Ada.Directories.Exists (Root & "/obj/docs/html/index.html"));
+      declare
+         Passed : constant Boolean :=
+           Status = 0 and then Bad = 0 and then Ada.Directories.Exists (Root & "/obj/docs/html/index.html");
+      begin
+         Report (Docs_Lane, Passed);
+         Remember ("gnatdoc", Docs_Print, Passed);
+      end;
    end Check_GNATdoc;
 
    --  M0-03: no advertised support without verification; public documentation complete.
    procedure Check_Documentation is
       Missing : Videolib_Checks.Findings;
    begin
-      Report_Findings ("M0-03 the support matrix claims exactly the verified capabilities",
-                       Videolib_Checks.Unsupported_Claims
-                         (Project_Tools.Files.Read_Raw_File (Root & "/docs/FORMAT_SUPPORT.md")));
+      if Wanted ("M0-03 the support matrix claims exactly the verified capabilities") then
+         Report_Findings ("M0-03 the support matrix claims exactly the verified capabilities",
+                          Videolib_Checks.Unsupported_Claims
+                            (Project_Tools.Files.Read_Raw_File (Root & "/docs/FORMAT_SUPPORT.md")));
+      end if;
       for Spec of Project_Tools.Files.List_Tree (Root & "/src", "videolib*.ads") loop
          declare
             Name : constant String := Ada.Directories.Simple_Name (To_String (Spec));
@@ -263,12 +364,16 @@ procedure Check_All is
             end if;
          end;
       end loop;
-      Report_Findings ("M0-03 every public declaration has a GNATdoc comment and every package a @summary",
-                       Missing);
+      if Wanted ("M0-03 every public declaration has a GNATdoc comment and every package a @summary") then
+         Report_Findings ("M0-03 every public declaration has a GNATdoc comment and every package a @summary",
+                          Missing);
+      end if;
       Check_GNATdoc;
-      Report_Findings ("M0-03 docs/ERRORS.md lists every status and diagnostic code",
-                       Videolib_Checks.Unlisted_Codes
-                         (Project_Tools.Files.Read_Raw_File (Root & "/docs/ERRORS.md")));
+      if Wanted ("M0-03 docs/ERRORS.md lists every status and diagnostic code") then
+         Report_Findings ("M0-03 docs/ERRORS.md lists every status and diagnostic code",
+                          Videolib_Checks.Unlisted_Codes
+                            (Project_Tools.Files.Read_Raw_File (Root & "/docs/ERRORS.md")));
+      end if;
       for Doc of Processes.Argument_Items'
                  [A ("README.md"), A ("NOTICE.md"), A ("AGENTS.md"), A ("CHANGELOG.md"), A ("docs/SPECIFICATION.md"),
                   A ("docs/IMPLEMENTATION_PLAN.md"), A ("docs/ARCHITECTURE.md"), A ("docs/API.md"),
@@ -281,7 +386,9 @@ procedure Check_All is
             Missing.Append ("missing " & To_String (Doc));
          end if;
       end loop;
-      Report ("M0-03 the documentation set exists", Missing.Is_Empty);
+      if Wanted ("M0-03 the documentation set exists") then
+         Report ("M0-03 the documentation set exists", Missing.Is_Empty);
+      end if;
    end Check_Documentation;
 
    --  M0-04: every crate of the resolved closure is reviewed in docs/DEPENDENCIES.md.
@@ -289,6 +396,9 @@ procedure Check_All is
       Status : aliased Integer := -1;
       Missing : Videolib_Checks.Findings;
    begin
+      if not Wanted ("M0-04 every crate of the dependency closure is reviewed") then
+         return;
+      end if;
       Ada.Directories.Set_Directory (Root);
       declare
          Output : constant String :=
@@ -332,9 +442,13 @@ procedure Check_All is
             Missing.Append ("alr show --tree failed");
          end if;
       end;
-      Report_Findings ("M0-04 every crate of the dependency closure is reviewed", Missing);
+      if Wanted ("M0-04 every crate of the dependency closure is reviewed") then
+         Report_Findings ("M0-04 every crate of the dependency closure is reviewed", Missing);
+      end if;
    end Check_Dependencies;
 
+   --  M1-04 and M18-04: mutated inputs never raise and stay within the fuzz limits, with and without decoding
+   --  workers; the four fuzz lanes run side by side.
    --  M18-04: the optimizations keep every check: the library project compiles every mode with assertions,
    --  overflow and validity checks and nothing suppresses them, and the parallel paths are exercised again.
    procedure Check_Optimizations is
@@ -346,58 +460,63 @@ procedure Check_All is
            (Videolib_Checks.Weakened_Source (Project_Tools.Files.Read_Raw_File (To_String (Path)),
                                              Ada.Directories.Simple_Name (To_String (Path))));
       end loop;
-      Report_Findings ("M18-04 every build mode keeps -gnata -gnato -gnatVa and no source suppresses checks",
-                       Weakened);
-      Report ("M18-04 serial and parallel decodes agree again (repeated M18-01 run)",
-              Run ("parallel tests", Root & "/tests", Exe (Root & "/tests/bin/videolib_tests"), [A ("M18-01")]));
-      Report ("M18-04 fuzz with three decoding workers: mutated fixtures never raise",
-              Run ("fuzz workers", Root, Tool ("fuzz_video"),
-                   [A ("--iterations"), A ((if Release then "200" else "20")), A ("--workers"), A ("3")]));
-      Report ("M18-04 VP9 fuzz with three decoding workers: mutated conformance streams never raise",
-              Run ("fuzz VP9 workers", Root, Tool ("fuzz_video"),
-                   [A ("--iterations"), A ((if Release then "200" else "20")), A ("--workers"), A ("3"), A ("--vp9"),
-                    A (Root & "/tests/fixtures/external/" & Videolib_Fixtures.External.VP9_Directory)]));
+      if Wanted ("M18-04 every build mode keeps -gnata -gnato -gnatVa and no source suppresses checks") then
+         Report_Findings ("M18-04 every build mode keeps -gnata -gnato -gnatVa and no source suppresses checks",
+                          Weakened);
+      end if;
+      Run_Lanes
+        ([Lane ("M18-04 serial and parallel decodes agree again (repeated M18-01 run)",
+                Exe (Root & "/tests/bin/videolib_tests"), [A ("M18-01")], Stamp => "parallel-tests")],
+         Print => Test_Print, Dir => Root & "/tests");
+      Run_Lanes
+        ([Lane ("M18-04 fuzz with three decoding workers: mutated fixtures never raise", Tool ("fuzz_video"),
+                [A ("--iterations"), A ((if Release then "200" else "20")), A ("--workers"), A ("3")],
+                Stamp => "fuzz-workers"),
+          Lane ("M18-04 VP9 fuzz with three decoding workers: mutated conformance streams never raise",
+                Tool ("fuzz_video"),
+                [A ("--iterations"), A ((if Release then "200" else "20")), A ("--workers"), A ("3"), A ("--vp9"),
+                 A (Root & "/tests/fixtures/external/" & Videolib_Fixtures.External.VP9_Directory)],
+                Stamp => "fuzz-vp9-workers"),
+          Lane ("M1-04 and M22-04 fuzz smoke: mutated fixtures and audio samples never raise, audio decoded",
+                Tool ("fuzz_video"), [A ("--iterations"), A ((if Release then "400" else "40"))], Stamp => "fuzz"),
+          Lane ("M15-04 VP9 fuzz: mutated conformance streams never raise", Tool ("fuzz_video"),
+                [A ("--iterations"), A ((if Release then "400" else "40")), A ("--vp9"),
+                 A (Root & "/tests/fixtures/external/" & Videolib_Fixtures.External.VP9_Directory)],
+                Stamp => "fuzz-vp9")],
+         Print => Fuzz_Print);
    end Check_Optimizations;
 
    --  M18-03: the benchmark record and the datasets it names.
    procedure Check_Benchmarks is
    begin
-      Report ("M18-03 benchmark record: medians of at least five runs per pinned dataset, decode and end-to-end"
-              & " separate, every missed target marked",
-              Run ("benchmark record", Root, Tool ("benchmark_video"), [A ("--check-record")]));
-      Report ("M18-03 benchmark datasets present match their pinned SHA-256"
-              & (if Release then " (all present)" else ""),
-              Run ("benchmark datasets", Root, Tool ("make_benchmark_samples"),
-                   [A ((if Release then "--require" else "--check"))]));
+      Run_Lanes
+        ([Lane ("M18-03 benchmark record: medians of at least five runs per pinned dataset, decode and end-to-end"
+                & " separate, every missed target marked", Tool ("benchmark_video"), [A ("--check-record")]),
+          Lane ("M18-03 benchmark datasets present match their pinned SHA-256"
+                & (if Release then " (all present)" else ""), Tool ("make_benchmark_samples"),
+                [A ((if Release then "--require" else "--check"))])]);
    end Check_Benchmarks;
 
    --  M1-04: the proof scope of docs/SPARK.md proves (absence of run-time errors and the contracts).
    procedure Check_Proof is
    begin
-      Report ("M1-04 SPARK proof of the checked-arithmetic and EBML integer units",
-              Run ("gnatprove", Root, Alr,
-                   [A ("-n"), A ("exec"), A ("--"), A ("gnatprove"), A ("-P"), A ("videolib.gpr"), A ("-j4"),
-                    A ("--level=2"), A ("--checks-as-errors=on"), A ("--warnings=error"),
-                    A ("-u"), A ("videolib-internal-checked.adb"), A ("-u"), A ("videolib-internal-ebml.adb")]));
+      --  Alone: the proof takes the memory the side-by-side lanes would share.
+      Run_Lanes
+        ([Lane ("M1-04 SPARK proof of the checked-arithmetic and EBML integer units", Alr,
+                [A ("-n"), A ("exec"), A ("--"), A ("gnatprove"), A ("-P"), A ("videolib.gpr"), A ("-j4"),
+                 A ("--level=2"), A ("--checks-as-errors=on"), A ("--warnings=error"),
+                 A ("-u"), A ("videolib-internal-checked.adb"), A ("-u"), A ("videolib-internal-ebml.adb")],
+                Stamp => "proof")],
+         Print => Project_Tools.Lanes.Fingerprint (Paths ([A (Root & "/src"), A (Root & "/videolib.gpr")])));
    end Check_Proof;
-
-   --  M1-04: mutated inputs never raise and stay within the fuzz limits.
-   procedure Check_Fuzz is
-   begin
-      Report ("M1-04 and M22-04 fuzz smoke: mutated fixtures and audio samples never raise, audio decoded",
-              Run ("fuzz", Root, Tool ("fuzz_video"),
-                   [A ("--iterations"), A ((if Release then "400" else "40"))]));
-      Report ("M15-04 VP9 fuzz: mutated conformance streams never raise",
-              Run ("fuzz VP9", Root, Tool ("fuzz_video"),
-                   [A ("--iterations"), A ((if Release then "400" else "40")), A ("--vp9"),
-                    A (Root & "/tests/fixtures/external/" & Videolib_Fixtures.External.VP9_Directory)]));
-   end Check_Fuzz;
 
    procedure Check_Coverage is
    begin
       if Release then
-         Report ("M0-01 library line coverage at or above the recorded minimum",
-                 Run ("coverage", Root, Tool ("check_coverage"), [1 .. 0 => <>]));
+         if Wanted ("M0-01 library line coverage at or above the recorded minimum") then
+            Report ("M0-01 library line coverage at or above the recorded minimum",
+                    Run ("coverage", Root, Tool ("check_coverage"), [1 .. 0 => <>]));
+         end if;
       else
          Ada.Text_IO.Put_Line ("SKIP    library line coverage (runs with --release)");
       end if;
@@ -408,15 +527,20 @@ begin
       Ada.Text_IO.Put_Line ("check_all: run inside the videolib repository");
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
       return;
+   elsif Release and then Project_Tools.Lanes.Filtered then
+      Ada.Text_IO.Put_Line ("check_all: a release run checks every lane; leave out --only");
+      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+      return;
    end if;
    Check_Toolchain;
    Check_Builds;
    Check_Tooling;
    Check_Documentation;
    Check_Dependencies;
-   Report ("M0-03 support check tool agrees", Run ("check_support", Root, Tool ("check_support"), [1 .. 0 => <>]));
+   if Wanted ("M0-03 support check tool agrees") then
+      Report ("M0-03 support check tool agrees", Run ("check_support", Root, Tool ("check_support"), [1 .. 0 => <>]));
+   end if;
    Check_Proof;
-   Check_Fuzz;
    Check_Optimizations;
    Check_Benchmarks;
    Check_Coverage;
@@ -424,7 +548,8 @@ begin
       Ada.Text_IO.Put_Line ("PENDING " & To_String (Milestone));
       Pending := Pending + 1;
    end loop;
-   Ada.Text_IO.Put_Line ("check_all:" & Failures'Image & " failed," & Pending'Image & " pending");
+   Ada.Text_IO.Put_Line ("check_all:" & Failures'Image & " failed," & Pending'Image & " pending"
+                         & (if Project_Tools.Lanes.Filtered then ", only the lanes named by --only ran" else ""));
    if Failures > 0 or else (Release and then Pending > 0) then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    end if;

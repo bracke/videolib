@@ -8,6 +8,12 @@ alr --chdir=tests exec -- ./bin/videolib_tests M3-   # routines whose name conta
 ```
 
 The runner exits nonzero when any assertion fails, any routine raises, or the arguments select nothing.
+
+`alr --chdir=tools exec -- ./bin/check_all --only M0-03 fuzz` runs only the gate's lanes whose label contains
+one of the words. The test suite, fuzz, proof and GNATdoc lanes are skipped while their inputs (the library's
+sources and those of the crates it builds on, the tests or tools, the fixture manifest) are those they last
+passed with, as recorded under obj/gate-stamps; `--fresh` and `--release` run them anyway. Independent lanes
+run side by side.
 Every routine's name starts with the acceptance ID it evidences; `check_all` verifies that each acceptance
 ID of a completed milestone is named by a routine or a lane.
 
