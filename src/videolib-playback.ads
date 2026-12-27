@@ -253,11 +253,15 @@ package Videolib.Playback is
    --  A playback session.
    type Session is limited private;
 
-   --  Open a file.
+   --  Open a file. The first frame is decoded here and kept for the first Poll, so that video in a variant of
+   --  its codec that is not supported, which only its data shows, is refused now rather than when playing. Any
+   --  other failure of the first frame (damaged data, a limit) is reported when it is presented, as for later
+   --  frames.
    --  @param Item The session; Closed.
    --  @param Path The file.
-   --  @param Status Ok, Invalid_State, Unsupported_Codec (no decodable video track), Invalid_Argument
-   --  (options), or any status of opening and configuring.
+   --  @param Status Ok, Invalid_State, Unsupported_Codec (no decodable video track), Unsupported_Profile or
+   --  Unsupported_Feature (among others: a variant that is not supported), Invalid_Argument (options), or any
+   --  status of opening and configuring.
    --  @param Options How the session runs.
    --  @param Bounds The limits for the reader, the decoder and the session.
    --  @param Time The clock; null for a System_Clock owned by the session.
@@ -570,6 +574,7 @@ private
 
    --  The producer: the reader, the decoder and the navigator, used by the caller (synchronous mode) or by
    --  the worker (asynchronous mode), never both.
+   --  First_Item is what Open produced to see whether the video can be decoded; it is handed out first.
    type Producer is record
       Reader      : Videolib.Readers.Reader;
       Decoder     : Videolib.Decoders.Decoder;
@@ -582,6 +587,8 @@ private
       Advanced    : Boolean := False;
       Produced    : Natural_64 := 0;
       Restart     : Boolean := False;
+      First_Item  : Queue_Item;
+      Has_First   : Boolean := False;
    end record;
 
    type Session is new Ada.Finalization.Limited_Controlled with record

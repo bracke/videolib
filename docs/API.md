@@ -107,7 +107,10 @@ There is no content heuristic and no separate decoding path.
 
 `Videolib.Playback.Session` opens a file or bytes with one video track (the default one or
 `Session_Options.Video`) and presents its frames on a `Clock` (`System_Clock` by default; `Manual_Clock` for
-deterministic use). The caller calls `Poll` on its own thread: it answers `Ok` with the frame that became
+deterministic use). Opening decodes the first frame, which the first `Poll` presents: a variant of the codec that is
+not supported and that only the video data shows is refused at once (`Unsupported_Profile`, `Unsupported_Feature`),
+while damaged data is reported when it is reached. `Formats.Probe_File` and `Readers` decode nothing and cannot tell.
+The caller calls `Poll` on its own thread: it answers `Ok` with the frame that became
 due, `Would_Block` when none is due (`Next_Due` says when), `End_Of_Stream` once Ended. Commands: `Play`,
 `Pause`, `Stop`, `Seek`, `Set_Rate` (1/4 to 4), `Step_Forward` and `Step_Backward` while paused, and
 `Select_Video`. Events (`Next_Event`) report state changes, format changes, seeks, failures, progress

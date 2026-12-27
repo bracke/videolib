@@ -402,6 +402,13 @@ package body Videolib.Playback is
       end if;
    end Note;
 
+   --  Give up what Open produced.
+   procedure Drop_First (P : in out Producer) is
+   begin
+      P.First_Item := (others => <>);
+      P.Has_First := False;
+   end Drop_First;
+
    --  The next item in presentation order.
    procedure Produce
      (P       : in out Producer;
@@ -415,6 +422,12 @@ package body Videolib.Playback is
       S      : Status_Code;
       Result : Videolib.Readers.Seek_Result;
    begin
+      if P.Has_First then
+         --  Produced by Open.
+         Item := P.First_Item;
+         Drop_First (P);
+         return;
+      end if;
       Nav.Step_Forward (P.Navigator, P.Reader, P.Decoder, F, S, Bounds, Token);
       if S = Ok then
          Note (P, F);
@@ -481,6 +494,7 @@ package body Videolib.Playback is
             declare
                Selection : Videolib.Tracks.Track_Id_Vectors.Vector;
                Found     : Boolean;
+               Rewind    : constant Boolean := P.First_Time.Known and then not Cmd.Resume_To.Known;
             begin
                Selection.Append (Cmd.Track);
                if Cmd.Audio /= No_Track then
@@ -503,7 +517,14 @@ package body Videolib.Playback is
                      Nav.Seek_Frame (P.Navigator, P.Reader, P.Decoder, Cmd.Resume_To.Value,
                                          Videolib.Readers.Exact_At_Or_After, F, Placed, S, Bounds, Token);
                   else
-                     Nav.Step_Forward (P.Navigator, P.Reader, P.Decoder, F, S, Bounds, Token);
+                     if Rewind then
+                        --  Frames were produced but none is presented: the new track starts at its beginning.
+                        Nav.Seek_Frame (P.Navigator, P.Reader, P.Decoder, 0, Videolib.Readers.Previous_Sync, F,
+                                        Placed, S, Bounds, Token);
+                     end if;
+                     if not Rewind or else S in Not_Seekable | Timestamp_Unavailable then
+                        Nav.Step_Forward (P.Navigator, P.Reader, P.Decoder, F, S, Bounds, Token);
+                     end if;
                   end if;
                end if;
             end;
@@ -538,6 +559,12 @@ package body Videolib.Playback is
          when No_Command | Shutdown_Command =>
             S := Invalid_State;
       end case;
+      if S not in Invalid_Argument | Timestamp_Unavailable | Not_Seekable | Invalid_State
+        and then not (Cmd.Kind = Audio_Command and then S = Ok and then Frames.Is_Null (F))
+      then
+         --  The position moved: what Open produced is of the old one.
+         Drop_First (P);
+      end if;
       if S = Ok and then not Frames.Is_Null (F) then
          Note (P, F);
       elsif S = Ok then
@@ -576,6 +603,7 @@ package body Videolib.Playback is
       P.Advanced := False;
       P.Produced := 0;
       P.Restart := False;
+      Drop_First (P);
    end Close_Producer;
 
    ------------------------------------------------------------------------------------------------------------
@@ -1090,6 +1118,15 @@ package body Videolib.Playback is
                                    Bounds.Max_Compressed_Queue_Bytes);
             Item.Audio_Sel := Options.Audio;
          end;
+      end if;
+      --  Some variants of a supported codec show only in the video data: decode the first frame, and refuse
+      --  the media when it is one of those. Everything else waits for its turn.
+      Produce (Item.Make, Item.Options, Item.Info, Item.Bounds, Item.Token, Item.Make.First_Item);
+      Item.Make.Has_First := Item.Make.First_Item.Kind /= Blocked_Item;
+      if Item.Make.First_Item.Kind = Failure_Item and then Item.Make.First_Item.Status in Unsupported_Status then
+         Status := Item.Make.First_Item.Status;
+         Close_Producer (Item.Make);
+         return;
       end if;
       Item.Current_State := Ready;
       Push (Item, Opened, Track => Video);

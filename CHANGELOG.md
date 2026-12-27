@@ -14,6 +14,12 @@
   there is no video at all. `Formats.Probe_*` and `Subtitles.Load_File`/`Load_Memory` open through a reader and
   refuse them too. Such files used to open for inspection. Playback and thumbnails already refused them.
 
+- `Playback.Open_File` and `Open_Memory` decode the first frame and refuse video in a variant of its codec that is not
+  supported and that only the video data shows (`Unsupported_Profile`, `Unsupported_Feature`). It used to open and fail
+  at the first `Poll`. The frame is kept and presented first; damaged data is still reported when playing.
+- `Playback.Select_Video` before the first frame is presented starts the new track at its beginning. An asynchronous
+  session could skip the frames its worker had read past.
+
 ### Faster decoding and rendering
 
 - Rendering, VP8 and VP9 inter prediction and loop filters, and the VP9 inverse DCT work on short runs of samples

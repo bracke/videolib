@@ -21,6 +21,7 @@ with Videolib_Fixtures.AVI;
 with Videolib_Fixtures.AVI_Set;
 with Videolib_Fixtures.GIF;
 with Videolib_Fixtures.GIF_Set;
+with Videolib_Fixtures.JPEG;
 with Videolib_Fixtures.Matroska;
 with Videolib_Fixtures.Matroska_Set;
 with Videolib_Fixtures.VP8;
@@ -30,6 +31,8 @@ package body Videolib.Testing.Test_Playback is
    use Videolib.Testing.Support;
    use Videolib.Playback;
    use type Interfaces.Unsigned_64;
+   use type Ada.Containers.Count_Type;
+   use type Ada.Streams.Stream_Element;
    use type Ada.Streams.Stream_Element_Offset;
    use type Videolib.Timestamps.Timestamp;
    use type Videolib.Capabilities.Support_Level;
@@ -639,6 +642,152 @@ package body Videolib.Testing.Test_Playback is
       end loop;
    end Track_Switch;
 
+   --  A variant of the codec that only the video data shows is refused by Open; anything else about the
+   --  first frame, and later frames, is reported when its turn comes.
+   procedure First_Frame_Check (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+
+      Good : constant Byte_Array := Videolib_Fixtures.JPEG.Picture (16, 16, 0);
+
+      type Picture_Kind is (Whole, Field, Damaged);
+      type Picture_Kinds is array (Positive range <>) of Picture_Kind;
+
+      function File (Pictures : Picture_Kinds) return Byte_Array is
+         use Videolib_Fixtures.AVI;
+         Chunks : Chunk_Vectors.Vector;
+      begin
+         for Kind of Pictures loop
+            Chunks.Append
+              (Chunk'(Stream => 0,
+                      Data   => (case Kind is
+                                    when Whole   => From (Good),
+                                    when Field   => From (Videolib_Fixtures.JPEG.With_AVI1 (Good, 1)),
+                                    when Damaged => From (Byte_Array'(1 .. 64 => 16#5A#))),
+                      Key    => True));
+         end loop;
+         return Build_Bytes
+           ([1 => Videolib_Fixtures.AVI_Set.MJPEG_Stream (16, 16)], Chunks, (Index => Relative_Idx1, others => <>));
+      end File;
+
+      --  VP8 whose first frame has a reserved bitstream version, after the IVF headers of 32 and 12 bytes.
+      function Reserved_Version return Byte_Array is
+         Result : Byte_Array := Videolib_Fixtures.VP8.IVF_File (Videolib_Fixtures.VP8.References, 16, 16);
+         First  : constant Ada.Streams.Stream_Element_Offset := Result'First + 44;
+      begin
+         Result (First) := Result (First) or 2#1000#;
+         return Result;
+      end Reserved_Version;
+
+      procedure Refused (Data : Byte_Array; Want : Status_Code; Options : Session_Options; Label : String) is
+         S      : Session;
+         C      : aliased Manual_Clock;
+         Status : Status_Code;
+         E      : Event;
+         Live   : Byte_Count;
+         Peak   : Byte_Count;
+      begin
+         Open_Memory (S, Data, Status, Options, Time => C'Unchecked_Access);
+         Check_Status (Status, Want, Label & ": refused");
+         Check (State (S) = Closed and then Tasks (S) = 0 and then not Has_Worker (S), Label & ": closed");
+         Accounting (S, Live, Peak);
+         Check (Live = 0, Label & ": nothing held");
+         Next_Event (S, E, Status);
+         Check_Status (Status, Would_Block, Label & ": no events");
+         --  The same session opens other media.
+         Open (S, File ([Whole]), C, Options, Label & ": again");
+         Close (S);
+      end Refused;
+
+      --  Open succeeds, Before frames are presented, and then the session fails with Want.
+      procedure Fails_Later
+        (Data : Byte_Array; Before : Natural; Want : Status_Code; Options : Session_Options; Label : String)
+      is
+         S      : Session;
+         C      : aliased Manual_Clock;
+         Trace  : Shown_Vectors.Vector;
+         Events : Event_Vectors.Vector;
+         Status : Status_Code;
+      begin
+         Open (S, Data, C, Options, Label);
+         Check (State (S) = Ready and then Frames.Is_Null (Current (S)) and then Counters (S).Decoded = 0,
+                Label & ": ready, nothing presented");
+         Play (S, Status);
+         Run_Until (S, C, 1_000 * Ms, Trace, Events);
+         Check (Natural (Trace.Length) = Before, Label & ": frames before the failure" & Trace.Length'Image);
+         Check (State (S) = Failed, Label & ": failed");
+         Check_Status (Failure (S), Want, Label & ": the reason");
+         Close (S);
+      end Fails_Later;
+   begin
+      for Mode of Both_Modes loop
+         for Workers in 1 .. 3 loop
+            declare
+               Options : constant Session_Options :=
+                 (Default_Options with delta Mode => Mode, Decode_Workers => Workers);
+               Tag     : constant String := Label (Mode) & Workers'Image;
+            begin
+               Refused (File ([Field, Whole]), Unsupported_Feature, Options, Tag & " field first");
+               Refused (Reserved_Version, Unsupported_Profile, Options, Tag & " VP8 version");
+               Fails_Later (File ([Whole, Whole, Field]), 2, Unsupported_Feature, Options, Tag & " field third");
+               Fails_Later (File ([Damaged, Field]), 0, Malformed, Options, Tag & " damaged first");
+            end;
+         end loop;
+      end loop;
+   end First_Frame_Check;
+
+   --  The frame Open decoded is presented once, whatever is done before the first Poll.
+   procedure Commands_Before_First_Poll (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      type Action is (Nothing, Stop_It, Other_Track, Refused_Track);
+      Data   : constant Byte_Array := Two_Tracks;
+      First  : constant Shown_Vectors.Vector := Linear (Data, 1);
+      Second : constant Shown_Vectors.Vector := Linear (Data, 2);
+   begin
+      for Mode of Both_Modes loop
+         for Act in Action loop
+            declare
+               S      : Session;
+               C      : aliased Manual_Clock;
+               Trace  : Shown_Vectors.Vector;
+               Events : Event_Vectors.Vector;
+               Status : Status_Code;
+               Tag    : constant String := Label (Mode) & " " & Act'Image;
+               Want   : constant Shown_Vectors.Vector := (if Act = Other_Track then Second else First);
+            begin
+               Open (S, Data, C, (Default_Options with delta Mode => Mode), Tag);
+               case Act is
+                  when Nothing =>
+                     null;
+                  when Stop_It =>
+                     Stop (S, Status);
+                     Check_Status (Status, Ok, Tag);
+                  when Other_Track =>
+                     Select_Video (S, 2, Status);
+                     Check_Status (Status, Ok, Tag);
+                     Check (Position (S) = TS.At_Tick (0) and then Hash (Current (S)) = Second (1).Hash,
+                            Tag & ": the new track starts at its beginning");
+                     Trace.Append (Second (1));
+                  when Refused_Track =>
+                     Select_Video (S, 3, Status);
+                     Check_Status (Status, Invalid_Argument, Tag);
+               end case;
+               Play (S, Status);
+               Check_Status (Status, Ok, Tag & ": play");
+               Run_Until (S, C, 1_000 * Ms, Trace, Events);
+               Check (State (S) = Ended and then Trace.Length = Want.Length, Tag & ": every frame once");
+               for K in 1 .. Natural'Min (Natural (Trace.Length), Natural (Want.Length)) loop
+                  Check (Trace (K).Hash = Want (K).Hash and then Trace (K).Time = Want (K).Time,
+                         Tag & ": frame" & K'Image);
+               end loop;
+               if Act = Nothing then
+                  Check (Counters (S).Decoded = Natural_64 (Want.Length), Tag & ": none decoded twice");
+               end if;
+               Close (S);
+            end;
+         end loop;
+      end loop;
+   end Commands_Before_First_Poll;
+
    procedure Looping (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Once : constant Natural := Natural (Linear (GIF_File).Length);
@@ -1167,6 +1316,10 @@ package body Videolib.Testing.Test_Playback is
       Register_Routine (T, Seek_Generations'Access, "M10-02 seek, generations and no stale frames");
       Register_Routine (T, Paused_Steps'Access, "M10-02 paused steps in both directions");
       Register_Routine (T, Track_Switch'Access, "M10-02 video track switch at the current position");
+      Register_Routine (T, First_Frame_Check'Access,
+                        "M10-05 an unsupported variant seen only in the first frame is refused by Open");
+      Register_Routine (T, Commands_Before_First_Poll'Access,
+                        "M10-02 commands before the first Poll lose no frame");
       Register_Routine (T, Looping'Access, "M10-02 loop and no-loop, signalled repetition, zero duration");
       Register_Routine (T, Saturation'Access, "M10-03 bounded queue saturation");
       Register_Routine (T, End_While_Buffering'Access,
