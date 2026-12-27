@@ -179,6 +179,7 @@ is
    --  @enum AC3 AC-3 audio.
    --  @enum EAC3 E-AC-3 audio.
    --  @enum ALAC Apple lossless audio.
+   --  @enum ADPCM Microsoft or IMA ADPCM audio.
    --  @enum Other_Audio Another audio codec.
    --  @enum Text_UTF8 Plain UTF-8 subtitle text (Matroska S_TEXT/UTF8, SRT).
    --  @enum WebVTT WebVTT cues.
@@ -189,7 +190,7 @@ is
      (Unknown_Codec,
       Raw_Video, MJPEG, GIF_Animation, FFV1, VP8, VP9, AVC, MPEG1_Video, MPEG2_Video,
       HEVC, AV1, Theora, MPEG4_Part2, Other_Video,
-      PCM_Audio, AAC, MP3, MP2, MP1, Opus, Vorbis, FLAC, AC3, EAC3, ALAC, Other_Audio,
+      PCM_Audio, AAC, MP3, MP2, MP1, Opus, Vorbis, FLAC, AC3, EAC3, ALAC, ADPCM, Other_Audio,
       Text_UTF8, WebVTT, Styled_Subtitle, Bitmap_Subtitle, Other_Subtitle);
 
    --  Video codecs.

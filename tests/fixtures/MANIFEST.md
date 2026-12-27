@@ -117,7 +117,7 @@ decision of 2026-12-25, `tools/bin/make_audio_samples` writes the closed-form 16
 96 kbit/s stereo or 192 kbit/s 5.1 with `-mapping_family 1`; Vorbis `libvorbis -q:a 4`; FLAC
 `-compression_level 8`; ALAC `alac`; AAC FFmpeg's `aac -aac_pns 0`, 128 kbit/s or 256 kbit/s 5.1; AC-3 and Enhanced AC-3 its `ac3` and
 `eac3`, 192 kbit/s or 448 kbit/s 5.1; MP3 `libmp3lame` and MP2 FFmpeg's `mp2`, 128 kbit/s stereo, 96 kbit/s
-mono or 48 kbit/s below 32 kHz; the exact arguments follow from each case in
+mono or 48 kbit/s below 32 kHz; ADPCM `adpcm_ms`, `adpcm_ima_wav` and `adpcm_ima_qt`; the exact arguments follow from each case in
 `tests/src/shared/videolib_fixtures-audio_interop.adb`). For Opus and Vorbis the tool also has libopus or
 libvorbis decode the track to 32-bit float little-endian (FFmpeg removes the codec delay and the end padding);
 that output is the oracle, within 2**-14. For AAC it is FFmpeg's own decoder: the delay is removed (in Matroska by
@@ -217,6 +217,22 @@ project's (MIT); the files contain no FFmpeg code, only its writers' "Lavf" and 
 | mkv_raw_pcm_alaw.f32 | 12800 | e9884a1ddf433350495b70e68bf29683eb0b12dae7b2ac3250e323694627c576 | pcm_alaw decoder output of mkv_raw_pcm_alaw.mkv through FFmpeg 6.1.1, 32-bit float interleaved | MIT (decoded offline from the videolib_fixtures signal) |
 | mkv_raw_pcm_mulaw_stereo.mkv | 24673 | 154f72d54b6156aaea155f2b8e9ea66f4bf5576cd6efb4fc0eb4e71e3e1efd31 | mu-law PCM, 2 ch, 48000 Hz, in Matroska, 200 ms, oracle: decoder output mkv_raw_pcm_mulaw_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
 | mkv_raw_pcm_mulaw_stereo.f32 | 76800 | 23273672e0b9fdcd6f353e8edf36929b5b86eeda278bb9b059a452e4a781f7d5 | pcm_mulaw decoder output of mkv_raw_pcm_mulaw_stereo.mkv through FFmpeg 6.1.1, 32-bit float interleaved | MIT (decoded offline from the videolib_fixtures signal) |
+| avi_raw_adpcm_ms_stereo.avi | 25586 | 760c49d2538e7af05b9bab46b475af79ff3dfe8503f1d091147b609b01d034a1 | Microsoft ADPCM, 2 ch, 44100 Hz, in AVI, 200 ms, oracle: decoder output avi_raw_adpcm_ms_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| avi_raw_adpcm_ms_stereo.f32 | 72864 | a3606e835a91952b3363cd1a4296f90582689d39461cd18070a681833545723f | adpcm_ms decoder output of avi_raw_adpcm_ms_stereo.avi through FFmpeg 6.1.1, 32-bit float interleaved | MIT (decoded offline from the videolib_fixtures signal) |
+| avi_raw_adpcm_ima.avi | 19268 | 2e535439a35678ded25089986f62ff6052b0924e6bf1cf6ae6476411d76adccc | IMA ADPCM, 1 ch, 22050 Hz, in AVI, 200 ms, oracle: decoder output avi_raw_adpcm_ima.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| avi_raw_adpcm_ima.f32 | 24492 | 3c7b454e140a5785fed8183c26424b6b5e58dd24ddb0a5fa5f9f28c8df7b6a1b | adpcm_ima_wav decoder output of avi_raw_adpcm_ima.avi through FFmpeg 6.1.1, 32-bit float interleaved | MIT (decoded offline from the videolib_fixtures signal) |
+| mkv_raw_adpcm_ms.mkv | 8512 | a00bba594c881791dd4f9b8a45fcfddc30239c6ce746a47603ebf67b4b510474 | Microsoft ADPCM, 1 ch, 22050 Hz, in Matroska, 200 ms, oracle: decoder output mkv_raw_adpcm_ms.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_adpcm_ms.f32 | 24432 | 92311115ce33a8363e1d85bfc60d8216d68612d24156401496751e9a791f60db | adpcm_ms decoder output of mkv_raw_adpcm_ms.mkv through FFmpeg 6.1.1, 32-bit float interleaved | MIT (decoded offline from the videolib_fixtures signal) |
+| mkv_raw_adpcm_ima_stereo.mkv | 15719 | 92c8d88ebec6fdcacb32342b3b46e4fd1f9648ca7e7d8e94e9c46f68f783f020 | IMA ADPCM, 2 ch, 48000 Hz, in Matroska, 200 ms, oracle: decoder output mkv_raw_adpcm_ima_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_adpcm_ima_stereo.f32 | 81360 | 2ef93a81754117c489572a22e776c87ff0055feb3ec28e411f69e1536f7ea12d | adpcm_ima_wav decoder output of mkv_raw_adpcm_ima_stereo.mkv through FFmpeg 6.1.1, 32-bit float interleaved | MIT (decoded offline from the videolib_fixtures signal) |
+| mov_raw_adpcm_ms_stereo.mov | 20776 | f7a45a6414aaec4850c624b4cf82cc053bddce1c9c777754ceb360196aa574f0 | Microsoft ADPCM, 2 ch, 48000 Hz, in QuickTime, 200 ms, oracle: decoder output mov_raw_adpcm_ms_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_adpcm_ms_stereo.f32 | 80960 | 0b201d555d12318ff1bdd35cdb8ceb99d294c61e18bc1dcfcea5ea73a349596c | adpcm_ms decoder output of mov_raw_adpcm_ms_stereo.mov through FFmpeg 6.1.1, 32-bit float interleaved | MIT (decoded offline from the videolib_fixtures signal) |
+| mov_raw_adpcm_ima.mov | 15638 | f1f91035c6a91bfdff80808cf24842cbf57502690271857b5c94b4cdb6d0d1d2 | IMA ADPCM, 1 ch, 44100 Hz, in QuickTime, 200 ms, oracle: decoder output mov_raw_adpcm_ima.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_adpcm_ima.f32 | 40820 | e9778a92f46b54d1c321b5c8796c1ec21cd60247071473847d2761d4bd9343b7 | adpcm_ima_wav decoder output of mov_raw_adpcm_ima.mov through FFmpeg 6.1.1, 32-bit float interleaved | MIT (decoded offline from the videolib_fixtures signal) |
+| mov_raw_ima4_stereo.mov | 20650 | 3cfb0ae9eaada25d746b27356bd07e45e32dced05a7050fe269d448709a28213 | QuickTime IMA ADPCM, 2 ch, 48000 Hz, in QuickTime, 200 ms, oracle: decoder output mov_raw_ima4_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_ima4_stereo.f32 | 76800 | 82903b39f3b1815570e75098d356776f51d5bbfbe0d6694677f482e1eec7dd53 | adpcm_ima_qt decoder output of mov_raw_ima4_stereo.mov through FFmpeg 6.1.1, 32-bit float interleaved | MIT (decoded offline from the videolib_fixtures signal) |
+| mov_raw_ima4.mov | 13850 | 349455ea0d0b5afc62dbc03a576067bad1843cc9883279f50412205eb08489b8 | QuickTime IMA ADPCM, 1 ch, 32000 Hz, in QuickTime, 200 ms, oracle: decoder output mov_raw_ima4.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_ima4.f32 | 25600 | c4402b35d156f535c9fb4fe5b668bd50f139531938d39c776a1ace088bba9535 | adpcm_ima_qt decoder output of mov_raw_ima4.mov through FFmpeg 6.1.1, 32-bit float interleaved | MIT (decoded offline from the videolib_fixtures signal) |
 
 ## External conformance corpus (fetched at test time, never committed)
 

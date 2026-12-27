@@ -136,7 +136,8 @@ procedure Make_Audio_Samples is
          Args.Clear;
          Add ("-hide_banner"); Add ("-loglevel"); Add ("error"); Add ("-y");
          Add ("-c:a"); Add (if Item.Audio = Audio.Opus_Codec then "libopus"
-                           elsif Item.Audio in Audio.Companded then Audio.Encoder_Name (Item.Audio)
+                           elsif Item.Audio in Audio.Companded | Audio.ADPCM_Encoding
+                           then Audio.Encoder_Name (Item.Audio)
                            elsif Item.Audio in Audio.AAC_Encoding then "aac"
                            elsif Item.Audio = Audio.AC3_Codec then "ac3"
                            elsif Item.Audio = Audio.EAC3_Codec then "eac3"

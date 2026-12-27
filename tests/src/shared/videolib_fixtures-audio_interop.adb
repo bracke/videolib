@@ -174,7 +174,33 @@ package body Videolib_Fixtures.Audio_Interop is
        S ("e9884a1ddf433350495b70e68bf29683eb0b12dae7b2ac3250e323694627c576"), 0),
       (S ("mkv_raw_pcm_mulaw_stereo.mkv"), Matroska_File, PCM_Mu_Law, 48_000, 2, S ("A_MS/ACM"), Decoder_Output,
        S ("154f72d54b6156aaea155f2b8e9ea66f4bf5576cd6efb4fc0eb4e71e3e1efd31"),
-       S ("23273672e0b9fdcd6f353e8edf36929b5b86eeda278bb9b059a452e4a781f7d5"), 0)];
+       S ("23273672e0b9fdcd6f353e8edf36929b5b86eeda278bb9b059a452e4a781f7d5"), 0),
+      (S ("avi_raw_adpcm_ms_stereo.avi"), AVI_File, ADPCM_MS, 44_100, 2, S ("A_MS/ACM"), Decoder_Output,
+       S ("760c49d2538e7af05b9bab46b475af79ff3dfe8503f1d091147b609b01d034a1"),
+       S ("a3606e835a91952b3363cd1a4296f90582689d39461cd18070a681833545723f"), 0),
+      (S ("avi_raw_adpcm_ima.avi"), AVI_File, ADPCM_DVI, 22_050, 1, S ("A_MS/ACM"), Decoder_Output,
+       S ("2e535439a35678ded25089986f62ff6052b0924e6bf1cf6ae6476411d76adccc"),
+       S ("3c7b454e140a5785fed8183c26424b6b5e58dd24ddb0a5fa5f9f28c8df7b6a1b"), 0),
+      (S ("mkv_raw_adpcm_ms.mkv"), Matroska_File, ADPCM_MS, 22_050, 1, S ("A_MS/ACM"), Decoder_Output,
+       S ("a00bba594c881791dd4f9b8a45fcfddc30239c6ce746a47603ebf67b4b510474"),
+       S ("92311115ce33a8363e1d85bfc60d8216d68612d24156401496751e9a791f60db"), 0),
+      (S ("mkv_raw_adpcm_ima_stereo.mkv"), Matroska_File, ADPCM_DVI, 48_000, 2, S ("A_MS/ACM"), Decoder_Output,
+       S ("92c8d88ebec6fdcacb32342b3b46e4fd1f9648ca7e7d8e94e9c46f68f783f020"),
+       S ("2ef93a81754117c489572a22e776c87ff0055feb3ec28e411f69e1536f7ea12d"), 0),
+      (S ("mov_raw_adpcm_ms_stereo.mov"), MOV_File, ADPCM_MS, 48_000, 2,
+       S ("A_MS/ACM"), Decoder_Output,
+       S ("f7a45a6414aaec4850c624b4cf82cc053bddce1c9c777754ceb360196aa574f0"),
+       S ("0b201d555d12318ff1bdd35cdb8ceb99d294c61e18bc1dcfcea5ea73a349596c"), 0),
+      (S ("mov_raw_adpcm_ima.mov"), MOV_File, ADPCM_DVI, 44_100, 1,
+       S ("A_MS/ACM"), Decoder_Output,
+       S ("f1f91035c6a91bfdff80808cf24842cbf57502690271857b5c94b4cdb6d0d1d2"),
+       S ("e9778a92f46b54d1c321b5c8796c1ec21cd60247071473847d2761d4bd9343b7"), 0),
+      (S ("mov_raw_ima4_stereo.mov"), MOV_File, ADPCM_QT, 48_000, 2, S ("ima4"), Decoder_Output,
+       S ("3cfb0ae9eaada25d746b27356bd07e45e32dced05a7050fe269d448709a28213"),
+       S ("82903b39f3b1815570e75098d356776f51d5bbfbe0d6694677f482e1eec7dd53"), 0),
+      (S ("mov_raw_ima4.mov"), MOV_File, ADPCM_QT, 32_000, 1, S ("ima4"), Decoder_Output,
+       S ("349455ea0d0b5afc62dbc03a576067bad1843cc9883279f50412205eb08489b8"),
+       S ("c4402b35d156f535c9fb4fe5b668bd50f139531938d39c776a1ace088bba9535"), 0)];
 
    function Cases return Case_List is (Table);
 
@@ -242,7 +268,10 @@ package body Videolib_Fixtures.Audio_Interop is
          when EAC3_Codec => "eac3",
          when ALAC_Codec => "alac",
          when MP3_Codec => "libmp3lame",
-         when MP2_Codec => "mp2");
+         when MP2_Codec => "mp2",
+         when ADPCM_MS => "adpcm_ms",
+         when ADPCM_DVI => "adpcm_ima_wav",
+         when ADPCM_QT => "adpcm_ima_qt");
 
    function Image (N : Natural) return String is (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Left));
 
@@ -269,7 +298,10 @@ package body Videolib_Fixtures.Audio_Interop is
             when EAC3_Codec => "Enhanced AC-3",
             when ALAC_Codec => "ALAC",
             when MP3_Codec => "MP3",
-            when MP2_Codec => "MP2")
+            when MP2_Codec => "MP2",
+            when ADPCM_MS => "Microsoft ADPCM",
+            when ADPCM_DVI => "IMA ADPCM",
+            when ADPCM_QT => "QuickTime IMA ADPCM")
       & ", " & Image (Item.Channels) & " ch, " & Image (Item.Rate) & " Hz, in "
       & (case Item.Box is
             when Matroska_File => "Matroska",
@@ -287,7 +319,7 @@ package body Videolib_Fixtures.Audio_Interop is
      ("| " & Oracle_Name (Item) & " | " & Image (Size) & " | " & Item.Oracle_Digest.all & " | "
       & (case Item.Audio is
             when Opus_Codec => "libopus 1.4",
-            when Companded => Encoder_Name (Item.Audio),
+            when Companded | ADPCM_Encoding => Encoder_Name (Item.Audio),
             when AAC_Encoding => "aac",
             when AC3_Codec => "ac3",
             when EAC3_Codec => "eac3",
@@ -295,7 +327,7 @@ package body Videolib_Fixtures.Audio_Interop is
             when MP2_Codec => "mp2float",
             when others => "libvorbis 1.3.7")
       & " decoder output of " & Item.Name.all & " through FFmpeg 6.1.1, 32-bit float interleaved"
-      & (if Item.Audio in Companded then ""
+      & (if Item.Audio in Companded | ADPCM_Encoding then ""
          elsif Item.Audio in AAC_Codec .. EAC3_Codec | MP3_Codec | MP2_Codec then ", codec delay removed"
          else ", codec delay and end padding removed")
       & " | MIT (decoded offline from the videolib_fixtures signal) |");

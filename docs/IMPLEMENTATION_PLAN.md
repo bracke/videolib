@@ -745,7 +745,7 @@ M20/M21 are roadmap-level extension gates; each will require an expanded codec-s
 
 ### M22 — Audio decoding through audiolib
 
-**Depends:** M16, M17; audiolib M0–M5 (owner decision 2026-12-26), and its M6 for AAC-LC and M7 to M9 for AC-3, Enhanced AC-3, Opus in MP4 and ALAC and M10 for MP3 and MP2 (2026-12-27). **Entry:** Videolib.Audio, playback audio path, containers' audio configuration, tools/make_audio_samples.
+**Depends:** M16, M17; audiolib M0–M5 (owner decision 2026-12-26), and its M6 for AAC-LC and M7 to M9 for AC-3, Enhanced AC-3, Opus in MP4 and ALAC and M10 for MP3 and MP2 (2026-12-27), and M12 for ADPCM. **Entry:** Videolib.Audio, playback audio path, containers' audio configuration, tools/make_audio_samples.
 
 Tasks:
 1. Depend on audiolib in the core (path pin to the owner's crate, published version for release). Map every audio track to audiolib's container identifiers: Matroska CodecID and CodecPrivate; ISO BMFF and QuickTime sample entries with dfLa, dOps, pcmC, enda and version 2 lpcm flags; the whole AVI WAVEFORMATEX. Refuse codecs audiolib does not decode (MP3, AC-3 and others) with Unsupported_Codec. (Owner decision 2026-12-27: AAC-LC is decoded, by audiolib M6, and so are AC-3, Enhanced AC-3, Opus in MP4 and ALAC, by its M7 to M9; MP3 and MP2 follow by its M10, except in AVI.)

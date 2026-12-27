@@ -29,7 +29,8 @@ package Videolib.Audio is
    --  Identifiers: a Matroska CodecID (A_OPUS, A_VORBIS, A_FLAC, A_PCM/INT/LIT, A_PCM/INT/BIG,
    --  A_PCM/FLOAT/IEEE, A_AAC, A_AC3, A_EAC3, A_MS/ACM), an ISO BMFF or QuickTime sample entry (mp4a with AAC,
    --  ac-3, ec-3, Opus, fLaC, sowt, twos, raw, in24, in32, fl32, fl64, lpcm, ipcm, fpcm) or an AVI
-   --  WAVEFORMATEX (PCM, MP3, MP2, AC-3, AAC), as audiolib takes them; other codecs are refused (Unsupported_Codec).
+   --  WAVEFORMATEX (PCM, ADPCM, MP3, MP2, AC-3, AAC), as audiolib takes them; other codecs are refused
+   --  (Unsupported_Codec).
    --  Videolib.Capabilities lists the verified bindings.
    --
    --  An Audio_Decoder belongs to one task.

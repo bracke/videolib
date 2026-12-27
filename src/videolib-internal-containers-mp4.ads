@@ -150,11 +150,14 @@ package Videolib.Internal.Containers.MP4 is
    --  @field Index_End The sample index after the last parsed fragment sample.
    --  @field Frag_Done Whether no fragment holds further samples of the track.
    --  @field Issue A fragment feature that makes the track unsupported or protected, or Ok.
+   --  @field Unit The media time units, and entries of the sample tables, that make one packet: above 1 for ADPCM of
+   --  QuickTime files, whose tables count single frames of sound. Samples and Sizes then count packets.
    type Track_State is record
       Id          : Track_Id := No_Track;
       Active      : Boolean := False;
       Usable      : Boolean := False;
       Last_Per    : Natural_64 := 1;
+      Unit        : Natural_64 := 1;
       Other_Description : Boolean := False;
       Samples     : Natural_64 := 0;
       Chunks      : Natural_64 := 0;

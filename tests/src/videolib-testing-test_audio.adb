@@ -34,6 +34,8 @@ package body Videolib.Testing.Test_Audio is
    function Sqrt (X : Long_Float) return Long_Float renames Ada.Numerics.Long_Elementary_Functions.Sqrt;
 
    use Videolib.Testing.Support;
+   use type Ada.Streams.Stream_Element;
+   use type Ada.Streams.Stream_Element_Array;
    use type Ada.Streams.Stream_Element_Offset;
    use type Audiolib.Descriptions.Speaker_Position;
    use type Videolib.Capabilities.Support_Level;
@@ -100,7 +102,8 @@ package body Videolib.Testing.Test_Audio is
          when Audio.EAC3_Codec => EAC3,
          when Audio.ALAC_Codec => ALAC,
          when Audio.MP3_Codec => MP3,
-         when Audio.MP2_Codec => MP2);
+         when Audio.MP2_Codec => MP2,
+         when Audio.ADPCM_Encoding => ADPCM);
 
    --  Whether every decoder draws noise of its own for this encoding (AC-3 coefficients without bits).
    function Noisy (Item : Audio.Case_Info) return Boolean is (Item.Audio in Audio.AC3_Codec | Audio.EAC3_Codec);
@@ -314,7 +317,9 @@ package body Videolib.Testing.Test_Audio is
                      if Ada.Strings.Unbounded.Length (Got.Failure) = 0 then
                         Worst := Distance (Item, Got, Oracle);
                         Check (Worst <= (if Item.Oracle = Audio.Exact then 0.0
-                                         elsif Noisy (Item) then Audio.Noise_Tolerance else Audio.Tolerance),
+                                         elsif Noisy (Item) then Audio.Noise_Tolerance
+                                         elsif Item.Audio = Audio.ADPCM_DVI then Audio.DVI_Tolerance
+                                         else Audio.Tolerance),
                                Tag & ": decoded" & Frame_Total (Got)'Image & " frames, worst difference"
                                & Worst'Image);
                         --  The timeline: the first returned sample is at its case's time and every packet
@@ -602,6 +607,138 @@ package body Videolib.Testing.Test_Audio is
       Readers.Close (R);
    end Decode_Padded;
 
+   --  QuickTime itself counts ADPCM sound in single frames: every sample lasts one time unit and is stated as one
+   --  byte. FFmpeg counts packets; the same file with its tables rewritten must decode to the same samples.
+   procedure Counted_Frames (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+
+      Box_Names : constant array (1 .. 5) of String (1 .. 4) := ["stbl", "minf", "mdia", "trak", "moov"];
+
+      --  Rewrite the tables of the ima4 track of Data, with Extra frames more in the first chunk entry.
+      procedure Count_Frames (Data : in out Byte_Array; Extra : Natural := 0) is
+         Sound : Byte_Offset := Data'First;
+
+         function Is_At (P : Byte_Offset; Kind : String) return Boolean is
+           (for all K in Kind'Range => Data (P + Byte_Offset (K - Kind'First)) = Character'Pos (Kind (K)));
+
+         --  The first byte after the type of the first box Kind after the sound's sample entry.
+         function Box (Kind : String) return Byte_Offset is
+         begin
+            for P in Sound .. Data'Last - 4 loop
+               if Is_At (P, Kind) then
+                  return P + 4;
+               end if;
+            end loop;
+            raise Program_Error with "no " & Kind;
+         end Box;
+
+         function Get (P : Byte_Offset) return Natural is
+           (Natural (Data (P)) * 2 ** 24 + Natural (Data (P + 1)) * 65_536 + Natural (Data (P + 2)) * 256
+            + Natural (Data (P + 3)));
+
+         procedure Put (P : Byte_Offset; Value : Natural) is
+         begin
+            Data (P) := Ada.Streams.Stream_Element (Value / 2 ** 24);
+            Data (P + 1) := Ada.Streams.Stream_Element (Value / 65_536 mod 256);
+            Data (P + 2) := Ada.Streams.Stream_Element (Value / 256 mod 256);
+            Data (P + 3) := Ada.Streams.Stream_Element (Value mod 256);
+         end Put;
+
+         At_Table : Byte_Offset;
+      begin
+         Sound := Box ("ima4");
+         --  Each table: version and flags, then its fields.
+         At_Table := Box ("stsz") + 4;
+         Check (Get (At_Table) mod 34 = 0 and then Get (At_Table) > 0, "a constant packet size");
+         Put (At_Table, 1);
+         Put (At_Table + 4, 64 * Get (At_Table + 4));
+         At_Table := Box ("stts") + 4;
+         Check (Get (At_Table) = 1 and then Get (At_Table + 8) = 64, "packets of 64 frames");
+         Put (At_Table + 4, 64 * Get (At_Table + 4));
+         Put (At_Table + 8, 1);
+         At_Table := Box ("stsc") + 4;
+         for K in 1 .. Byte_Offset (Get (At_Table)) loop
+            Put (At_Table + 12 * K - 4,
+                 64 * Get (At_Table + 12 * K - 4) + (if K = 1 then Extra else 0));
+         end loop;
+      end Count_Frames;
+
+      --  Data, rewritten by Count_Frames, with Extra frames more in its last chunk, too few for a packet: that chunk
+      --  gets a table entry of its own, and the boxes around the table grow. They follow the media data.
+      function With_Rest (Data : Byte_Array; Extra : Natural) return Byte_Array is
+         Sound, Table : Byte_Offset;
+         Result       : Byte_Array (Data'First .. Data'Last + 12);
+
+         function Find (Kind : String; From : Byte_Offset; Back : Boolean := False) return Byte_Offset is
+         begin
+            for D in 0 .. Data'Last loop
+               declare
+                  P : constant Byte_Offset := (if Back then From - D else From + D);
+               begin
+                  if (for all K in Kind'Range =>
+                        Result (P + Byte_Offset (K - Kind'First)) = Character'Pos (Kind (K)))
+                  then
+                     return P;
+                  end if;
+               end;
+            end loop;
+            raise Program_Error with "no " & Kind;
+         end Find;
+
+         --  Add to a 16-bit value in the low half of the 32-bit field at P.
+         procedure Add (P : Byte_Offset; Value : Natural) is
+            Sum : constant Natural := Natural (Result (P + 2)) * 256 + Natural (Result (P + 3)) + Value;
+         begin
+            Result (P + 2) := Ada.Streams.Stream_Element (Sum / 256);
+            Result (P + 3) := Ada.Streams.Stream_Element (Sum mod 256);
+         end Add;
+      begin
+         Result := Data & [1 .. 12 => 0];
+         Sound := Find ("ima4", Data'First);
+         Table := Find ("stsc", Sound);
+         Check (Result (Table + 11) = 1, "one entry covers both chunks");
+         --  The entry again, for chunk 2.
+         Result := Data (Data'First .. Table + 23) & Data (Table + 12 .. Table + 23) & Data (Table + 24 .. Data'Last);
+         Result (Table + 11) := 2;
+         Result (Table + 27) := 2;
+         Add (Table + 28, Extra);
+         Add (Table - 4, 12);
+         for Kind of Box_Names loop
+            Add (Find (Kind, Sound, Back => True) - 4, 12);
+         end loop;
+         Add (Find ("stsz", Sound) + 12, Extra);
+         Add (Find ("stts", Sound) + 12, Extra);
+         return Result;
+      end With_Rest;
+   begin
+      for Item of Audio.Cases when Item.Audio = Audio.ADPCM_QT loop
+         declare
+            Data         : Bytes_Access := Load (Path (Item.Name.all));
+            Counted      : Byte_Array := Data.all;
+            Broken       : Byte_Array := Data.all;
+            Plain, Same  : Decoded;
+            Track, Other : Videolib.Tracks.Track_Info;
+         begin
+            Decode_File (Data.all, Plain, Track);
+            Count_Frames (Counted);
+            Decode_File (Counted, Same, Other);
+            Check (Ada.Strings.Unbounded.Length (Same.Failure) = 0,
+                   Item.Name.all & ": " & Ada.Strings.Unbounded.To_String (Same.Failure));
+            Check (Frame_Total (Plain) > 4_000 and then Same.Samples = Plain.Samples and then Same.First = Plain.First
+                   and then Same.Packets = Plain.Packets and then Same.Worst_Gap <= 1
+                   and then Other.Packet_Count = Track.Packet_Count,
+                   Item.Name.all & ": the same samples when the tables count frames");
+            Decode_File (With_Rest (Counted, 7), Same, Other);
+            Check (Same.Samples = Plain.Samples and then Other.Packet_Count = Track.Packet_Count,
+                   Item.Name.all & ": the frames after the last whole packet are left out:" & Frame_Total (Same)'Image);
+            Count_Frames (Broken, Extra => 1);
+            Decode_File (Broken, Same, Other);
+            Check (Other.Support = Malformed, Item.Name.all & ": a chunk that ends inside a packet is refused");
+            Free (Data);
+         end;
+      end loop;
+   end Counted_Frames;
+
    procedure Timeline_Trimming (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
 
@@ -880,6 +1017,8 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
                                                elsif Item.Audio = Audio.ALAC_Codec
                                                  and then Item.Box = Audio.Matroska_File
                                                then 86 * Ms  --  a packet of 4096 samples
+                                               elsif Item.Audio = Audio.ADPCM_MS and then Item.Box = Audio.Matroska_File
+                                               then 93 * Ms  --  a block of 2036 samples
                                                else 25 * Ms)
                             and then Start >= Target - 100 * Ms,
                             Tag & ": first sample after the seek at" & Start'Image);
@@ -1131,7 +1270,8 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
              and then Videolib.Audio.Decodable (Audio_Of (".mp3", MP3)) = Ok
              and then Videolib.Audio.Decodable (Audio_Of (".mp2", MP2)) = Ok
              and then Videolib.Audio.Decodable
-               (Audio_Of ("ms" & Character'Val (0) & Character'Val (16#55#), MP3)) = Ok, "MPEG audio");
+               (Audio_Of ("ms" & Character'Val (0) & Character'Val (16#55#), MP3)) = Ok
+             and then Videolib.Audio.Decodable (Audio_Of ("ms?U", MP3)) = Ok, "MPEG audio");
       --  In AVI its chunks are pieces of a stream.
       declare
          AVI_Track : Videolib.Tracks.Track_Info := Audio_Of ("wFormatTag 0x0055", MP3);
@@ -1215,6 +1355,8 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
       Register_Routine (T, Wave_Formats'Access,
                         "M22-01 Matroska tracks described by a WAVE format decode as the AVI streams they hold");
       Register_Routine (T, Layer_One'Access, "M22-01 MPEG audio Layer I in Matroska decodes as its stream");
+      Register_Routine (T, Counted_Frames'Access,
+                        "M22-01 QuickTime tables that count frames of ADPCM sound decode as those that count packets");
       Register_Routine (T, Timeline_Trimming'Access,
                         "M22-02 codec delay and discard padding place and trim the decoded samples");
       Register_Routine (T, Playback_Samples'Access,

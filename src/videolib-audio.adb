@@ -16,11 +16,12 @@ package body Videolib.Audio is
    function To_Status (Status : Audiolib.Status_Code) return Status_Code is
      (Status_Code'Value (Audiolib.Status_Code'Image (Status)));
 
-   --  A QuickTime sample entry that names the WAVE format of MP3.
-   MS_MP3 : constant String := "ms" & Character'Val (0) & Character'Val (16#55#);
-
    function Starts_With (Text, Prefix : String) return Boolean is
      (Text'Length >= Prefix'Length and then Text (Text'First .. Text'First + Prefix'Length - 1) = Prefix);
+
+   --  Whether a track comes from a QuickTime sample entry that names a WAVE format: "ms" and the two bytes of the
+   --  format tag, of which Codec_Tag shows those that cannot be printed as question marks.
+   function Names_Wave_Format (Tag : String) return Boolean is (Tag'Length = 4 and then Starts_With (Tag, "ms"));
 
    function Identifier (Track : Videolib.Tracks.Track_Info) return String is
       Tag : constant String := Ada.Strings.Fixed.Trim (Ada.Strings.Unbounded.To_String (Track.Codec_Tag),
@@ -32,6 +33,9 @@ package body Videolib.Audio is
          return "A_MS/ACM";
       elsif Starts_With (Tag, "A_") then
          return Tag;
+      elsif Names_Wave_Format (Raw) and then Track.Codec = ADPCM then
+         --  The codec private data is the WAVEFORMATEX of the entry's wave atom.
+         return "A_MS/ACM";
       elsif Raw'Length = 4 then
          --  An ISO BMFF or QuickTime sample entry; "raw " keeps its space.
          return Raw;
@@ -70,7 +74,8 @@ package body Videolib.Audio is
       end if;
       Audiolib.Decoders.From_Container
         --  Every layer of MPEG audio is decoded under one name.
-        (Identifier   => (if (Id = "mp4a" and then Track.Codec = MP3) or else Id = ".mp2" or else Id = MS_MP3
+        (Identifier   => (if (Id = "mp4a" and then Track.Codec = MP3) or else Id = ".mp2"
+                             or else (Names_Wave_Format (Id) and then Track.Codec = MP3)
                           then ".mp3" else Id),
          Private_Data => (if Id = "mp4a"
                           then Videolib.Internal.Audio_Lead.Specific_Configuration (Private_Bytes (Track))

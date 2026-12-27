@@ -12,6 +12,7 @@ package Videolib.Internal.Wave_Formats is
    function Codec_Of_Tag (Tag : Natural_64) return Codec_Id is
      (case Tag is
          when 16#0001# | 16#0003# | 16#0006# | 16#0007# => PCM_Audio,
+         when 16#0002# | 16#0011# => ADPCM,
          when 16#0050# => MP2,
          when 16#0055# => MP3,
          when 16#00FF# | 16#1600# | 16#1610# | 16#706D# | 16#4143# => AAC,

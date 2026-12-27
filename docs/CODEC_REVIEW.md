@@ -76,6 +76,17 @@ decoder, `Optional` without.
 | Test data | Five committed samples of this project's own signal, encoded offline by LAME and FFmpeg |
 | Owner's approval for distribution | **Open** |
 
+## ADPCM (Microsoft and IMA)
+
+| Question | Record |
+|---|---|
+| Source of the code | audiolib, written in Ada from the published format descriptions of Microsoft, the IMA and Apple |
+| In the default build | **Yes**, with no option to leave it out |
+| Patent licence included | **None** |
+| Patents | The formats date from about 1992, so patents on them should have expired; this was not checked for any country |
+| Test data | Eight committed samples of this project's own signal, encoded offline |
+| Owner's approval for distribution | **Open** |
+
 ## Other codecs
 
 The reviews of MJPEG, VP8, VP9, FFV1, GIF and the other audio codecs are not recorded yet; they are part of M19. HEVC and

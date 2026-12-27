@@ -322,6 +322,16 @@ package body Videolib.Internal.Containers.AVI is
       end;
    end Read_Text;
 
+   --  Time a stream of ADPCM blocks by its sample rate: the header states a byte rate rounded to whole bytes, which
+   --  strays over a long file. Each block of Align bytes holds Frames frames, and a time unit is Sample_Size bytes.
+   procedure Time_Blocks (S : in out Stream_State; Rate, Align, Frames : Natural_64) is
+   begin
+      if S.Rate_Known and then Rate > 0 and then Align > 0 and then Frames > 0 and then S.Sample_Size > 0 then
+         S.Base := Videolib.Timestamps.Make
+           (Positive_64 (Frames * S.Sample_Size), Positive_64 (Rate * Align));
+      end if;
+   end Time_Blocks;
+
    procedure Parse_Strl
      (D      : in out AVI_Demuxer;
       Env    : in out Environment;
@@ -517,6 +527,11 @@ package body Videolib.Internal.Containers.AVI is
                   end if;
                   Extra_At := 0;
                   Track.Codec := Videolib.Internal.Wave_Formats.Codec_Of_Tag (Tag);
+                  if Track.Codec = ADPCM and then Strf_Size >= 20 and then Format'Length >= 20 then
+                     Time_Blocks
+                       (S, Rate => Track.Audio.Sample_Rate, Align => U16 (Format, 13), Frames => U16 (Format, 19));
+                     Track.Time_Base := S.Base;
+                  end if;
                   S.Lead := Videolib.Internal.Audio_Lead.Lead_Of
                     (Track.Codec, Track.Audio.Sample_Rate, Mono => Track.Audio.Channels = 1, Cut => True);
                   Track.Codec_Tag := To_Unbounded_String ("wFormatTag" & Natural_64'Image (Tag));
