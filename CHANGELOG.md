@@ -10,6 +10,10 @@
   audio chunks that play at the landing and those their decoders need before them.
 - MP3 and MP2 audio in Matroska, MP4 and QuickTime is decoded through audiolib. A seek starts
   these tracks as many packets earlier as their decoder needs.
+- AAC Main and LTP audio is decoded, and AAC with coupling channels. After a seek their decoder gets the 360 or 128 blocks
+  it needs to be exact, in every container; Matroska reads them from an earlier cluster.
+- `Packets.Packet_Info.Lead_In` marks packets of other tracks that end before the time a seek reached: they are there for
+  their decoder only.
 - ALAC (Apple Lossless) audio in MP4, QuickTime and Matroska is decoded through audiolib, exactly.
 - A seek in MP4 and QuickTime starts AC-3 one packet earlier, as it does AAC.
 

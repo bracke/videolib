@@ -1,5 +1,6 @@
 with Ada.Strings.Unbounded;
 with Videolib.Internal.Audio_Lead;
+with Videolib.Internal.Packet_Bridge;
 with Videolib.Metadata;
 
 package body Videolib.Seeking is
@@ -80,29 +81,12 @@ package body Videolib.Seeking is
      (not Item.Side_Tracks.Is_Empty
       and then (Natural (Item.Side.Length) >= Item.Side_Limit or else Item.Side_Bytes >= Item.Side_Max));
 
-   --  The end of a packet on the nanosecond timeline, or unknown.
-   function Packet_End (Packet : Videolib.Packets.Packet) return TS.Timestamp is
-      Info   : constant Videolib.Packets.Packet_Info := Videolib.Packets.Info (Packet);
-      Stop   : Tick;
-      Result : TS.Timestamp;
-      S      : Status_Code;
-   begin
-      if not Info.PTS.Known or else not Info.Duration.Known then
-         return TS.Unknown;
-      end if;
-      TS.Add (Info.PTS.Value, Info.Duration.Value, Stop, S);
-      if S /= Ok then
-         return TS.Unknown;
-      end if;
-      TS.Rescale (TS.At_Tick (Stop), Info.Time_Base, TS.Nanoseconds, Result, S);
-      return (if S = Ok then Result else TS.Unknown);
-   end Packet_End;
-
-   --  Queue a side packet; during a seek the oldest one gives way when the queue is full.
+   --  Queue a side packet; during a seek the oldest one gives way when the queue is full. The packets
+   --  that only prepare a decoder may be more than its limit: Trim_Side leaves no others.
    procedure Keep (Item : in out Navigator; Packet : Videolib.Packets.Packet) is
    begin
       while Item.In_Seek and then not Item.Side.Is_Empty
-        and then (Natural (Item.Side.Length) >= Item.Side_Limit
+        and then (Natural (Item.Side.Length) >= Item.Side_Limit + Videolib.Internal.Audio_Lead.Max_History
                   or else Item.Side_Bytes + Videolib.Packets.Size (Packet) > Item.Side_Max)
       loop
          Item.Side_Bytes := Item.Side_Bytes - Videolib.Packets.Size (Item.Side.First_Element);
@@ -142,7 +126,8 @@ package body Videolib.Seeking is
             Leads.Append
               (Track_Lead'(T.Id, Lead.Lead_Of (T.Codec, (if T.Audio.Rate_Known then T.Audio.Sample_Rate else 0),
                                                Mono => T.Audio.Channels_Known and then T.Audio.Channels = 1,
-                                               Cut  => Ada.Strings.Unbounded.Index (T.Codec_Tag, "wFormatTag") = 1),
+                                               Cut  => Ada.Strings.Unbounded.Index (T.Codec_Tag, "wFormatTag") = 1,
+                                               History => Lead.History (T)),
                            Delay_End => (if T.Audio.Delay_Known then T.Audio.Codec_Delay else 0),
                            At_Start  => False));
          end if;
@@ -150,9 +135,10 @@ package body Videolib.Seeking is
       Item.Side_Bytes := 0;
       for P of reverse Item.Side loop
          declare
-            Stop  : constant TS.Timestamp := Packet_End (P);
+            Stop  : constant TS.Timestamp := Lead.End_Of (P);
             Track : constant Track_Id := Videolib.Packets.Info (P).Track;
             Keeps : Boolean := not Stop.Known or else Stop.Value > Start.Value;
+            Into  : Boolean := False;
          begin
             if not Keeps then
                for L of Leads loop
@@ -163,11 +149,20 @@ package body Videolib.Seeking is
                      L.At_Start := Videolib.Packets.Info (P).PTS.Known
                        and then Videolib.Packets.Info (P).PTS.Value <= L.Delay_End;
                      Keeps := True;
+                     Into := True;
                   end if;
                end loop;
             end if;
             if Keeps then
-               Kept.Prepend (P);
+               declare
+                  Marked : Videolib.Packets.Packet := P;
+               begin
+                  if Into then
+                     Videolib.Internal.Packet_Bridge.Update
+                       (Marked, (Videolib.Packets.Info (P) with delta Lead_In => True));
+                  end if;
+                  Kept.Prepend (Marked);
+               end;
                Item.Side_Bytes := Item.Side_Bytes + Videolib.Packets.Size (P);
             end if;
          end;

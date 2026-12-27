@@ -112,8 +112,8 @@ package body Videolib.Capabilities is
               "Vorbis I via audiolib: floor 0 and 1, every residue type, 1 to 8 channels; A_VORBIS with Xiph"
               & " laced headers",
             when AAC =>
-              "AAC-LC via audiolib: 7.35 to 48 kHz, 1 to 8 channels, temporal noise shaping, intensity and"
-              & " mid/side stereo, noise substitution; HE-AAC is not decoded; "
+              "AAC-LC, Main and LTP via audiolib: 7.35 to 48 kHz, 1 to 8 channels, coupling channels; HE-AAC is not"
+              & " decoded; "
               & (if Kind = Matroska then "A_AAC with CodecDelay and DiscardPadding applied"
                  elsif Kind = AVI then "format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like"
                  else "mp4a with its esds, the encoder delay removed by the edit list"),

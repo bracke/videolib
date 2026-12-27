@@ -1,8 +1,10 @@
 with Videolib.Capabilities;
 with Videolib.Formats;
+with Videolib.Internal.Audio_Lead;
 with Videolib.Internal.Codecs;
 with Videolib.Internal.Containers.Factory;
 with Videolib.Internal.Memory_Budget;
+with Videolib.Internal.Packet_Bridge;
 with Videolib.Internal.Work_Budget;
 
 package body Videolib.Readers is
@@ -223,6 +225,7 @@ package body Videolib.Readers is
          Item.Chosen := Options.Tracks;
       end if;
       Item.Gen := Item.Gen + 1;
+      Item.Goal := Videolib.Timestamps.Unknown;
       Item.Current := Open;
       Status := Ok;
    end Start;
@@ -332,6 +335,20 @@ package body Videolib.Readers is
       return No_Track;
    end Selected_Video;
 
+   --  Mark a packet of another track that ends before the time of the last seek.
+   procedure Mark_Lead_In (Item : Reader; Packet : in out Videolib.Packets.Packet) is
+      Info : Videolib.Packets.Packet_Info := Videolib.Packets.Info (Packet);
+      Stop : Videolib.Timestamps.Timestamp;
+   begin
+      if Item.Goal.Known and then Info.Track /= Item.Sought then
+         Stop := Videolib.Internal.Audio_Lead.End_Of (Packet);
+         if Stop.Known and then Stop.Value <= Item.Goal.Value then
+            Info.Lead_In := True;
+            Videolib.Internal.Packet_Bridge.Update (Packet, Info);
+         end if;
+      end if;
+   end Mark_Lead_In;
+
    procedure Next_Packet
      (Item   : in out Reader;
       Packet : out Videolib.Packets.Packet;
@@ -363,6 +380,7 @@ package body Videolib.Readers is
          case Status is
             when Ok =>
                if Is_Selected (Item, Videolib.Packets.Info (Packet).Track) then
+                  Mark_Lead_In (Item, Packet);
                   return;
                end if;
                Videolib.Packets.Release (Packet);
@@ -425,6 +443,8 @@ package body Videolib.Readers is
          when Ok =>
             Item.Current := Open;
             Item.Gen := Item.Gen + 1;
+            Item.Sought := Track;
+            Item.Goal := Videolib.Timestamps.Unknown;
             if Landed.Known then
                Videolib.Timestamps.Rescale (Landed, T.Time_Base, Videolib.Timestamps.Nanoseconds,
                                             Result.Sync_Time, Status);
@@ -432,6 +452,7 @@ package body Videolib.Readers is
                   Result.Sync_Time := Videolib.Timestamps.Unknown;
                   Status := Ok;
                end if;
+               Item.Goal := Result.Sync_Time;
             end if;
          when End_Of_Stream =>
             Item.Current := Ended;

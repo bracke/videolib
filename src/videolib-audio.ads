@@ -122,6 +122,8 @@ private
       --  whether samples are still to be dropped.
       Lead_Packets  : Natural := 0;
       Lead_In       : Natural := 0;
+      --  The decoder needs many packets to be exact, those marked Lead_In.
+      Predicts      : Boolean := False;
       Diags         : Audiolib.Diagnostics.Diagnostic_List;
    end record;
 

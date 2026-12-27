@@ -1,3 +1,7 @@
+with Videolib.Packets;
+with Videolib.Timestamps;
+with Videolib.Tracks;
+
 --  @summary
 --  How much of an audio track a seek decodes before the samples it wants.
 --  @description
@@ -5,8 +9,6 @@
 --  remember the frame before, and the data of an MP3 frame may start in earlier frames (its bit reservoir). A
 --  container walks back over that many packets; Videolib.Audio decodes them without delivering their samples.
 package Videolib.Internal.Audio_Lead is
-
-   pragma Preelaborate;
 
    --  What remains to be walked back over.
    --  @field Packets Whole packets, which are decoded and dropped.
@@ -23,17 +25,41 @@ package Videolib.Internal.Audio_Lead is
    --  @param Rate The sampling rate in hertz, 0 when it is unknown.
    --  @param Mono Whether the track has one channel.
    --  @param Cut Whether packets are pieces of a stream that start inside frames (AVI): one more is needed then.
+   --  @param History The blocks an AAC decoder needs before the packet it is to decode exactly (History).
    --  @return The lead; nothing for a codec whose packets stand alone, and for Opus, whose container says it.
-   function Lead_Of (Codec : Codec_Id; Rate : Natural_64; Mono : Boolean; Cut : Boolean := False) return Lead is
-     (if Cut then (declare Whole : constant Lead := Lead_Of (Codec, Rate, Mono);
+   function Lead_Of (Codec : Codec_Id; Rate : Natural_64; Mono : Boolean; Cut : Boolean := False;
+                     History : Positive := 1) return Lead is
+     (if Cut then (declare Whole : constant Lead := Lead_Of (Codec, Rate, Mono, History => History);
                    begin (Whole with delta Packets => Whole.Packets + (if Whole.Packets > 0 then 1 else 0)))
       else (case Codec is
-         when AAC | AC3 | EAC3 | MP2 => (Packets => 1, others => 0),
+         when AAC => (Packets => History, others => 0),
+         when AC3 | EAC3 | MP2 => (Packets => 1, others => 0),
          --  MPEG-2 frames of Layer III are half as long as those of MPEG-1, and refer back half as far.
          when MP3 =>
            (if Rate in 1 .. 31_999 then (Packets => 2, Bytes => 255, Overhead => 6 + (if Mono then 9 else 17))
             else (Packets => 1, Bytes => 511, Overhead => 6 + (if Mono then 17 else 32))),
          when others => (others => 0)));
+
+   --  The AudioSpecificConfig in an "esds" box: the DecoderSpecificInfo of the first elementary stream's decoder
+   --  configuration (ISO/IEC 14496-1 section 7.2.6).
+   --  @param Box The payload of the box, from its version on.
+   --  @return The configuration; empty when the descriptors do not hold one.
+   function Specific_Configuration (Box : Byte_Array) return Byte_Array;
+
+   --  How many packets an AAC decoder needs before one it is to decode exactly: Long Term Prediction reads the last two
+   --  blocks of output, and what a wrong start left there is gone after 128; the predictors of the Main profile settle
+   --  when the stream resets them, all within 300 blocks.
+   --  @param Track The track.
+   --  @return The number of packets: 1 for the Low Complexity profile and for other codecs.
+   function History (Track : Videolib.Tracks.Track_Info) return Positive;
+
+   --  The longest History.
+   Max_History : constant := 360;
+
+   --  When a packet ends.
+   --  @param Packet The packet; not null.
+   --  @return The presentation time of its end in nanoseconds; unknown when its time or duration is.
+   function End_Of (Packet : Videolib.Packets.Packet) return Videolib.Timestamps.Timestamp;
 
    --  Whether another packet is needed.
    --  @param Item The lead.

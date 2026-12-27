@@ -30,16 +30,16 @@ VIDEOLIB_AVC = "disabled"
 `Videolib.Capabilities.Binding_Support (MP4, AVC)` tells an application which build it has: `Verified` with the
 decoder, `Optional` without.
 
-## AAC-LC
+## AAC (LC, Main and LTP)
 
 | Question | Record |
 |---|---|
 | Source of the code | audiolib, written in Ada; the 3GPP TS 26.410 source was read as the specification (owner decision 2026-12-27) and neither copied nor committed. Whether its copyright notice restricts such use has not been reviewed |
 | In the default build | **Yes**, with no option to leave it out |
 | Patent licence included | **None** |
-| Patents | Secondary sources disagree: some describe those on AAC-LC as expired in the United States, a forum estimate expects the last in 2028, and Via LA's licence pool still lists AAC-LC. Nothing definite was found for Europe. Not checked for any country |
-| HE-AAC | Not implemented |
-| Test data | Three committed samples of this project's own signal, encoded offline; ISO's conformance streams are fetched by audiolib's tests |
+| Patents | Secondary sources disagree: some describe those on AAC-LC as expired in the United States, a forum estimate expects the last in 2028, and Via LA's licence pool still lists AAC-LC. Nothing definite was found for Europe. Not checked for any country. The Main and LTP profiles were not looked up separately |
+| HE-AAC, SSR | Not implemented |
+| Test data | Seven committed samples of this project's own signal, encoded offline; ISO's conformance streams are fetched by audiolib's tests |
 | Owner's approval for distribution | **Open** |
 
 ## AC-3 and Enhanced AC-3

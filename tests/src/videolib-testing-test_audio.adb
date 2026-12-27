@@ -19,6 +19,7 @@ with Videolib.Metadata;
 with Videolib.Packets;
 with Videolib.Playback;
 with Videolib.Readers;
+with Videolib.Seeking;
 with Videolib.Tracks;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
@@ -92,7 +93,7 @@ package body Videolib.Testing.Test_Audio is
          when Audio.FLAC_Codec => FLAC,
          when Audio.Opus_Codec => Opus,
          when Audio.Vorbis_Codec => Vorbis,
-         when Audio.AAC_Codec => AAC,
+         when Audio.AAC_Encoding => AAC,
          when Audio.AC3_Codec => AC3,
          when Audio.EAC3_Codec => EAC3,
          when Audio.ALAC_Codec => ALAC,
@@ -104,7 +105,7 @@ package body Videolib.Testing.Test_Audio is
 
    --  Whether each packet of the encoding overlaps the next one, so that a seek starts one packet earlier.
    function Overlaps (Item : Audio.Case_Info) return Boolean is
-     (Item.Audio in Audio.AAC_Codec | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.MP3_Codec | Audio.MP2_Codec);
+     (Item.Audio in Audio.AAC_Encoding | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.MP3_Codec | Audio.MP2_Codec);
 
    --  Decoded samples, channel-major, with the timeline of the packets that gave them.
    package Sample_Vectors is new Ada.Containers.Vectors (Natural, Long_Float);
@@ -654,6 +655,7 @@ package body Videolib.Testing.Test_Audio is
                E      : PB.Event;
                Flush  : Boolean := False;
                Target : constant Tick := 100 * Ms;
+               Shown  : Tick := 0;
             begin
                Decode_File (Data.all, Ref, Track);
                PB.Open_Memory (S, Data.all, Status,
@@ -673,6 +675,7 @@ package body Videolib.Testing.Test_Audio is
                Check_Status (Status, Ok, Tag & ": samples before the seek");
                PB.Seek (S, Target, Readers.Exact_At_Or_After, F, Status);
                Check_Status (Status, Ok, Tag & ": seek");
+               Shown := Videolib.Seeking.Frame_Time (F).Value;
                loop
                   PB.Next_Event (S, E, Status);
                   exit when Status /= Ok;
@@ -693,13 +696,24 @@ package body Videolib.Testing.Test_Audio is
                   --  80 ms an Opus pre-roll needs.
                   --  Matroska continues with the blocks after the landing, the first of which leads in for AAC and
                   --  AC-3.
-                  Check (Start <= Target + (if Overlaps (Item) and then Item.Box = Audio.Matroska_File
-                                            then 75 * Ms
-                                            elsif Item.Audio = Audio.ALAC_Codec and then Item.Box = Audio.Matroska_File
-                                            then 86 * Ms  --  a packet of 4096 samples
-                                            else 25 * Ms)
-                         and then Start >= Target - 100 * Ms,
-                         Tag & ": first sample after the seek at" & Start'Image);
+if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
+                     --  Nothing that ends before the frame found, whatever was decoded to get there; the codec delay
+                     --  of Matroska makes it one block more.
+                     declare
+                        Length : constant Tick := 1_024 * 1_000 * Ms / Tick (Item.Rate);
+                     begin
+                        Check (Start <= Shown + 1 * Ms and then Start + 2 * Length >= Shown - 1 * Ms,
+                               Tag & ": first sample after the seek at" & Start'Image & ", frame at" & Shown'Image);
+                     end;
+                  else
+                     Check (Start <= Target + (if Overlaps (Item) and then Item.Box = Audio.Matroska_File then 75 * Ms
+                                               elsif Item.Audio = Audio.ALAC_Codec
+                                                 and then Item.Box = Audio.Matroska_File
+                                               then 86 * Ms  --  a packet of 4096 samples
+                                               else 25 * Ms)
+                            and then Start >= Target - 100 * Ms,
+                            Tag & ": first sample after the seek at" & Start'Image);
+                  end if;
                   --  Lossless, AAC and AC-3 samples equal the reader path's at their media time, within the 1 ms
                   --  resolution of Matroska timestamps.
                   if Item.Oracle = Audio.Exact or else Overlaps (Item) then
@@ -734,6 +748,183 @@ package body Videolib.Testing.Test_Audio is
          end loop;
       end loop;
    end Playback_Seek;
+
+   --  After a seek the decoder of AAC with prediction gets the packets it needs before the time reached, marked, and
+   --  nothing of the picture before it; also more of them than the session's packet queue holds.
+   procedure Long_Lead_In (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Seconds : constant := 24;
+      --  Blocks of 20 ms: 1024 samples at 51.2 kHz.
+      Blocks  : constant := 50;
+
+      --  A picture and a cluster each second, and sound whose packets hold their number.
+      function File (Codec : String; Setup : Byte_Array; With_Cues : Boolean) return Byte_Array is
+         use MKV;
+         use Videolib_Fixtures.Matroska_Set;
+         subtype Builder is Videolib_Fixtures.Builder;
+         Sound : constant Builder :=
+           Element (Track_Entry_Id,
+                    UInt (Track_Number_Id, 2) & UInt (Track_UID_Id, 2) & UInt (Track_Type_Id, 2)
+                    & Str (Codec_Id_Id, Codec) & Bin (Codec_Private_Id, Setup)
+                    & Element (Audio_Id, Float_64 (Sampling_Id, 51_200.0) & UInt (Channels_Id, 2)));
+         Head  : constant Builder :=
+           Basic_Info
+           & Element (Tracks_Id,
+                      Element (Track_Entry_Id,
+                               UInt (Track_Number_Id, 1) & UInt (Track_UID_Id, 1) & UInt (Track_Type_Id, 1)
+                               & Str (Codec_Id_Id, "V_UNCOMPRESSED")
+                               & Element (Video_Id, UInt (Pixel_Width_Id, Raw_Width)
+                                                    & UInt (Pixel_Height_Id, Raw_Height)
+                                                    & Bin (Colour_Space_Id, [16#49#, 16#34#, 16#32#, 16#30#])))
+                      & Sound);
+         type Builder_List is array (0 .. Seconds - 1) of Builder;
+         Clusters : Builder_List;
+
+         function Cues (Base : Natural) return Builder is
+            Points : Builder;
+            At_Pos : Natural := Base;
+         begin
+            for C in Clusters'Range loop
+               Points := Points
+                 & Element (Cue_Point_Id,
+                            UInt (Cue_Time_Id, Interfaces.Unsigned_64 (C) * 1_000, 4)
+                            & Element (Cue_Positions_Id,
+                                       UInt (Cue_Track_Id, 1)
+                                       & UInt (Cue_Cluster_Id, Interfaces.Unsigned_64 (At_Pos), 8)));
+               At_Pos := At_Pos + Videolib_Fixtures.To_Array (Clusters (C))'Length;
+            end loop;
+            return Element (Cues_Id, Points);
+         end Cues;
+
+         Result : Builder := Head;
+      begin
+         for C in Clusters'Range loop
+            declare
+               Content : Builder :=
+                 UInt (Timestamp_Id, Interfaces.Unsigned_64 (C) * 1_000) & Simple (1, 0, Raw_Picture (C mod 4));
+               Data    : Builder;
+            begin
+               for B in 0 .. Blocks - 1 loop
+                  Data := (others => <>);
+                  Data.U8 ((C * Blocks + B) / 256);
+                  Data.U8 ((C * Blocks + B) mod 256);
+                  Content := Content & Simple (2, B * 20, Data);
+               end loop;
+               Clusters (C) := Element (Cluster_Id, Content);
+            end;
+         end loop;
+         if With_Cues then
+            Result := Result & Cues (Videolib_Fixtures.To_Array (Head)'Length
+                                     + Videolib_Fixtures.To_Array (Cues (0))'Length);
+         end if;
+         for C of Clusters loop
+            Result := Result & C;
+         end loop;
+         return Videolib_Fixtures.To_Array (Wrap ("matroska", Result));
+      end File;
+
+      procedure Verify (Codec : String; Setup : Byte_Array; History : Natural) is
+         Goal : constant := 20;
+
+         function Number (P : Videolib.Packets.Packet) return Natural is
+           (Natural (Videolib.Packets.Payload (P) (1)) * 256 + Natural (Videolib.Packets.Payload (P) (2)));
+      begin
+         for With_Cues in Boolean loop
+            declare
+               Tag    : constant String := Codec & Setup (Setup'First)'Image & " cues " & With_Cues'Image;
+               Data   : constant Byte_Array := File (Codec, Setup, With_Cues);
+               R      : Readers.Reader;
+               P      : Videolib.Packets.Packet;
+               Land   : Readers.Seek_Result;
+               Status : Status_Code;
+               First  : Integer := -1;
+               Next   : Natural := 0;
+            begin
+               Readers.Open_Memory (R, Data, (Readers.Default_Options with delta Include_Audio => True), Defaults,
+                                    Status);
+               Check_Status (Status, Ok, Tag & ": open");
+               Readers.Seek (R, 1, Goal * 1_000 * Ms + 300 * Ms, Readers.Previous_Sync, Land, Status);
+               Check_Status (Status, Ok, Tag & ": seek");
+               loop
+                  Readers.Next_Packet (R, P, Status);
+                  exit when Status /= Ok or else Videolib.Packets.Info (P).Track = 1;
+                  if First < 0 then
+                     First := Number (P);
+                     Next := First;
+                  end if;
+                  Check (Number (P) = Next and then Videolib.Packets.Info (P).Lead_In,
+                         Tag & ": lead-in packet" & Number (P)'Image);
+                  Next := Next + 1;
+               end loop;
+               Check_Status (Status, Ok, Tag & ": the picture");
+               Check (Videolib.Packets.Info (P).PTS.Value = Goal * 1_000 * Ms
+                      and then Land.Sync_Time.Value = Goal * 1_000 * Ms,
+                      Tag & ": the first picture is the one sought");
+               if History = 0 then
+                  Check (First < 0, Tag & ": nothing before the picture");
+               else
+                  Check (Next = Goal * Blocks and then First <= Next - History
+                         and then First > Next - History - 2 * Blocks,
+                         Tag & ": lead-in from" & First'Image);
+               end if;
+               Readers.Next_Packet (R, P, Status);
+               Check (Status = Ok and then Number (P) = Goal * Blocks and then not Videolib.Packets.Info (P).Lead_In,
+                      Tag & ": sound of its own time is not marked");
+               --  From the start again there is no lead-in, and near it everything before is.
+               Readers.Seek (R, 1, 2_000 * Ms, Readers.Previous_Sync, Land, Status);
+               Readers.Next_Packet (R, P, Status);
+               Check (Status = Ok and then (Videolib.Packets.Info (P).Track = 2) = (History > 0),
+                      Tag & ": near the start");
+               Readers.Close (R);
+            end;
+         end loop;
+
+         for Mode in PB.Execution_Mode loop
+            declare
+               Tag    : constant String := Codec & Setup (Setup'First)'Image & " " & Mode'Image;
+               S      : PB.Session;
+               C      : aliased PB.Manual_Clock;
+               F      : Videolib.Frames.Frame;
+               P      : Videolib.Packets.Packet;
+               G      : Generation_Number;
+               Marked : Natural := 0;
+               Status : Status_Code;
+            begin
+               PB.Open_Memory (S, File (Codec, Setup, True), Status,
+                               (PB.Default_Options with delta Mode => Mode, Audio => 2),
+                               Time => C'Unchecked_Access);
+               Check_Status (Status, Ok, Tag & ": open a session");
+               PB.Seek (S, Goal * 1_000 * Ms, Readers.Exact_At_Or_After, F, Status);
+               Check_Status (Status, Ok, Tag & ": seek in a session");
+               PB.Play (S, Status);
+               for Tries in 1 .. 20_000 loop
+                  PB.Next_Audio (S, P, G, Status);
+                  if Status = Ok then
+                     exit when not Videolib.Packets.Info (P).Lead_In;
+                     Marked := Marked + 1;
+                  else
+                     exit when Status /= Would_Block;
+                     Wait_Worker (S);
+                     PB.Poll (S, F, Status);
+                     C.Advance (Ms);
+                  end if;
+               end loop;
+               Check (Status = Ok
+                      and then Number (P) = Goal * Blocks,
+                      Tag & ": the sound sought: " & Status'Image & " after" & Marked'Image
+                      & (if Status = Ok then " packet" & Number (P)'Image else ""));
+               Check (Marked = History, Tag & ": marked packets" & Marked'Image);
+               PB.Close (S);
+            end;
+         end loop;
+      end Verify;
+   begin
+      Verify ("A_AAC", [16#0A#, 16#10#], 360);
+      Verify ("A_AAC", [16#22#, 16#10#], 128);
+      Verify ("A_AAC", [16#12#, 16#10#], 0);
+      Verify ("A_AAC/MPEG2/MAIN", [1 => 0], 360);
+      Verify ("A_AAC/MPEG4/LTP", [1 => 0], 128);
+   end Long_Lead_In;
 
    ------------------------------------------------------------------------------------------------------------
    --  M22-04
@@ -783,7 +974,7 @@ package body Videolib.Testing.Test_Audio is
          AVI_Track.Codec_Private.Replace_Element (0, 16#75#);
          Check (Videolib.Audio.Decodable (AVI_Track) = Unsupported_Codec, "an unknown format tag is refused");
       end;
-      --  AAC needs its configuration, and only the Low Complexity profile is decoded.
+      --  AAC needs its configuration, which says the profile.
       Check (Videolib.Audio.Decodable (Audio_Of ("A_AAC", AAC)) = Malformed, "A_AAC without a configuration");
       Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", AAC)) = Malformed, "mp4a without an esds");
       declare
@@ -810,8 +1001,12 @@ package body Videolib.Testing.Test_Audio is
                    "an esds cut after" & Last'Image);
          end loop;
          Changed (Changed'Last - 1) := 16#0A#;  --  object type 1, AAC Main
+         Check (Videolib.Audio.Decodable (With_Esds (Changed)) = Ok, "AAC Main");
+         Changed (Changed'Last - 1) := 16#22#;  --  object type 4, AAC LTP
+         Check (Videolib.Audio.Decodable (With_Esds (Changed)) = Ok, "AAC LTP");
+         Changed (Changed'Last - 1) := 16#1A#;  --  object type 3, AAC SSR
          Check (Videolib.Audio.Decodable (With_Esds (Changed)) in Unsupported_Codec | Unsupported_Profile
-                                                                  | Unsupported_Feature, "AAC Main is refused");
+                                                                  | Unsupported_Feature, "AAC SSR is refused");
       end;
       Check (Videolib.Audio.Decodable (Audio_Of ("A_ALAC", ALAC)) = Malformed, "ALAC without its cookie");
       Check (Videolib.Audio.Decodable (Audio_Of ("alac", ALAC)) = Malformed, "ALAC in MP4 without its cookie");
@@ -847,6 +1042,8 @@ package body Videolib.Testing.Test_Audio is
                         "M22-03 playback delivers the decoded samples of the reader path in both modes");
       Register_Routine (T, Playback_Seek'Access,
                         "M22-03 a seek flushes the audio and the samples after it lie at their media time");
+      Register_Routine (T, Long_Lead_In'Access,
+                        "M22-03 seeks give AAC with prediction the packets its decoder needs");
       Register_Routine (T, Refusals'Access,
                         "M22-04 unsupported tracks are refused and the capability table matches the samples");
    end Register_Tests;

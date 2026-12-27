@@ -566,6 +566,11 @@ package body Videolib.Internal.Containers.AVI is
                      Track.Codec_Private.Append (B);
                   end loop;
                end;
+               if S.Kind = Audio_Stream and then Videolib.Internal.Audio_Lead.History (Track) > 1 then
+                  S.Lead := Videolib.Internal.Audio_Lead.Lead_Of
+                    (Track.Codec, Track.Audio.Sample_Rate, Mono => Track.Audio.Channels = 1, Cut => True,
+                     History => Videolib.Internal.Audio_Lead.History (Track));
+               end if;
             end if;
          end if;
       end;

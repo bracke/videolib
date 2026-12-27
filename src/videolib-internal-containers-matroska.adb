@@ -1,6 +1,7 @@
 with Ada.Strings.Unbounded;
 with Videolib.Colour;
 with Videolib.Pixel_Formats;
+with Videolib.Internal.Audio_Lead;
 with Videolib.Internal.Ebml;
 with Videolib.Internal.Packet_Bridge;
 
@@ -1082,6 +1083,13 @@ package body Videolib.Internal.Containers.Matroska is
          State.Strip.Clear;
       end if;
       State.Usable := Track.Support = Ok;
+      State.History := Audio_Lead.History (Track);
+      if State.History > 1 and then State.Default_Duration = 0 and then Track.Audio.Rate_Known
+        and then Track.Audio.Sample_Rate > 0
+      then
+         --  AAC with prediction: every packet is one block of 1024 samples.
+         State.Default_Duration := 1_024 * 1_000_000_000 / Track.Audio.Sample_Rate;
+      end if;
       D.Tracks.Append (State);
       Info.Tracks.Append (Track);
    end Parse_Track;
@@ -2089,7 +2097,9 @@ package body Videolib.Internal.Containers.Matroska is
                Add (Env.Diagnostics, Mkv_Bad_Block, Warning, "block of an unknown track skipped",
                     Offset => Long_Long_Integer (H.Element_Start));
             end if;
-         elsif D.Tracks (H.Track_Index).Usable then
+         elsif D.Tracks (H.Track_Index).Usable
+           and then (H.Element_Start >= D.Shown_From or else D.Tracks (H.Track_Index).History > 1)
+         then
             declare
                T       : constant Track_State := D.Tracks (H.Track_Index);
                Lacing  : constant Natural := Natural ((H.Flags / 2) and 3);
@@ -2379,6 +2389,47 @@ package body Videolib.Internal.Containers.Matroska is
             Status := Ok;
          end if;
       end At_Cue;
+
+      --  After landing: go back to where the packets start that the decoders of other tracks need before the time
+      --  reached, by the cues of any track or the keys scanned. Next_Packet gives nothing else before the landing.
+      procedure Step_Back is
+         Need  : Natural_64 := 0;
+         Goal  : Tick;
+         Early : Cursor := (Pos => D.First_Cluster, others => <>);
+         Best  : Tick := Tick'First;
+      begin
+         for K in 1 .. Natural (D.Tracks.Length) loop
+            if K /= Index and then D.Tracks (K).Usable and then D.Tracks (K).History > 1
+              and then D.Tracks (K).Default_Duration < 1_000_000_000
+            then
+               Need := Natural_64'Max (Need, Natural_64 (D.Tracks (K).History) * D.Tracks (K).Default_Duration);
+            end if;
+         end loop;
+         if Need = 0 or else not Landed.Known or else Landed.Value < Tick'First + Tick (Need) then
+            return;
+         end if;
+         Goal := Landed.Value - Tick (Need);
+         if D.Cues_Valid then
+            for Q of D.Cues loop
+               if Q.Time <= Goal and then Q.Time > Best then
+                  Best := Q.Time;
+                  Early := (Pos => Q.Cluster, others => <>);
+               end if;
+            end loop;
+         elsif not Key_Indexes.Is_Empty (D.Keys) then
+            declare
+               Key : constant Natural := Key_Indexes.Locate (D.Keys, Goal, Key_Indexes.At_Or_Before);
+            begin
+               if Key > 0 then
+                  Early := Key_Indexes.Point (D.Keys, Key).Where;
+               end if;
+            end;
+         end if;
+         if Early.Pos in 1 .. D.Read.Pos - 1 then
+            D.Shown_From := D.Read.Pos;
+            D.Read := Early;
+         end if;
+      end Step_Back;
    begin
       Landed := Videolib.Timestamps.Unknown;
       Status := Ok;
@@ -2396,6 +2447,7 @@ package body Videolib.Internal.Containers.Matroska is
          return;
       end if;
       D.Pending.Clear;
+      D.Shown_From := 0;
 
       --  Cues first.
       if D.Cues_Valid then
@@ -2433,6 +2485,7 @@ package body Videolib.Internal.Containers.Matroska is
                   if Status /= Ok then
                      return;
                   elsif Found then
+                     Step_Back;
                      return;
                   end if;
                   Add (Env.Diagnostics, Mkv_Cue_Invalid, Warning,
@@ -2533,6 +2586,7 @@ package body Videolib.Internal.Containers.Matroska is
          D.Read := Key_Indexes.Point (D.Keys, Chosen).Where;
          Landed := Videolib.Timestamps.At_Tick (Key_Indexes.Point (D.Keys, Chosen).Time);
          Status := Ok;
+         Step_Back;
       end;
    end Seek;
 

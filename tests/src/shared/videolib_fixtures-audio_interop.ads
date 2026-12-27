@@ -41,9 +41,13 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum MP3_Codec MPEG audio Layer III (LAME).
    --  @enum MP2_Codec MPEG audio Layer II (FFmpeg's encoder).
    --  @enum AAC_Codec AAC-LC (FFmpeg's encoder, without noise substitution, whose decoded values are random).
+   --  @enum AAC_Main_Codec The same in the Main profile, with prediction.
+   --  @enum AAC_LTP_Codec The same in the Long Term Prediction profile.
    type Encoding is
      (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE, FLAC_Codec, Opus_Codec,
-      Vorbis_Codec, AAC_Codec, AC3_Codec, EAC3_Codec, ALAC_Codec, MP3_Codec, MP2_Codec);
+      Vorbis_Codec, AAC_Codec, AAC_Main_Codec, AAC_LTP_Codec, AC3_Codec, EAC3_Codec, ALAC_Codec, MP3_Codec, MP2_Codec);
+
+   subtype AAC_Encoding is Encoding range AAC_Codec .. AAC_LTP_Codec;
 
    --  How decoded samples are checked.
    --  @enum Exact Every decoded sample equals the source signal as the encoding stores it (Stored).

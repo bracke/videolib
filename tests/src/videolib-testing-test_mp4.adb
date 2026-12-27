@@ -2113,7 +2113,8 @@ package body Videolib.Testing.Test_MP4 is
 
       --  The first audio packet after a seek of the video track to Target seconds, counted from 0.
       function First_Packet
-        (Format : String; Channels, Rate, Size, Frames : Positive; Target : Natural; Edited : Boolean) return Integer
+        (Format : String; Channels, Rate, Size, Frames : Positive; Target : Natural; Edited : Boolean;
+         Profile : Natural) return Integer
       is
          A    : F4.Track_Spec := Audio_Spec (1);
          V    : constant F4.Track_Spec :=
@@ -2123,7 +2124,22 @@ package body Videolib.Testing.Test_MP4 is
          P    : Videolib.Packets.Packet;
          Land : Readers.Seek_Result;
       begin
-         A.Sample_Entry := F4.Sound_Entry (Format, Channels, 16, Rate);
+         if Profile = 0 then
+            A.Sample_Entry := F4.Sound_Entry (Format, Channels, 16, Rate);
+         else
+            declare
+               Setup : Builder;
+            begin
+               --  ES descriptor, decoder configuration (MPEG-4 audio), AudioSpecificConfig (44.1 kHz, stereo).
+               for B of Byte_Array'(3, 22, 0, 1, 0, 4, 17, 16#40#, 16#15#, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 2) loop
+                  Setup.U8 (Natural (B));
+               end loop;
+               Setup.U8 (Profile * 8 + 2);
+               Setup.U8 (16#10#);
+               A.Sample_Entry := F4.Sound_Entry (Format, Channels, 16, Rate,
+                                                 Children => F4.Full_Box ("esds", 0, 0, Setup));
+            end;
+         end if;
          A.Timescale := Rate;
          A.Samples.Clear;
          for I in 0 .. 10 * Rate / Frames loop
@@ -2151,9 +2167,10 @@ package body Videolib.Testing.Test_MP4 is
       end First_Packet;
 
       procedure Expect
-        (Format : String; Channels, Rate, Size, Frames : Positive; Target, Want : Natural; Edited : Boolean := False)
+        (Format : String; Channels, Rate, Size, Frames : Positive; Target, Want : Natural; Edited : Boolean := False;
+         Profile : Natural := 0)
       is
-         Got : constant Integer := First_Packet (Format, Channels, Rate, Size, Frames, Target, Edited);
+         Got : constant Integer := First_Packet (Format, Channels, Rate, Size, Frames, Target, Edited, Profile);
       begin
          Check (Got = Want mod 256, Format & Rate'Image & Size'Image & Target'Image & ": from packet" & Got'Image
                 & ", not" & Natural'Image (Want mod 256));
@@ -2165,6 +2182,11 @@ package body Videolib.Testing.Test_MP4 is
       Expect (".mp3", 1, 44_100, 104, 1_152, 4, Want => 153 - 1 - 7);
       Expect (".mp3", 1, 22_050, 52, 576, 4, Want => 153 - 2 - 7);
       Expect (".mp2", 2, 48_000, 576, 1_152, 4, Want => 166 - 1);
+      --  AAC: one block; what the predictors of Long Term Prediction and the Main profile remember.
+      Expect ("mp4a", 2, 44_100, 400, 1_024, 9, Want => 387 - 1, Profile => 2);
+      Expect ("mp4a", 2, 44_100, 400, 1_024, 9, Want => 387 - 128, Profile => 4);
+      Expect ("mp4a", 2, 44_100, 400, 1_024, 9, Want => 387 - 360, Profile => 1);
+      Expect ("mp4a", 2, 44_100, 400, 1_024, 4, Want => 0, Profile => 1);
       Expect ("sowt", 2, 48_000, 4, 1, 4, Want => 192_000);
       --  At the start, everything; also the packets of the encoder's delay, which are before time 0.
       Expect (".mp3", 1, 22_050, 52, 576, 0, Want => 0);
@@ -2201,7 +2223,7 @@ package body Videolib.Testing.Test_MP4 is
                         "M17-01 fragmented MPEG conformance files against their reference dumps and tfra boxes");
       Register_Routine (T, Fragment_Tests.Forward_And_Invalid'Access,
                         "M17-02 forward-only fragments, missing init and defaults, media data, overflow, protection");
-      Register_Routine (T, Audio_Lead_In'Access, "M7-02 seeks lead MPEG audio tracks in");
+      Register_Routine (T, Audio_Lead_In'Access, "M7-02 seeks lead MPEG audio and AAC tracks in");
       Register_Routine (T, Fragment_Tests.Seeking'Access,
                         "M17-03 seeking by the fragment scan with a verified sidx, AVC order across fragments");
       Register_Routine (T, Fragment_Tests.Conformance_Seeks'Access,

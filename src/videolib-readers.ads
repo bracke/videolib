@@ -220,6 +220,9 @@ private
       Info     : Videolib.Metadata.Media_Info;
       Chosen   : Videolib.Tracks.Track_Id_Vectors.Vector;
       Gen      : Generation_Number := 0;
+      --  The track and the time in nanoseconds of the last seek.
+      Sought   : Track_Id := No_Track;
+      Goal     : Videolib.Timestamps.Timestamp;
       Options  : Reader_Options;
       --  Also open media without a playable video track. No public operation sets it: the demultiplexer tests
       --  do, through a child package of the test crate.

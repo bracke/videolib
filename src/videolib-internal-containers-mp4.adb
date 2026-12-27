@@ -2080,7 +2080,7 @@ package body Videolib.Internal.Containers.MP4 is
                Rate   : constant Natural_64 := Natural_64'Max (1, Track.Audio.Sample_Rate);
                Frames : constant Natural_64 :=
                  (case Track.Codec is
-                     when AAC => 1_024,
+                     when AAC => 1_024 * Natural_64 (Audio_Lead.History (Track)),
                      when MP2 => 1_152,
                      when MP3 => 3 * 1_152,
                      when others => 1_536);

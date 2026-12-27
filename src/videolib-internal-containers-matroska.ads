@@ -36,6 +36,7 @@ package Videolib.Internal.Containers.Matroska is
    --  @field Usable Whether packets of the track are delivered.
    --  @field Intra Whether DTS equals PTS (intra-only video, audio, subtitles).
    --  @field Default_Duration The DefaultDuration in nanoseconds, or 0.
+   --  @field History How many packets its decoder needs before one it is to decode exactly (Audio_Lead).
    --  @field Strip The bytes removed by header stripping, put back before each frame.
    type Track_State is record
       Number           : Interfaces.Unsigned_64 := 0;
@@ -44,6 +45,7 @@ package Videolib.Internal.Containers.Matroska is
       Usable           : Boolean := False;
       Intra            : Boolean := False;
       Default_Duration : Natural_64 := 0;
+      History          : Positive := 1;
       Strip            : Byte_Vectors.Vector;
    end record;
 
@@ -129,6 +131,7 @@ package Videolib.Internal.Containers.Matroska is
    --  @field Keys_Track The TrackNumber Keys describe, or 0.
    --  @field Scan The scanning cursor for Keys.
    --  @field Read The packet cursor.
+   --  @field Shown_From The offset a seek landed at: before it, only tracks with a longer History are delivered.
    --  @field Pending Laced frames not yet delivered.
    --  @field Pending_Track The track of the pending frames.
    --  @field Pending_Key Whether the pending frames come from a key block.
@@ -150,6 +153,7 @@ package Videolib.Internal.Containers.Matroska is
       Keys_Track          : Interfaces.Unsigned_64 := 0;
       Scan                : Cursor;
       Read                : Cursor;
+      Shown_From          : Byte_Count := 0;
       Pending             : Lace_Vectors.Vector;
       Pending_Track       : Positive := 1;
       Pending_Key         : Boolean := False;

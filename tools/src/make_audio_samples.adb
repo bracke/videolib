@@ -104,7 +104,12 @@ procedure Make_Audio_Samples is
             end if;
          when Audio.Vorbis_Codec =>
             Add ("-q:a"); Add ("4");
-         when Audio.AAC_Codec =>
+         when Audio.AAC_Encoding =>
+            if Item.Audio = Audio.AAC_Main_Codec then
+               Add ("-profile:a"); Add ("aac_main"); Add ("-aac_pred"); Add ("1");
+            elsif Item.Audio = Audio.AAC_LTP_Codec then
+               Add ("-profile:a"); Add ("aac_ltp"); Add ("-aac_ltp"); Add ("1"); Add ("-strict"); Add ("-2");
+            end if;
             Add ("-b:a"); Add (if Item.Channels = 6 then "256k" else "128k");
             Add ("-aac_pns"); Add ("0");
          when Audio.AC3_Codec | Audio.EAC3_Codec =>
@@ -131,19 +136,19 @@ procedure Make_Audio_Samples is
          Args.Clear;
          Add ("-hide_banner"); Add ("-loglevel"); Add ("error"); Add ("-y");
          Add ("-c:a"); Add (if Item.Audio = Audio.Opus_Codec then "libopus"
-                           elsif Item.Audio = Audio.AAC_Codec then "aac"
+                           elsif Item.Audio in Audio.AAC_Encoding then "aac"
                            elsif Item.Audio = Audio.AC3_Codec then "ac3"
                            elsif Item.Audio = Audio.EAC3_Codec then "eac3"
                            elsif Item.Audio = Audio.MP3_Codec then "mp3float"
                            elsif Item.Audio = Audio.MP2_Codec then "mp2float" else "libvorbis");
          Add ("-i"); Add (Output); Add ("-map"); Add ("0:a"); Add ("-c:a"); Add ("pcm_f32le");
-         if Item.Audio in Audio.AAC_Codec | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.MP3_Codec | Audio.MP2_Codec
+         if Item.Audio in Audio.AAC_Encoding | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.MP3_Codec | Audio.MP2_Codec
            and then Item.Box = Audio.Matroska_File
          then
             --  FFmpeg removes a Matroska CodecDelay for Opus only.
             Add ("-af"); Add ("atrim=start_sample="
                                 & (case Item.Audio is
-                                      when Audio.AAC_Codec => "1024",
+                                      when Audio.AAC_Encoding => "1024",
                                       when Audio.MP3_Codec => "1105",
                                       when Audio.MP2_Codec => "481",
                                       when others => "256"));

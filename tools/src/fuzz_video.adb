@@ -335,6 +335,9 @@ procedure Fuzz_Video is
    --  Mutate one seed Iterations times; every input must end without an exception within the time bound.
    procedure Fuzz_Seed (Label : String; Original : Byte_Array) is
    begin
+      --  Written at once: the last name is the input that ended the program.
+      Ada.Text_IO.Put_Line ("fuzz_video: " & Label);
+      Ada.Text_IO.Flush;
       for Iteration in 1 .. Iterations loop
          declare
             Case_Seed : constant Unsigned_64 := Seed;
@@ -381,126 +384,142 @@ procedure Fuzz_Video is
    end Load;
 
    Index : Positive := 1;
-begin
-   while Index <= Ada.Command_Line.Argument_Count loop
-      if Ada.Command_Line.Argument (Index) = "--iterations" and then Index < Ada.Command_Line.Argument_Count then
-         Iterations := Natural'Value (Ada.Command_Line.Argument (Index + 1));
-         Index := Index + 2;
-      elsif Ada.Command_Line.Argument (Index) = "--seed" and then Index < Ada.Command_Line.Argument_Count then
-         Seed := Unsigned_64'Value (Ada.Command_Line.Argument (Index + 1));
-         Index := Index + 2;
-      elsif Ada.Command_Line.Argument (Index) = "--workers" and then Index < Ada.Command_Line.Argument_Count then
-         Workers := Positive'Value (Ada.Command_Line.Argument (Index + 1));
-         Index := Index + 2;
-      elsif Ada.Command_Line.Argument (Index) = "--vp9" and then Index < Ada.Command_Line.Argument_Count then
-         VP9_Directory := Ada.Strings.Unbounded.To_Unbounded_String (Ada.Command_Line.Argument (Index + 1));
-         Index := Index + 2;
-      else
-         Ada.Text_IO.Put_Line ("usage: fuzz_video [--iterations N] [--seed S] [--workers W] [--vp9 DIRECTORY]");
-         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+   procedure Run_All is
+   begin
+      while Index <= Ada.Command_Line.Argument_Count loop
+         if Ada.Command_Line.Argument (Index) = "--iterations" and then Index < Ada.Command_Line.Argument_Count then
+            Iterations := Natural'Value (Ada.Command_Line.Argument (Index + 1));
+            Index := Index + 2;
+         elsif Ada.Command_Line.Argument (Index) = "--seed" and then Index < Ada.Command_Line.Argument_Count then
+            Seed := Unsigned_64'Value (Ada.Command_Line.Argument (Index + 1));
+            Index := Index + 2;
+         elsif Ada.Command_Line.Argument (Index) = "--workers" and then Index < Ada.Command_Line.Argument_Count then
+            Workers := Positive'Value (Ada.Command_Line.Argument (Index + 1));
+            Index := Index + 2;
+         elsif Ada.Command_Line.Argument (Index) = "--vp9" and then Index < Ada.Command_Line.Argument_Count then
+            VP9_Directory := Ada.Strings.Unbounded.To_Unbounded_String (Ada.Command_Line.Argument (Index + 1));
+            Index := Index + 2;
+         else
+            Ada.Text_IO.Put_Line ("usage: fuzz_video [--iterations N] [--seed S] [--workers W] [--vp9 DIRECTORY]");
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+            return;
+         end if;
+      end loop;
+
+      if Ada.Strings.Unbounded.Length (VP9_Directory) > 0 then
+         for Seed_Name of Videolib_Fixtures.External.VP9_Fuzz_Seeds loop
+            declare
+               Path : constant String := Ada.Strings.Unbounded.To_String (VP9_Directory) & "/" & Seed_Name.all;
+            begin
+               if Ada.Directories.Exists (Path) then
+                  Fuzz_Seed (Ada.Directories.Base_Name (Seed_Name.all), Load (Path));
+               else
+                  Ada.Text_IO.Put_Line ("MISSING " & Path);
+                  Failures := Failures + 1;
+               end if;
+            end;
+         end loop;
+         Ada.Text_IO.Put_Line ("fuzz_video:" & Runs'Image & " VP9 inputs," & Failures'Image & " failures");
+         if Failures > 0 then
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         end if;
          return;
       end if;
-   end loop;
-
-   if Ada.Strings.Unbounded.Length (VP9_Directory) > 0 then
-      for Seed_Name of Videolib_Fixtures.External.VP9_Fuzz_Seeds loop
+      for Fixture in 1 .. Videolib_Fixtures.Catalogue.Count loop
+         Fuzz_Seed (Videolib_Fixtures.Catalogue.Name (Fixture), Videolib_Fixtures.Catalogue.Build (Fixture));
+      end loop;
+      --  Movie fragments: trex, tfhd, tfdt and trun fields, base offsets and the segment index.
+      Fuzz_Seed ("fragmented_mp4", Videolib_Fixtures.MP4.Fragments.Example.File.To_Array);
+      --  The FFmpeg-written interoperability samples.
+      for Item of Videolib_Fixtures.Interop.Cases loop
          declare
-            Path : constant String := Ada.Strings.Unbounded.To_String (VP9_Directory) & "/" & Seed_Name.all;
+            Path : constant String :=
+              Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.Interop.Directory & "/" & Item.Name.all;
          begin
             if Ada.Directories.Exists (Path) then
-               Fuzz_Seed (Ada.Directories.Base_Name (Seed_Name.all), Load (Path));
+               Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));
             else
                Ada.Text_IO.Put_Line ("MISSING " & Path);
                Failures := Failures + 1;
             end if;
          end;
       end loop;
-      Ada.Text_IO.Put_Line ("fuzz_video:" & Runs'Image & " VP9 inputs," & Failures'Image & " failures");
+      --  The audio interoperability samples: Opus, Vorbis, FLAC and PCM tracks and their configuration bytes.
+      for Item of Videolib_Fixtures.Audio_Interop.Cases loop
+         declare
+            Path : constant String :=
+              Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.Audio_Interop.Directory & "/" & Item.Name.all;
+         begin
+            if Ada.Directories.Exists (Path) then
+               Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));
+            else
+               Ada.Text_IO.Put_Line ("MISSING " & Path);
+               Failures := Failures + 1;
+            end if;
+         end;
+      end loop;
+      --  The FFV1 slices, symbols, contexts and configuration records of the offline oracle's files.
+      for Item of Videolib_Fixtures.FFV1.Cases loop
+         declare
+            Path : constant String :=
+              Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.FFV1.Directory & "/" & Item.Name.all;
+         begin
+            if Ada.Directories.Exists (Path) then
+               Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));
+            else
+               Ada.Text_IO.Put_Line ("MISSING " & Path);
+               Failures := Failures + 1;
+            end if;
+         end;
+      end loop;
+      for Which in 1 .. 2 loop
+         declare
+            Original : constant Byte_Array := Text_Seed (if Which = 1 then SRT_Seed else VTT_Seed);
+         begin
+            for Iteration in 1 .. Iterations loop
+               declare
+                  Case_Seed : constant Unsigned_64 := Seed;
+                  Input     : constant Byte_Array := Mutate (Mutate (Original));
+                  Start     : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+                  Name      : constant String :=
+                    "fuzz_" & (if Which = 1 then "srt" else "webvtt") & "_" & Videolib_Tool_Support.Hex (Case_Seed)
+                    & ".txt";
+               begin
+                  Runs := Runs + 1;
+                  begin
+                     Exercise_Subtitles (Input);
+                     if Ada.Real_Time.Clock - Start > Bound then
+                        Ada.Text_IO.Put_Line ("SLOW " & Name);
+                        Save (Name, Input);
+                        Failures := Failures + 1;
+                     end if;
+                  exception
+                     when E : others =>
+                        Ada.Text_IO.Put_Line ("RAISED " & Name & ": " & Ada.Exceptions.Exception_Information (E));
+                        Save (Name, Input);
+                        Failures := Failures + 1;
+                  end;
+               end;
+            end loop;
+         end;
+      end loop;
+      Ada.Text_IO.Put_Line ("fuzz_video:" & Runs'Image & " inputs," & Failures'Image & " failures");
       if Failures > 0 then
          Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
       end if;
-      return;
-   end if;
-   for Fixture in 1 .. Videolib_Fixtures.Catalogue.Count loop
-      Fuzz_Seed (Videolib_Fixtures.Catalogue.Name (Fixture), Videolib_Fixtures.Catalogue.Build (Fixture));
-   end loop;
-   --  Movie fragments: trex, tfhd, tfdt and trun fields, base offsets and the segment index.
-   Fuzz_Seed ("fragmented_mp4", Videolib_Fixtures.MP4.Fragments.Example.File.To_Array);
-   --  The FFmpeg-written interoperability samples.
-   for Item of Videolib_Fixtures.Interop.Cases loop
-      declare
-         Path : constant String :=
-           Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.Interop.Directory & "/" & Item.Name.all;
-      begin
-         if Ada.Directories.Exists (Path) then
-            Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));
-         else
-            Ada.Text_IO.Put_Line ("MISSING " & Path);
-            Failures := Failures + 1;
-         end if;
-      end;
-   end loop;
-   --  The audio interoperability samples: Opus, Vorbis, FLAC and PCM tracks and their configuration bytes.
-   for Item of Videolib_Fixtures.Audio_Interop.Cases loop
-      declare
-         Path : constant String :=
-           Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.Audio_Interop.Directory & "/" & Item.Name.all;
-      begin
-         if Ada.Directories.Exists (Path) then
-            Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));
-         else
-            Ada.Text_IO.Put_Line ("MISSING " & Path);
-            Failures := Failures + 1;
-         end if;
-      end;
-   end loop;
-   --  The FFV1 slices, symbols, contexts and configuration records of the offline oracle's files.
-   for Item of Videolib_Fixtures.FFV1.Cases loop
-      declare
-         Path : constant String :=
-           Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.FFV1.Directory & "/" & Item.Name.all;
-      begin
-         if Ada.Directories.Exists (Path) then
-            Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));
-         else
-            Ada.Text_IO.Put_Line ("MISSING " & Path);
-            Failures := Failures + 1;
-         end if;
-      end;
-   end loop;
-   for Which in 1 .. 2 loop
-      declare
-         Original : constant Byte_Array := Text_Seed (if Which = 1 then SRT_Seed else VTT_Seed);
-      begin
-         for Iteration in 1 .. Iterations loop
-            declare
-               Case_Seed : constant Unsigned_64 := Seed;
-               Input     : constant Byte_Array := Mutate (Mutate (Original));
-               Start     : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
-               Name      : constant String :=
-                 "fuzz_" & (if Which = 1 then "srt" else "webvtt") & "_" & Videolib_Tool_Support.Hex (Case_Seed)
-                 & ".txt";
-            begin
-               Runs := Runs + 1;
-               begin
-                  Exercise_Subtitles (Input);
-                  if Ada.Real_Time.Clock - Start > Bound then
-                     Ada.Text_IO.Put_Line ("SLOW " & Name);
-                     Save (Name, Input);
-                     Failures := Failures + 1;
-                  end if;
-               exception
-                  when E : others =>
-                     Ada.Text_IO.Put_Line ("RAISED " & Name & ": " & Ada.Exceptions.Exception_Information (E));
-                     Save (Name, Input);
-                     Failures := Failures + 1;
-               end;
-            end;
-         end loop;
-      end;
-   end loop;
-   Ada.Text_IO.Put_Line ("fuzz_video:" & Runs'Image & " inputs," & Failures'Image & " failures");
-   if Failures > 0 then
-      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
-   end if;
+   end Run_All;
+
+   --  The inputs are held on the stack, more of them than the 2 MiB of a Windows main program.
+   task Runner with Storage_Size => 64 * 1_024 * 1_024;
+
+   task body Runner is
+   begin
+      Run_All;
+   exception
+      when Error : others =>
+         Ada.Text_IO.Put_Line ("fuzz_video: " & Ada.Exceptions.Exception_Information (Error));
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+   end Runner;
+begin
+   null;
 end Fuzz_Video;

@@ -40,6 +40,8 @@ package Videolib.Packets is
    --  @field Sample_Index The packet's index in its track, from 0.
    --  @field Discard_Padding Nanoseconds of decoded audio to discard (Matroska DiscardPadding): at the end of
    --  the packet when positive, at its start when negative; 0 for none.
+   --  @field Lead_In After a seek: the packet ends at or before the time reached and belongs to another track than
+   --  the one sought. It is delivered for its track's decoder, which may need it for the packets that follow.
    type Packet_Info is record
       Track             : Track_Id := No_Track;
       PTS               : Videolib.Timestamps.Timestamp;
@@ -56,6 +58,7 @@ package Videolib.Packets is
       Index_Known       : Boolean := False;
       Sample_Index      : Natural_64 := 0;
       Discard_Padding   : Tick := 0;
+      Lead_In           : Boolean := False;
    end record;
 
    --  A shared immutable packet, or the null packet.
