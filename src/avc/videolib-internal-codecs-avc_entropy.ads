@@ -1,0 +1,92 @@
+with Interfaces;
+with Videolib.Internal.Buffers;
+with Videolib.Internal.Codecs.AVC_Syntax;
+with Videolib.Internal.Codecs.AVC_Tables;
+
+--  @summary
+--  Entropy decoding of Rec. ITU-T H.264: CABAC (clause 9.3) and CAVLC coefficient blocks (clause 9.2).
+package Videolib.Internal.Codecs.AVC_Entropy is
+
+   use Interfaces;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  A block of transform coefficient levels: Count of them, each with its place in scanning order.
+
+   subtype Scan_Position is Natural range 0 .. 63;
+   subtype Level_Value is Integer range -2 ** 24 .. 2 ** 24;
+   type Position_List is array (Positive range 1 .. 64) of Scan_Position;
+   type Level_List is array (Positive range 1 .. 64) of Level_Value;
+
+   type Coefficient_Block is record
+      Count     : Natural range 0 .. 64 := 0;
+      Positions : Position_List;
+      Levels    : Level_List;
+   end record;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  The arithmetic decoder (9.3.1.2 and 9.3.3.2).
+
+   subtype Context_Index is Natural range 0 .. 435;
+
+   --  pStateIdx * 2 + valMPS.
+   subtype Context_State is Unsigned_8 range 0 .. 127;
+   type Context_States is array (Context_Index) of Context_State;
+
+   --  Value holds codIOffset followed by Fill bits of look-ahead. Bytes past Last read as zero and are
+   --  counted in Beyond.
+   type Arithmetic_Decoder is record
+      Data   : Buffers.Byte_Array_Access;
+      Next   : Byte_Offset := 1;
+      Last   : Byte_Offset := 0;
+      Value  : Unsigned_64 := 0;
+      Fill   : Natural range 0 .. 55 := 0;
+      Span   : Natural range 2 .. 510 := 510;
+      Beyond : Natural := 0;
+      States : Context_States := [others => 0];
+   end record;
+
+   --  Initialise every context for a slice (9.3.1.1).
+   procedure Set_Contexts (D : in out Arithmetic_Decoder; Column : AVC_Tables.Init_Column; QP : Natural)
+     with Pre => QP <= 51;
+
+   --  Initialise the engine at the byte that Source stands on, which must be aligned.
+   procedure Start (D : in out Arithmetic_Decoder; Source : AVC_Syntax.Bit_Source);
+
+   function Decision (D : in out Arithmetic_Decoder; Context : Context_Index) return Natural;
+
+   function Bypass (D : in out Arithmetic_Decoder) return Natural;
+
+   function Terminate_Bin (D : in out Arithmetic_Decoder) return Boolean;
+
+   --  After a terminating bin of 1: the position in bits, from Source.First, of what follows.
+   function Consumed (D : Arithmetic_Decoder; Source : AVC_Syntax.Bit_Source) return Natural_64;
+
+   --  Whether more was decoded than the slice holds.
+   function Exhausted (D : Arithmetic_Decoder) return Boolean is (8 * D.Beyond > D.Fill + 16);
+
+   --  Table 9-42.
+   subtype Block_Category is Natural range 0 .. 5;
+   Luma_DC : constant Block_Category := 0;
+   Luma_AC : constant Block_Category := 1;
+   Luma_4x4 : constant Block_Category := 2;
+   Chroma_DC : constant Block_Category := 3;
+   Chroma_AC : constant Block_Category := 4;
+   Luma_8x8 : constant Block_Category := 5;
+
+   --  Everything of residual_block_cabac (7.3.5.3.3) after coded_block_flag. AC blocks have positions 0 .. 14.
+   procedure Read_Block (D : in out Arithmetic_Decoder; Category : Block_Category; Block : out Coefficient_Block);
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  CAVLC.
+
+   subtype Coefficient_Total is Natural range 0 .. 16;
+
+   --  residual_block_cavlc (7.3.5.3.2) of Size coefficients, 4 for a chroma DC block, with nC in Context.
+   procedure Read_Block
+     (Source  : in out AVC_Syntax.Bit_Source;
+      Size    : Positive;
+      Context : Natural;
+      Block   : out Coefficient_Block)
+     with Pre => Size in 4 | 15 | 16 and then Context <= 16;
+
+end Videolib.Internal.Codecs.AVC_Entropy;

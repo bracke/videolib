@@ -1,4 +1,5 @@
 with Ada.Characters.Handling;
+with Videolib.Internal.Codecs.AVC_Option;
 
 package body Videolib.Capabilities is
 
@@ -9,6 +10,10 @@ package body Videolib.Capabilities is
       Level : Support_Level;
    end record;
 
+   --  The AVC decoder is a build option (docs/CODEC_REVIEW.md).
+   AVC_Level : constant Support_Level :=
+     (if Videolib.Internal.Codecs.AVC_Option.Enabled then Verified else Optional);
+
    Bindings : constant array (Positive range <>) of Binding_Entry :=
      [(Y4M, Raw_Video, Verified), (AVI, Raw_Video, Verified), (AVI, MJPEG, Verified),
       (GIF, GIF_Animation, Verified), (Matroska, Raw_Video, Verified), (Matroska, MJPEG, Verified),
@@ -17,7 +22,8 @@ package body Videolib.Capabilities is
       (MP4, VP9, Verified), (QuickTime, Raw_Video, Verified), (QuickTime, MJPEG, Verified), (Matroska, FFV1, Verified),
       (Matroska, PCM_Audio, Verified), (Matroska, FLAC, Verified), (Matroska, Opus, Verified),
       (WebM, Opus, Verified), (WebM, Vorbis, Verified), (AVI, PCM_Audio, Verified), (MP4, PCM_Audio, Verified),
-      (MP4, FLAC, Verified), (QuickTime, PCM_Audio, Verified)];
+      (MP4, FLAC, Verified), (QuickTime, PCM_Audio, Verified),
+      (AVI, AVC, AVC_Level), (Matroska, AVC, AVC_Level), (MP4, AVC, AVC_Level), (QuickTime, AVC, AVC_Level)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
@@ -71,6 +77,10 @@ package body Videolib.Capabilities is
               & " YUV420_8, YUV422_8, YUV444_8 and Gray_8, RGB (JPEG 2000 RCT) as GBR_8; Golomb-Rice and both"
               & " range coder transition tables, coded initial states, slices with or without CRCs, key and"
               & " dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1'",
+            when AVC =>
+              "Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B"
+              & " slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references,"
+              & " frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled",
             when PCM_Audio =>
               (case Kind is
                   when Matroska =>

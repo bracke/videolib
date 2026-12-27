@@ -30,6 +30,7 @@ with Videolib.Sources;
 with Videolib.Timestamps;
 with Videolib.Tracks;
 with Videolib.Testing.JSON;
+with Videolib.Testing.Build_Options;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
 with Videolib_Fixtures.External;
@@ -1874,7 +1875,8 @@ package body Videolib.Testing.Test_MP4 is
                   Check (Info.Tracks (1).Codec = AVC and then Ada.Strings.Unbounded.To_String
                            (Info.Tracks (1).Codec_Tag) = Format, Label & ": codec and tag");
                   Check (Info.Tracks (1).Codec_Private = Want, Label & ": avcC bytes kept");
-                  Check (Info.Tracks (1).Support = Unsupported_Codec, Label & ": AVC is not decoded");
+                  Check (Info.Tracks (1).Support = (if Build_Options.With_AVC then Ok else Unsupported_Codec),
+                         Label & ": AVC is decoded only when built in");
                   Compare (Fix, Got, Label);
                   Check (not Got.Is_Empty and then Got (1).Info.Framing =
                            (case Length_Size is when 1 => Videolib.Packets.Length_Prefixed_1,
@@ -1891,8 +1893,10 @@ package body Videolib.Testing.Test_MP4 is
       Check (Is_Supported (MP4, MJPEG) and then Is_Supported (MP4, VP8) and then Is_Supported (MP4, VP9)
              and then Is_Supported (QuickTime, MJPEG) and then Is_Supported (QuickTime, Raw_Video),
              "verified bindings");
-      Check (not Is_Supported (MP4, AVC) and then not Is_Supported (MP4, HEVC) and then not Is_Supported (MP4, AV1)
-             and then not Is_Supported (MP4, Raw_Video) and then not Is_Supported (QuickTime, AVC)
+      Check (Is_Supported (MP4, AVC) = Build_Options.With_AVC
+             and then Is_Supported (QuickTime, AVC) = Build_Options.With_AVC, "AVC claimed only when built in");
+      Check (not Is_Supported (MP4, HEVC) and then not Is_Supported (MP4, AV1)
+             and then not Is_Supported (MP4, Raw_Video)
              and then not Is_Supported (MP4, MPEG4_Part2), "no claim for codecs that are not decoded");
    end AVC_Configuration_And_Claims;
 

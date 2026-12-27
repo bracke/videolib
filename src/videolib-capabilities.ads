@@ -11,9 +11,10 @@ package Videolib.Capabilities is
    --  The state of one entry.
    --  @enum Planned Scheduled in the roadmap; not implemented.
    --  @enum Implemented_Unverified Code exists but its acceptance evidence is incomplete; not advertised.
+   --  @enum Optional Implemented and tested, but left out of this build; a build option adds it.
    --  @enum Verified Implemented, and its acceptance tests pass.
    --  @enum Unsupported Out of scope (recognised at most).
-   type Support_Level is (Planned, Implemented_Unverified, Verified, Unsupported);
+   type Support_Level is (Planned, Implemented_Unverified, Optional, Verified, Unsupported);
 
    --  Library features.
    --  @enum Packet_Reading Opening, inspecting and reading packets.

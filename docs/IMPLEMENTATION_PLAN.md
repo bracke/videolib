@@ -590,6 +590,8 @@ Acceptance:
 
 ### M13 — AVC/H.264 (major codec milestone)
 
+> Owner decision 2026-12-27: implemented and in the default build; `VIDEOLIB_AVC=disabled` leaves it out (docs/CODEC_REVIEW.md).
+
 **Depends:** M2, M6–M10. **Entry:** codecs.avc and private NAL, parameter, slice, entropy, motion, DPB modules.
 
 Split into independently tested work items before integration:

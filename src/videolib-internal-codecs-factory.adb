@@ -1,3 +1,4 @@
+with Videolib.Internal.Codecs.AVC_Option;
 with Videolib.Internal.Codecs.GIF;
 with Videolib.Internal.Codecs.MJPEG;
 with Videolib.Internal.Codecs.Raw;
@@ -23,6 +24,8 @@ package body Videolib.Internal.Codecs.Factory is
             return new FFV1.FFV1_Decoder;
          when Videolib.VP9 =>
             return new VP9.VP9_Decoder;
+         when Videolib.AVC =>
+            return AVC_Option.Create;
          when Other_Video =>
             return (if Test_Factory /= null then Test_Factory.all else null);
          when others =>
@@ -31,6 +34,7 @@ package body Videolib.Internal.Codecs.Factory is
    end Create;
 
    function Has_Implementation (Codec : Codec_Id) return Boolean is
-     (Codec in Raw_Video | Videolib.MJPEG | GIF_Animation | Videolib.VP8 | Videolib.VP9 | Videolib.FFV1);
+     (Codec in Raw_Video | Videolib.MJPEG | GIF_Animation | Videolib.VP8 | Videolib.VP9 | Videolib.FFV1
+      or else (Codec = Videolib.AVC and then AVC_Option.Enabled));
 
 end Videolib.Internal.Codecs.Factory;

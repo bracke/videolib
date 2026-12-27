@@ -4,7 +4,7 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M12 and M15–M17 of
+**Status: 0.1.0-dev (milestones M0–M13, M15–M18 and M22 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video, AVI with raw video
@@ -12,7 +12,7 @@ and Motion JPEG, GIF animations, Matroska/WebM with raw video, Motion JPEG, VP8 
 with VP8 and VP9, MP4
 with Motion JPEG, VP8 and VP9, QuickTime with raw RGB and Motion JPEG, RGBA rendering, frame-exact seeking and
 stepping, thumbnails, headless playback, subtitles and fragmented MP4. AVC
-and MPEG-1/2 video will not be decoded.
+(H.264) is decoded too; read the patent note below. MPEG-1/2 video will not be decoded.
 
 ## What it does now
 
@@ -35,14 +35,16 @@ and MPEG-1/2 video will not be decoded.
   rule, forward-only fragment by fragment, seeking by a bounded fragment scan with `sidx` verified):
   lazy sample tables of any size, movie box first or last,
   signed composition offsets, simple edit lists, orientation, aspect and colour, and the packets of every
-  track, decoding Motion JPEG, VP8 and VP9 in MP4 and raw RGB and Motion JPEG in QuickTime; other codecs (AVC,
-  HEVC, AAC, ...) are delivered as packets with their configuration, never decoded.
+  track, decoding Motion JPEG, VP8 and VP9 in MP4 and raw RGB and Motion JPEG in QuickTime; other codecs (HEVC,
+  AAC, ...) are delivered as packets with their configuration, never decoded.
 - Decodes VP8 (RFC 6386, versions 0 to 3) from IVF, WebM and Matroska: every frame type and prediction mode,
   golden and altref references, hidden frames, segmentation, loop filter, token partitions and size changes,
   bit-exact on the WebM project's 61 test vectors.
 - Decodes VP9 profile 0 from IVF, WebM and Matroska: key, inter and intra-only frames, superframes, hidden
   and shown-again frames, compound and scaled references, every block and transform size, lossless,
   segmentation, loop filter, tiles and size changes, bit-exact on libvpx's 304 vp90-2 test vectors.
+- Decodes progressive 8-bit 4:2:0 AVC (H.264) of the Constrained
+  Baseline, Main and High profiles from MP4, QuickTime, Matroska and AVI, bit-exact on 94 ITU-T conformance streams.
 - Decodes FFV1 version 3 (RFC 9043) from Matroska: 8-bit YCbCr 4:2:0, 4:2:2, 4:4:4, gray and RGB, Golomb-Rice
   and range coding with default or custom state tables, coded initial states, slices with CRCs and dependent
   frames, lossless and exact on an offline oracle's files.
@@ -109,6 +111,17 @@ end Show;
 [docs/QUICKSTART.md](docs/QUICKSTART.md) walks through the API; `examples/src/inspect_video.adb` is a
 complete headless program (`alr --chdir=examples build && examples/bin/inspect_video FILE`).
 
+## AVC (H.264)
+
+The MIT licence covers the code of the AVC decoder, but **no patent licence** comes with it. Read
+[docs/CODEC_REVIEW.md](docs/CODEC_REVIEW.md) before you ship it. To leave the decoder out, set the option in the
+`alire.toml` of your crate:
+
+```toml
+[gpr-set-externals]
+VIDEOLIB_AVC = "disabled"
+```
+
 ## Building and checking
 
 ```
@@ -126,7 +139,7 @@ milestones not yet done are printed `PENDING`; `--release` fails on any of them.
 [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Format support](docs/FORMAT_SUPPORT.md) ·
 [Errors and diagnostics](docs/ERRORS.md) · [Security and limits](docs/SECURITY.md) ·
 [Standards](docs/STANDARDS.md) · [Dependencies](docs/DEPENDENCIES.md) · [Testing](docs/TESTING.md) ·
-[SPARK](docs/SPARK.md) · [Conformance](docs/CONFORMANCE.md) · [Benchmarks](docs/BENCHMARKS.md) ·
+[SPARK](docs/SPARK.md) · [Conformance](docs/CONFORMANCE.md) · [Codec review](docs/CODEC_REVIEW.md) · [Benchmarks](docs/BENCHMARKS.md) ·
 [Roadmap](docs/ROADMAP.md) · [Release report](docs/RELEASE_REPORT.md)
 
 ## Licence

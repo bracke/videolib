@@ -11,8 +11,8 @@ with Videolib_Tool_Support;
 
 --  The M17-04 interoperability samples (the offline oracle of owner decision 2026-12-25, docs/TESTING.md).
 --  For each case of Videolib_Fixtures.Interop this writes the case's frames as raw video, has FFmpeg encode and
---  multiplex them into tests/fixtures/interop/, and prints each file's SHA-256 and, for VP8, FFmpeg's decoded
---  per-frame MD5s, for the case table. With --check it only verifies the committed files against their
+--  multiplex them into tests/fixtures/interop/, and prints each file's SHA-256 and, for VP8 and AVC, FFmpeg's
+--  decoded per-frame MD5s, for the case table. With --check it only verifies the committed files against their
 --  digests. It is run by hand when the cases change, never by the tests; check_all runs only --check.
 procedure Make_Interop_Samples is
    use Ada.Strings.Unbounded;
@@ -74,6 +74,11 @@ procedure Make_Interop_Samples is
             Add ("-c:v"); Add ("libvpx-vp9"); Add ("-lossless"); Add ("1"); Add ("-deadline"); Add ("good");
             Add ("-cpu-used"); Add ("4"); Add ("-auto-alt-ref"); Add ("0"); Add ("-lag-in-frames"); Add ("0");
             Add ("-row-mt"); Add ("0"); Add ("-g"); Add ("2");
+         when Interop.AVC_Codec =>
+            --  B pictures (reordering) where the container has presentation times; AVI has decode times only.
+            Add ("-c:v"); Add ("libx264"); Add ("-profile:v"); Add ("high"); Add ("-preset"); Add ("slow");
+            Add ("-crf"); Add ("20"); Add ("-g"); Add ("4"); Add ("-b_strategy"); Add ("0"); Add ("-bf");
+            Add (case Item.Box is when Interop.AVI_File => "0", when others => "2");
       end case;
       Add ("-fflags"); Add ("+bitexact"); Add ("-flags:v"); Add ("+bitexact");
       Add ("-f");

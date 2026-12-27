@@ -2,6 +2,13 @@
 
 ## 0.1.0-dev (unreleased)
 
+### AVC (H.264) decoding
+
+- Progressive 8-bit 4:2:0 AVC of the Constrained Baseline, Main and High profiles in MP4, QuickTime, Matroska and AVI
+  is decoded. No patent licence comes with the decoder; `VIDEOLIB_AVC=disabled` leaves it out
+  (docs/CODEC_REVIEW.md).
+- `Capabilities.Support_Level` has the new value `Optional`: implemented and tested, but left out of this build.
+
 ### Supported file types
 
 - `Formats.Supported_Extensions`, `Supported_Media_Types` and `Is_Supported_Extension` tell applications which file

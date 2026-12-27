@@ -34,7 +34,7 @@ codec decides: `Formats.Probe_File` opens the file and says whether it has a pla
 `Videolib.Readers.Open*` detects the container, opens it within `Max_Probe_Read_Bytes`, and selects by
 default the first supported video track (audio and subtitles only when `Reader_Options` asks).
 `Next_Packet` returns packets of selected tracks in file order, `End_Of_Stream` at the end (stable), or a
-failure after which the reader is `Failed`. Media without a playable video track (AVC video, encrypted video, sound
+failure after which the reader is `Failed`. Media without a playable video track (HEVC video, encrypted video, sound
 or subtitles only) do not open: the status is the first video track's reason, or `Unsupported_Codec` without video, and
 `Diagnostics` names it. `Formats.Probe_*` and `Subtitles.Load_*` behave the same. `Seek` takes nanoseconds and lands on a sync point
 (`Previous_Sync`/`Next_Sync`).

@@ -47,6 +47,7 @@ textrender = { path = "../textrender" }
 [gpr-externals]
 VIDEOLIB_LIBRARY_KIND = ["static", "static-pic", "relocatable"]
 VIDEOLIB_BUILD_MODE = ["validation", "release", "coverage"]
+VIDEOLIB_AVC = ["enabled", "disabled"]
 
 [build-profiles]
 "*" = "development"

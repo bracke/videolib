@@ -15,6 +15,7 @@ with Videolib.Readers;
 with Videolib.Rendering;
 with Videolib.Timestamps;
 with Videolib.Testing.Fake_Codecs;
+with Videolib.Testing.Build_Options;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
 with Videolib_Fixtures.AVI;
@@ -1243,8 +1244,8 @@ package body Videolib.Testing.Test_Playback is
          Check (Audio_Not_Decoded (S) and then Count (Events, Audio_Not_Decoded) = 1, "audio not decoded");
          Close (S);
       end;
-      --  MP4 is claimed only with the codecs that are decoded (M7); AVC in MP4 is not.
-      Check (not Videolib.Capabilities.Is_Supported (MP4, AVC), "no MP4 AVC claim");
+      --  MP4 is claimed only with the codecs that are decoded (M7); AVC in MP4 when it is built in.
+      Check (Videolib.Capabilities.Is_Supported (MP4, AVC) = Build_Options.With_AVC, "MP4 AVC claim");
       Check (Videolib.Capabilities.Feature_Support (Videolib.Capabilities.Synchronous_Playback)
              = Videolib.Capabilities.Verified, "synchronous playback");
       Check (Videolib.Capabilities.Feature_Support (Videolib.Capabilities.Asynchronous_Playback)

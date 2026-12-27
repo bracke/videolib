@@ -47,7 +47,23 @@ package body Videolib_Fixtures.Interop is
       (S ("mov_mjpeg_32x24.mov"), MOV_File, MJPEG, YUVJ420P, Lossy,
        S ("489e9f1fa5829b498623b1c0f9dfdef569321122ddc28973d128a92936126d5b"), None),
       (S ("mov_rgb24_32x24.mov"), MOV_File, Raw, RGB24, Exact,
-       S ("8e6f944ddecefa14fad8b8f3a4dbdd8a54ed0deafabb1f2395b460badda4904b"), None)];
+       S ("8e6f944ddecefa14fad8b8f3a4dbdd8a54ed0deafabb1f2395b460badda4904b"), None),
+      (S ("avi_avc_32x24.avi"), AVI_File, AVC_Codec, YUV420P, Decoder_Digests,
+       S ("3e5fa835dee75ae5240a1109acd922f08ff3749d56de389b1ee1d121641263ba"),
+       Digests ("34763c0bd21000d4cb056278abd75fdc", "e2b37711f8caa0c6e76a86be864d4d41",
+                "001770d54547883ae0b60e577bbd5281", "a742891eefdd5bc89aeb13a4c2e4987c")),
+      (S ("mkv_avc_32x24.mkv"), Matroska_File, AVC_Codec, YUV420P, Decoder_Digests,
+       S ("2b4f382d02cec80ecdb82e3e27722569aeb282dae7bea737295b4365be2c769e"),
+       Digests ("34763c0bd21000d4cb056278abd75fdc", "e2b37711f8caa0c6e76a86be864d4d41",
+                "001770d54547883ae0b60e577bbd5281", "a742891eefdd5bc89aeb13a4c2e4987c")),
+      (S ("mp4_avc_32x24.mp4"), MP4_File, AVC_Codec, YUV420P, Decoder_Digests,
+       S ("3d9f7e52b7e9b8555be6786d07e8dd07ba7e6babb49b50eaf616cee27904c1bc"),
+       Digests ("34763c0bd21000d4cb056278abd75fdc", "e2b37711f8caa0c6e76a86be864d4d41",
+                "001770d54547883ae0b60e577bbd5281", "a742891eefdd5bc89aeb13a4c2e4987c")),
+      (S ("mov_avc_32x24.mov"), MOV_File, AVC_Codec, YUV420P, Decoder_Digests,
+       S ("e8846b33cf96022a3fbbe18c08389573666c88bd1bfdc40cfc1bc37725149801"),
+       Digests ("34763c0bd21000d4cb056278abd75fdc", "e2b37711f8caa0c6e76a86be864d4d41",
+                "001770d54547883ae0b60e577bbd5281", "a742891eefdd5bc89aeb13a4c2e4987c"))];
 
    function Cases return Case_List is (Table);
 
@@ -129,7 +145,8 @@ package body Videolib_Fixtures.Interop is
             when MJPEG => "Motion JPEG",
             when GIF_Codec => "GIF animation",
             when VP8_Codec => "VP8",
-            when VP9_Codec => "VP9 lossless")
+            when VP9_Codec => "VP9 lossless",
+            when AVC_Codec => "AVC High profile")
       & " in "
       & (case Item.Box is
             when Y4M_File => "YUV4MPEG2",

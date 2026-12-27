@@ -15,6 +15,7 @@ with Videolib.Readers.Testing;
 with Videolib.Sources;
 with Videolib.Timestamps;
 with Videolib.Tracks;
+with Videolib.Testing.Build_Options;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
 with Videolib_Fixtures.Matroska;
@@ -193,8 +194,10 @@ package body Videolib.Testing.Test_Matroska is
          Check (Sub.Kind = Videolib.Tracks.Subtitle_Track and then Sub.Codec = Text_UTF8 and then Sub.Support = Ok
                 and then Sub.Subtitle.Text and then Sub.Forced and then To_String (Sub.Language) = "dan",
                 "text subtitle");
-         Check (H264.Codec = AVC and then H264.Support = Unsupported_Codec and then H264.Codec_Private.Length = 7,
-                "AVC mapped with its CodecPrivate, not claimed");
+         Check (H264.Codec = AVC
+                and then H264.Support = (if Build_Options.With_AVC then Ok else Unsupported_Codec)
+                and then H264.Codec_Private.Length = 7,
+                "AVC mapped with its CodecPrivate, claimed only when built in");
       end;
       Check_Equal (Long_Long_Integer (Info.Tags.Length), 2, "two tags (the nested SimpleTag is not reported)");
       if Info.Tags.Length = 2 then
@@ -887,7 +890,8 @@ package body Videolib.Testing.Test_Matroska is
       Check (Videolib.Capabilities.Is_Supported (Matroska, MJPEG), "MJPEG in Matroska");
       Check (Videolib.Capabilities.Is_Supported (WebM, VP8), "VP8 in WebM");
       Check (Videolib.Capabilities.Is_Supported (Matroska, VP8), "VP8 in Matroska");
-      Check (not Videolib.Capabilities.Is_Supported (Matroska, AVC), "AVC not yet claimed");
+      Check (Videolib.Capabilities.Is_Supported (Matroska, AVC) = Build_Options.With_AVC,
+             "AVC claimed only when built in");
    end Capability_Truth;
 
    overriding procedure Register_Tests (T : in out Test) is

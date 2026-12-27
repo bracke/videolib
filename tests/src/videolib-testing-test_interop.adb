@@ -14,6 +14,7 @@ with Videolib.Packets;
 with Videolib.Pixel_Formats;
 with Videolib.Readers;
 with Videolib.Tracks;
+with Videolib.Testing.Build_Options;
 with Videolib.Testing.Support;
 with Videolib_Fixtures.Audio_Interop;
 with Videolib_Fixtures.External;
@@ -57,7 +58,8 @@ package body Videolib.Testing.Test_Interop is
          when Interop.MJPEG => MJPEG,
          when Interop.GIF_Codec => GIF_Animation,
          when Interop.VP8_Codec => VP8,
-         when Interop.VP9_Codec => VP9);
+         when Interop.VP9_Codec => VP9,
+         when Interop.AVC_Codec => AVC);
 
    type Bytes_Access is access Byte_Array;
 
@@ -236,7 +238,12 @@ package body Videolib.Testing.Test_Interop is
                      end Take;
                   begin
                      Readers.Open_Memory (R, Data.all, Readers.Default_Options, Defaults, S);
-                     Check_Status (S, Ok, Item.Name.all & ": open");
+                     if Item.Kind = Interop.AVC_Codec and then not Build_Options.With_AVC then
+                        Check_Status (S, Unsupported_Codec, Item.Name.all & ": refused without the AVC decoder");
+                        Index := Interop.Frames;
+                     else
+                        Check_Status (S, Ok, Item.Name.all & ": open");
+                     end if;
                      if S = Ok then
                         Check (Readers.Container (R) = Kind_Of (Item.Box), Item.Name.all & ": container");
                         Track := Videolib.Metadata.Find_Track (Readers.Inspect (R), Readers.Selected_Video (R), Found);
@@ -271,8 +278,8 @@ package body Videolib.Testing.Test_Interop is
       end loop;
    end Samples_Decode;
 
-   --  The required bindings of IMPLEMENTATION_PLAN.md §3.2 that remain after the owner dropped AVC (M13) and
-   --  MPEG-1/2 video (M14) decoding.
+   --  The required bindings of IMPLEMENTATION_PLAN.md §3.2 that remain after the owner dropped MPEG-1/2 video
+   --  (M14) decoding and made AVC (M13) an option.
    type Binding is record
       Kind  : Container_Kind;
       Codec : Codec_Id;
@@ -331,8 +338,15 @@ package body Videolib.Testing.Test_Interop is
                          Kind'Image & "/" & Codec'Image & ": listed as generated only but has a sample");
                end;
             end if;
-            --  The dropped decoders are never claimed.
-            Check (Codec not in AVC | MPEG1_Video | MPEG2_Video
+            --  The dropped decoders are never claimed, and AVC only in a build with its decoder.
+            Check (Codec /= AVC
+                   or else Caps.Binding_Support (Kind, Codec) =
+                     (if Kind not in AVI | Matroska | MP4 | QuickTime
+                      then (if Kind in Demuxed_Container then Caps.Planned else Caps.Unsupported)
+                      elsif Build_Options.With_AVC then Caps.Verified
+                      else Caps.Optional),
+                   Kind'Image & "/AVC: claimed as this build decodes it");
+            Check (Codec not in MPEG1_Video | MPEG2_Video
                    or else Caps.Binding_Support (Kind, Codec) /= Caps.Verified,
                    Kind'Image & "/" & Codec'Image & ": a dropped decoder is not claimed");
          end loop;

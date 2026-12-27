@@ -11,7 +11,7 @@ ROADMAP.md). `check_all --release` fails while any milestone of the first releas
 | Tooling self-test, support truth, documentation, dependency review | passing |
 | SPARK proof scope | passing (SPARK.md) |
 | Fuzz smoke | passing (0 failures) |
-| Line coverage | 92.99 %; `check_coverage` requires the release target of 90 % (TESTING.md) |
+| Line coverage | 93.54 %; `check_coverage` requires the release target of 90 % (TESTING.md) |
 | Platforms | Linux verified locally; Windows and macOS through CI (`.github/workflows/ci.yml`) |
 | Milestones M4–M19 | pending |
 

@@ -34,6 +34,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | ivf | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| avi | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | avi | pcm_audio | WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib |
 | gif | gif_animation | GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3, composed to straight RGBA_32 with centisecond timing and repetition metadata |
 | matroska | raw_video | V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY |
@@ -41,6 +42,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | ffv1 | RFC 9043 version 3 (micro_version 4 and later), 8-bit: YCbCr 4:2:0, 4:2:2, 4:4:4 and gray as YUV420_8, YUV422_8, YUV444_8 and Gray_8, RGB (JPEG 2000 RCT) as GBR_8; Golomb-Rice and both range coder transition tables, coded initial states, slices with or without CRCs, key and dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' |
 | matroska | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | matroska | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
+| matroska | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | matroska | pcm_audio | A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and float samples |
 | matroska | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS with CodecDelay and DiscardPadding applied |
 | matroska | flac | RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; A_FLAC with its metadata blocks |
@@ -51,10 +53,12 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | mp4 | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | mp4 | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
+| mp4 | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | mp4 | pcm_audio | ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib |
 | mp4 | flac | RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; fLaC with dfLa |
 | quicktime | raw_video | 'raw ' 24-bit RGB, rows padded to an even length |
 | quicktime | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| quicktime | avc | Constrained Baseline, Main and High profiles, progressive 8-bit 4:2:0: CAVLC and CABAC, I, P and B slices, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; YUV420_8 cropped as signalled |
 | quicktime | pcm_audio | sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order) via audiolib, 1 to 8 channels |
 
 ### Features
@@ -172,7 +176,7 @@ through `Videolib.Packets.Create`.
   `Unsupported_Feature` (`Mkv_Content_Encoding_Unsupported`); encryption is `Protected_Content`
   (`Mkv_Encrypted`). Tracks so marked deliver no packets.
 - Codecs: `V_UNCOMPRESSED` (ColourSpace I420, IYUV, YV12, YUY2, Y800, GREY), `V_MJPEG`, `V_VP8` (M12), `V_VP9`
-  (M15) and FFV1 as `V_FFV1` or `V_MS/VFW/FOURCC` 'FFV1' (M11) decode. AV1, MPEG-1/2, AVC, HEVC, MPEG-4 Part 2,
+  (M15) and FFV1 as `V_FFV1` or `V_MS/VFW/FOURCC` 'FFV1' (M11) decode, and AVC (M13). AV1, MPEG-1/2, HEVC, MPEG-4 Part 2,
   Theora and the audio and subtitle CodecIDs are mapped and
   their packets delivered, without claiming decode; unknown CodecIDs are `Unsupported_Codec`
   (`Mkv_Unknown_Codec`).
@@ -206,7 +210,8 @@ through `Videolib.Packets.Create`.
   `hev1` (`avcC`/`hvcC` kept as codec configuration, NAL length sizes 1, 2 and 4 as packet framing), `av01`;
   QuickTime sound descriptions versions 0, 1 and 2, MP4 sound entries; `tx3g` and `text` timed text and other
   subtitle entries (packets delivered, not parsed into cues: `Unsupported_Codec`).
-- Decoded: MJPEG, VP8 and VP9 in MP4; raw RGB and MJPEG in QuickTime. Other codecs deliver packets without a
+- Decoded: MJPEG, VP8 and VP9 in MP4; raw RGB and MJPEG in QuickTime; AVC (M13) in
+  both. Other codecs deliver packets without a
   decode claim.
 - Movie fragments (M17): `mvex` with `trex` and `mehd`, then `moof` with `mfhd`, `traf`, `tfhd`, `tfdt` and
   `trun` (versions 0 and 1, every defined flag). Sample durations, sizes and flags come from the run, else the
@@ -303,6 +308,20 @@ through `Videolib.Packets.Create`.
   digests (fetched at test time, docs/TESTING.md), and synthetic streams with independently computed pictures
   cover references, hidden frames, versions, times and seeking in all three containers.
 
+### AVC / H.264 (M13)
+
+- In the default build. `VIDEOLIB_AVC=disabled` leaves the decoder out, and AVC media are then refused with
+  `Unsupported_Codec`. No patent licence comes with it: see docs/CODEC_REVIEW.md.
+- Progressive 8-bit 4:2:0 video of the Constrained Baseline, Main and High profiles: I, P and B slices, several
+  slices per picture, CAVLC and CABAC, every intra and inter prediction mode, weighted and direct prediction, 4x4 and
+  8x8 transforms, scaling matrices, picture order types 0 to 2, short- and long-term references, list reordering,
+  frame number gaps, deblocking, cropping, colour and aspect from the VUI, parameter sets that change in the stream.
+- In MP4 and QuickTime (`avc1`, `avc3`), Matroska and AVI, with length prefixes or start codes. Frames leave in
+  presentation order.
+- Refused: interlaced coding (field pictures and macroblock-adaptive frames), slice groups, arbitrary slice order,
+  redundant pictures, data partitioning, SP and SI slices, 4:0:0, 4:2:2, 4:4:4 and more than 8 bits. This is no claim of
+  conformance to a full profile.
+
 ### VP9 profile 0 (M15)
 
 - VP9 (VP9 Bitstream and Decoding Process Specification v0.7) in IVF, WebM and Matroska, profile 0 (8-bit
@@ -377,14 +396,15 @@ through `Videolib.Packets.Create`.
 ### Compatibility closure (M17)
 
 - Fragmented MP4: see the MP4 section above.
-- Every required binding of IMPLEMENTATION_PLAN.md §3.2 that remains after the owner dropped AVC and MPEG-1/2
+- Every required binding of IMPLEMENTATION_PLAN.md §3.2 that remains after the owner dropped MPEG-1/2
   decoding is verified and has an independent sample: the libvpx test vectors (IVF VP8 and VP9, fetched at
-  test time), the FFV1 offline oracle (Matroska FFV1) and 16 interoperability samples written offline by
+  test time), the FFV1 offline oracle (Matroska FFV1) and 20 interoperability samples written offline by
   FFmpeg 6.1.1 from this project's frames (tests/fixtures/interop/): raw video in YUV4MPEG2 (4:2:0, mono),
   AVI (BGR 24-bit, YUY2), Matroska and QuickTime (RGB 24-bit); MJPEG in AVI, Matroska, MP4 (`mp4v` with the
-  JPEG object type) and QuickTime; GIF; VP8 in Matroska and WebM; lossless VP9 in Matroska, WebM and MP4.
-  Lossless samples decode exactly to their source, MJPEG within 38 dB PSNR per plane, VP8 exactly to FFmpeg's
-  own decoder.
+  JPEG object type) and QuickTime; GIF; VP8 in Matroska and WebM; lossless VP9 in Matroska, WebM and MP4; AVC in
+  AVI, Matroska, MP4 and QuickTime.
+  Lossless samples decode exactly to their source, MJPEG within 38 dB PSNR per plane, VP8 and AVC exactly to
+  FFmpeg's own decoder.
 - Every verified binding of the table above has such a sample except VP8 in MP4, which FFmpeg cannot write and
   for which no independent sample with clear terms is known: it stays verified by this project's generated
   files and the M7-04 golden digests only.

@@ -6,7 +6,7 @@
 --  encodes and multiplexes them once, by tools/bin/make_interop_samples, and the outputs are committed under
 --  Directory with their SHA-256. A case's oracle is the source itself for lossless codecs, a PSNR bound for
 --  MJPEG (JPEG decoders may differ within the standard's accuracy), and the per-frame MD5 of FFmpeg's own
---  decoder for VP8, whose reconstruction the specification makes exact. FFmpeg is never run by the tests.
+--  decoder for VP8 and AVC, whose reconstruction the specification makes exact. FFmpeg is never run by the tests.
 package Videolib_Fixtures.Interop is
 
    --  Where the samples are committed, relative to the repository root.
@@ -28,7 +28,7 @@ package Videolib_Fixtures.Interop is
    --  @enum GIF_Codec GIF animation.
    --  @enum VP8_Codec VP8.
    --  @enum VP9_Codec VP9 (lossless mode).
-   type Codec is (Raw, MJPEG, GIF_Codec, VP8_Codec, VP9_Codec);
+   type Codec is (Raw, MJPEG, GIF_Codec, VP8_Codec, VP9_Codec, AVC_Codec);
 
    --  The raw video FFmpeg reads.
    --  @enum YUV420P Planar Y, Cb, Cr with chroma halved both ways (limited range).

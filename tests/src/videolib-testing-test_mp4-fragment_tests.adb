@@ -715,7 +715,7 @@ package body Fragment_Tests is
          Check_Status (S, Not_Seekable, "forward-only seek refused");
          Readers.Close (R);
       end;
-      --  AVC across fragments: packets in decode order with their presentation times, never decoded.
+      --  AVC across fragments: packets in decode order with their presentation times, not decoded here.
       for Moov_Samples in Boolean loop
          declare
             Fix   : constant F4.Fixture :=
@@ -733,7 +733,8 @@ package body Fragment_Tests is
             Check_Status (Final, End_Of_Stream, Label & ": read");
             Compare (Fix, Got, Label);
             Check (Info.Tracks (1).Codec = AVC
-                   and then Info.Tracks (1).Support = Unsupported_Codec, Label & ": AVC, not decoded");
+                   and then Info.Tracks (1).Support = (if Build_Options.With_AVC then Ok else Unsupported_Codec),
+                   Label & ": AVC");
             for G of Got loop
                if G.Info.Track = 1 then
                   Video.Append (G);

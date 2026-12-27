@@ -1,0 +1,551 @@
+with Ada.Streams;
+package body Videolib.Internal.Codecs.AVC_Entropy is
+
+   use type Ada.Streams.Stream_Element_Offset;
+
+   use AVC_Tables;
+   use type AVC_Syntax.Bit_Source;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  Look-up tables, built once from the tables of the Recommendation.
+
+   type Transition_Table is array (Context_State) of Context_State;
+
+   After_MPS : constant Transition_Table :=
+     [for S in Context_State => (if S / 2 >= 62 then S else S + 2)];
+
+   function LPS_Successor (S : Context_State) return Context_State is
+      State : constant Natural := Natural (S / 2);
+      MPS   : constant Natural := Natural (S mod 2);
+   begin
+      return Context_State (Next_State_LPS (State) * 2 + (if State = 0 then 1 - MPS else MPS));
+   end LPS_Successor;
+
+   After_LPS : constant Transition_Table := [for S in Context_State => LPS_Successor (S)];
+
+   type Range_Row is array (Natural range 0 .. 3) of Unsigned_8;
+   type Range_Table is array (Context_State) of Range_Row;
+
+   LPS_Span : constant Range_Table :=
+     [for S in Context_State => [for Q in 0 .. 3 => Unsigned_8 (LPS_Range (Natural (S / 2), Q))]];
+
+   --  The shift that brings an LPS range back to 256 .. 510.
+   type Shift_Table is array (Natural range 0 .. 255) of Natural range 0 .. 8;
+   function Shift_For (Span : Natural) return Natural is
+     (if Span >= 128 then 1 elsif Span >= 64 then 2 elsif Span >= 32 then 3 elsif Span >= 16 then 4
+      elsif Span >= 8 then 5 elsif Span >= 4 then 6 elsif Span >= 2 then 7 else 8);
+   Normal_Shift : constant Shift_Table := [for S in 0 .. 255 => Shift_For (S)];
+
+   --  A symbol and the length of its code; 0 bits means that no code begins so.
+   type Symbol is record
+      Bits     : Natural range 0 .. 16 := 0;
+      Total    : Natural range 0 .. 16 := 0;
+      Trailing : Natural range 0 .. 3 := 0;
+   end record;
+
+   function Code_Length (Code : Code_Word) return Natural is
+      Length : Natural := 0;
+   begin
+      while Length < Code'Length and then Code (Length + 1) /= ' ' loop
+         Length := Length + 1;
+      end loop;
+      return Length;
+   end Code_Length;
+
+   --  coeff_token codes have at most three bits after their first 1: index them by the number of leading
+   --  zeros and those bits.
+   type Token_Table is array (Token_Class, Natural range 0 .. 127) of Symbol;
+
+   function Build_Tokens return Token_Table is
+      Result : Token_Table;
+
+      function Matches (Code : Code_Word; Index : Natural) return Boolean is
+         Zeros : constant Natural := Index / 8;
+         Text  : String (1 .. 20) := [others => '0'];
+         Size  : constant Natural := Code_Length (Code);
+      begin
+         Text (Zeros + 1) := '1';
+         for B in 0 .. 2 loop
+            Text (Zeros + 2 + B) := (if (Index / 2 ** (2 - B)) mod 2 = 1 then '1' else '0');
+         end loop;
+         return Size > 0 and then Text (1 .. Size) = Code (1 .. Size);
+      end Matches;
+   begin
+      for Class in Token_Class loop
+         for Index in 0 .. 127 loop
+            for Total in 0 .. 16 loop
+               for Trailing in 0 .. 3 loop
+                  if Matches (Coeff_Token (Class, Total, Trailing), Index) then
+                     Result (Class, Index) :=
+                       (Bits     => Code_Length (Coeff_Token (Class, Total, Trailing)),
+                        Total    => Total,
+                        Trailing => Trailing);
+                  end if;
+               end loop;
+            end loop;
+         end loop;
+      end loop;
+      return Result;
+   end Build_Tokens;
+
+   Tokens : constant Token_Table := Build_Tokens;
+
+   --  Codes of at most Depth bits, indexed by the next Depth bits.
+   function Prefix_Matches (Code : Code_Word; Index : Natural; Depth : Positive) return Boolean is
+      Size  : constant Natural := Code_Length (Code);
+      Value : Natural := 0;
+   begin
+      for I in 1 .. Size loop
+         Value := Value * 2 + (if Code (I) = '1' then 1 else 0);
+      end loop;
+      return Size > 0 and then Index / 2 ** (Depth - Size) = Value;
+   end Prefix_Matches;
+
+   type Short_Symbol is record
+      Bits  : Natural range 0 .. 9 := 0;
+      Value : Natural range 0 .. 15 := 0;
+   end record;
+
+   type Zeros_Table is array (Positive range 1 .. 15, Natural range 0 .. 511) of Short_Symbol;
+   type Chroma_Zeros_Table is array (Positive range 1 .. 3, Natural range 0 .. 7) of Short_Symbol;
+   type Run_Table is array (Positive range 1 .. 6, Natural range 0 .. 7) of Short_Symbol;
+
+   function Build_Zeros return Zeros_Table is
+      Result : Zeros_Table;
+   begin
+      for Total in 1 .. 15 loop
+         for Index in 0 .. 511 loop
+            for Zeros in 0 .. 15 loop
+               if Prefix_Matches (Total_Zeros (Total, Zeros), Index, 9) then
+                  Result (Total, Index) := (Code_Length (Total_Zeros (Total, Zeros)), Zeros);
+               end if;
+            end loop;
+         end loop;
+      end loop;
+      return Result;
+   end Build_Zeros;
+
+   function Build_Chroma_Zeros return Chroma_Zeros_Table is
+      Result : Chroma_Zeros_Table;
+   begin
+      for Total in 1 .. 3 loop
+         for Index in 0 .. 7 loop
+            for Zeros in 0 .. 3 loop
+               if Prefix_Matches (Chroma_Total_Zeros (Total, Zeros), Index, 3) then
+                  Result (Total, Index) := (Code_Length (Chroma_Total_Zeros (Total, Zeros)), Zeros);
+               end if;
+            end loop;
+         end loop;
+      end loop;
+      return Result;
+   end Build_Chroma_Zeros;
+
+   function Build_Runs return Run_Table is
+      Result : Run_Table;
+   begin
+      for Left in 1 .. 6 loop
+         for Index in 0 .. 7 loop
+            for Run in 0 .. 6 loop
+               if Prefix_Matches (Run_Before (Left, Run), Index, 3) then
+                  Result (Left, Index) := (Code_Length (Run_Before (Left, Run)), Run);
+               end if;
+            end loop;
+         end loop;
+      end loop;
+      return Result;
+   end Build_Runs;
+
+   Zeros_Codes        : constant Zeros_Table := Build_Zeros;
+   Chroma_Zeros_Codes : constant Chroma_Zeros_Table := Build_Chroma_Zeros;
+   Run_Codes          : constant Run_Table := Build_Runs;
+
+   function Leading_Zeros (Value : Unsigned_32) return Natural is
+      V     : Unsigned_32 := Value;
+      Count : Natural := 0;
+   begin
+      if V = 0 then
+         return 32;
+      end if;
+      for Step in reverse 0 .. 4 loop
+         if Shift_Right (V, 32 - 2 ** Step) = 0 then
+            Count := Count + 2 ** Step;
+            V := Shift_Left (V, 2 ** Step);
+         end if;
+      end loop;
+      return Count;
+   end Leading_Zeros;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  The arithmetic decoder.
+
+   procedure Set_Contexts (D : in out Arithmetic_Decoder; Column : Init_Column; QP : Natural) is
+
+      function Initial (V : Context_Values) return Context_State is
+         --  Equation 9-5; the shift rounds down.
+         Product : constant Integer := V.M * QP;
+         Pre     : constant Integer :=
+           Integer'Max (1, Integer'Min (126, (Product - Product mod 16) / 16 + V.N));
+      begin
+         return Context_State (if Pre <= 63 then (63 - Pre) * 2 else (Pre - 64) * 2 + 1);
+      end Initial;
+   begin
+      for I in Low_Context loop
+         D.States (I) := Initial (Low_Contexts (Column, I));
+      end loop;
+      for I in High_Context loop
+         D.States (I) := Initial (High_Contexts (Column, I));
+      end loop;
+   end Set_Contexts;
+
+   procedure Refill (D : in out Arithmetic_Decoder) is
+   begin
+      while D.Fill <= 40 loop
+         if D.Next <= D.Last then
+            D.Value := Shift_Left (D.Value, 8) or Unsigned_64 (D.Data (D.Next));
+            D.Next := D.Next + 1;
+         else
+            D.Value := Shift_Left (D.Value, 8);
+            D.Beyond := D.Beyond + 1;
+         end if;
+         D.Fill := D.Fill + 8;
+      end loop;
+   end Refill;
+
+   procedure Start (D : in out Arithmetic_Decoder; Source : AVC_Syntax.Bit_Source) is
+   begin
+      D.Data := Source.Data;
+      D.Next := Source.First + Byte_Offset (Source.Position / 8);
+      D.Last := Source.First + Byte_Offset (Source.Stop / 8);
+      D.Beyond := 0;
+      D.Span := 510;
+      D.Value := 0;
+      for I in 1 .. 2 loop
+         D.Value := Shift_Left (D.Value, 8);
+         if D.Next <= D.Last then
+            D.Value := D.Value or Unsigned_64 (D.Data (D.Next));
+            D.Next := D.Next + 1;
+         else
+            D.Beyond := D.Beyond + 1;
+         end if;
+      end loop;
+      D.Fill := 7;
+      Refill (D);
+   end Start;
+
+   function Consumed (D : Arithmetic_Decoder; Source : AVC_Syntax.Bit_Source) return Natural_64 is
+     (Natural_64 (D.Next - Source.First) * 8 + Natural_64 (D.Beyond) * 8 - Natural_64 (D.Fill));
+
+   function Decision (D : in out Arithmetic_Decoder; Context : Context_Index) return Natural is
+      State  : constant Context_State := D.States (Context);
+      LPS    : constant Natural := Natural (LPS_Span (State) ((D.Span / 64) mod 4));
+      Split  : constant Natural := D.Span - LPS;
+      Scaled : constant Unsigned_64 := Shift_Left (Unsigned_64 (Split), D.Fill);
+      Shift  : Natural;
+      Bin    : constant Natural := Natural (State mod 2);
+   begin
+      if D.Value < Scaled then
+         D.States (Context) := After_MPS (State);
+         if Split < 256 then
+            D.Span := Split * 2;
+            D.Fill := D.Fill - 1;
+            if D.Fill < 16 then
+               Refill (D);
+            end if;
+         else
+            D.Span := Split;
+         end if;
+         return Bin;
+      end if;
+      D.Value := D.Value - Scaled;
+      Shift := Normal_Shift (LPS);
+      D.Span := LPS * 2 ** Shift;
+      D.Fill := D.Fill - Shift;
+      D.States (Context) := After_LPS (State);
+      if D.Fill < 16 then
+         Refill (D);
+      end if;
+      return 1 - Bin;
+   end Decision;
+
+   function Bypass (D : in out Arithmetic_Decoder) return Natural is
+      Scaled : Unsigned_64;
+   begin
+      D.Fill := D.Fill - 1;
+      if D.Fill < 16 then
+         Refill (D);
+      end if;
+      Scaled := Shift_Left (Unsigned_64 (D.Span), D.Fill);
+      if D.Value >= Scaled then
+         D.Value := D.Value - Scaled;
+         return 1;
+      end if;
+      return 0;
+   end Bypass;
+
+   function Terminate_Bin (D : in out Arithmetic_Decoder) return Boolean is
+   begin
+      D.Span := D.Span - 2;
+      if D.Value >= Shift_Left (Unsigned_64 (D.Span), D.Fill) then
+         --  The engine stops here, or starts again after pcm samples.
+         return True;
+      end if;
+      if D.Span < 256 then
+         D.Span := D.Span * 2;
+         D.Fill := D.Fill - 1;
+         if D.Fill < 16 then
+            Refill (D);
+         end if;
+      end if;
+      return False;
+   end Terminate_Bin;
+
+   ---------------------------------------------------------------------------------------------------------------
+
+   type Category_Offsets is array (Block_Category) of Context_Index;
+   --  Tables 9-34 and 9-40 together.
+   Significant_Base : constant Category_Offsets := [105, 105 + 15, 105 + 29, 105 + 44, 105 + 47, 402];
+   Last_Base        : constant Category_Offsets := [166, 166 + 15, 166 + 29, 166 + 44, 166 + 47, 417];
+   Level_Base       : constant Category_Offsets := [227, 227 + 10, 227 + 20, 227 + 30, 227 + 39, 426];
+
+   type Category_Sizes is array (Block_Category) of Positive;
+   Sizes : constant Category_Sizes := [16, 15, 16, 4, 15, 64];
+
+   procedure Read_Block (D : in out Arithmetic_Decoder; Category : Block_Category; Block : out Coefficient_Block)
+   is
+      Size        : constant Positive := Sizes (Category);
+      Significant : constant Context_Index := Significant_Base (Category);
+      Last        : constant Context_Index := Last_Base (Category);
+      Base        : constant Context_Index := Level_Base (Category);
+      Count       : Natural range 0 .. 64 := 0;
+      Ones        : Natural := 0;
+      Greater     : Natural := 0;
+      Ended       : Boolean := False;
+   begin
+      --  The significance map (7.3.5.3.3).
+      if Category = Luma_8x8 then
+         for I in 0 .. Size - 2 loop
+            if Decision (D, Significant + Significant_8x8 (I)) = 1 then
+               Count := Count + 1;
+               Block.Positions (Count) := I;
+               if Decision (D, Last + Last_8x8 (I)) = 1 then
+                  Ended := True;
+                  exit;
+               end if;
+            end if;
+         end loop;
+      else
+         for I in 0 .. Size - 2 loop
+            if Decision (D, Significant + I) = 1 then
+               Count := Count + 1;
+               Block.Positions (Count) := I;
+               if Decision (D, Last + I) = 1 then
+                  Ended := True;
+                  exit;
+               end if;
+            end if;
+         end loop;
+      end if;
+      if not Ended then
+         Count := Count + 1;
+         Block.Positions (Count) := Size - 1;
+      end if;
+      Block.Count := Count;
+
+      --  The levels, last first (9.3.3.1.3 for the contexts, 9.3.2.3 for the binarization: UEG0, uCoff 14).
+      for K in reverse 1 .. Count loop
+         declare
+            First    : constant Natural := (if Greater > 0 then 0 else Natural'Min (4, 1 + Ones));
+            Others_Context : constant Context_Index :=
+              Base + 5 + Natural'Min ((if Category = Chroma_DC then 3 else 4), Greater);
+            Value    : Natural := 0;
+            Exponent : Natural := 0;
+         begin
+            if Decision (D, Base + First) = 0 then
+               Ones := Ones + 1;
+            else
+               Value := 1;
+               while Value < 14 and then Decision (D, Others_Context) = 1 loop
+                  Value := Value + 1;
+               end loop;
+               if Value = 14 then
+                  while Exponent < 22 and then Bypass (D) = 1 loop
+                     Value := Value + 2 ** Exponent;
+                     Exponent := Exponent + 1;
+                  end loop;
+                  for B in reverse 0 .. Exponent - 1 loop
+                     Value := Value + Bypass (D) * 2 ** B;
+                  end loop;
+               end if;
+               Greater := Greater + 1;
+            end if;
+            Block.Levels (K) := (if Bypass (D) = 1 then -(Value + 1) else Value + 1);
+         end;
+      end loop;
+   end Read_Block;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  CAVLC.
+
+   procedure Read_Block
+     (Source  : in out AVC_Syntax.Bit_Source;
+      Size    : Positive;
+      Context : Natural;
+      Block   : out Coefficient_Block)
+   is
+      use AVC_Syntax;
+      Bits        : Unsigned_32 := Peek (Source);
+      Total       : Coefficient_Total;
+      Trailing    : Natural range 0 .. 3;
+      Suffix_Size : Natural range 0 .. 6;
+      Zeros_Left  : Natural;
+      Position    : Integer;
+   begin
+      Block.Count := 0;
+
+      --  coeff_token (9.2.1).
+      if Size > 4 and then Context >= 8 then
+         declare
+            Code : constant Natural := Natural (Shift_Right (Bits, 26));
+         begin
+            Skip (Source, 6);
+            if Code = 3 then
+               Total := 0;
+               Trailing := 0;
+            else
+               Total := Code / 4 + 1;
+               Trailing := Code mod 4;
+               if Trailing > Total then
+                  Source.Failed := True;
+               end if;
+            end if;
+         end;
+      elsif Size = 4 and then Shift_Right (Bits, 25) = 0 then
+         --  The one code without a 1.
+         Skip (Source, 7);
+         Total := 4;
+         Trailing := 3;
+      else
+         declare
+            Class : constant Token_Class :=
+              (if Size = 4 then 3 elsif Context < 2 then 0 elsif Context < 4 then 1 else 2);
+            Zeros : constant Natural := Leading_Zeros (Bits);
+         begin
+            if Zeros > 15 then
+               Source.Failed := True;
+               return;
+            end if;
+            declare
+               Token : Symbol renames
+                 Tokens (Class, Zeros * 8 + Natural (Shift_Right (Bits, 28 - Zeros) and 7));
+            begin
+               if Token.Bits = 0 then
+                  Source.Failed := True;
+                  return;
+               end if;
+               Skip (Source, Token.Bits);
+               Total := Token.Total;
+               Trailing := Token.Trailing;
+            end;
+         end;
+      end if;
+      if Total = 0 or else Source.Failed then
+         return;
+      elsif Total > Size then
+         Source.Failed := True;
+         return;
+      end if;
+
+      --  Levels, last first (9.2.2); Block.Levels (Total) is the first in the stream.
+      for I in 1 .. Trailing loop
+         Block.Levels (Total + 1 - I) := (if Read_Flag (Source) then -1 else 1);
+      end loop;
+      Suffix_Size := (if Total > 10 and then Trailing < 3 then 1 else 0);
+      for I in Trailing + 1 .. Total loop
+         Bits := Peek (Source);
+         declare
+            Prefix : constant Natural := Leading_Zeros (Bits);
+            Size_Of_Suffix : Natural;
+            Code   : Natural;
+            Level  : Integer;
+         begin
+            if Prefix > 24 then
+               Source.Failed := True;
+               return;
+            end if;
+            Skip (Source, Prefix + 1);
+            Size_Of_Suffix :=
+              (if Prefix = 14 and then Suffix_Size = 0 then 4 elsif Prefix >= 15 then Prefix - 3 else Suffix_Size);
+            Code := Natural'Min (15, Prefix) * 2 ** Suffix_Size + Read (Source, Size_Of_Suffix);
+            if Prefix >= 15 and then Suffix_Size = 0 then
+               Code := Code + 15;
+            end if;
+            if Prefix >= 16 then
+               Code := Code + 2 ** (Prefix - 3) - 4_096;
+            end if;
+            if I = Trailing + 1 and then Trailing < 3 then
+               Code := Code + 2;
+            end if;
+            Level := (if Code mod 2 = 0 then (Code + 2) / 2 else -((Code + 1) / 2));
+            Block.Levels (Total + 1 - I) := Level;
+            if Suffix_Size = 0 then
+               Suffix_Size := 1;
+            end if;
+            if abs Level > 3 * 2 ** (Suffix_Size - 1) and then Suffix_Size < 6 then
+               Suffix_Size := Suffix_Size + 1;
+            end if;
+         end;
+      end loop;
+
+      --  Runs of zeros (9.2.3).
+      if Total = Size then
+         Zeros_Left := 0;
+      else
+         Bits := Peek (Source);
+         declare
+            Code : constant Short_Symbol :=
+              (if Size = 4 then Chroma_Zeros_Codes (Total, Natural (Shift_Right (Bits, 29)))
+               else Zeros_Codes (Total, Natural (Shift_Right (Bits, 23))));
+         begin
+            if Code.Bits = 0 or else Code.Value + Total > Size then
+               Source.Failed := True;
+               return;
+            end if;
+            Skip (Source, Code.Bits);
+            Zeros_Left := Code.Value;
+         end;
+      end if;
+      Position := Zeros_Left + Total - 1;
+      for I in reverse 1 .. Total loop
+         Block.Positions (I) := Position;
+         if I > 1 and then Zeros_Left > 0 then
+            Bits := Peek (Source);
+            declare
+               Run : Natural;
+            begin
+               if Zeros_Left > 6 and then Shift_Right (Bits, 29) = 0 then
+                  --  Runs of 7 to 14: 3 to 10 zeros, then a 1.
+                  Run := Leading_Zeros (Bits) + 4;
+                  Skip (Source, Run - 3);
+               elsif Zeros_Left > 6 then
+                  Run := 7 - Natural (Shift_Right (Bits, 29));
+                  Skip (Source, 3);
+               else
+                  Run := Run_Codes (Zeros_Left, Natural (Shift_Right (Bits, 29))).Value;
+                  Skip (Source, Run_Codes (Zeros_Left, Natural (Shift_Right (Bits, 29))).Bits);
+               end if;
+               if Run > Zeros_Left then
+                  Source.Failed := True;
+                  return;
+               end if;
+               Zeros_Left := Zeros_Left - Run;
+               Position := Position - Run;
+            end;
+         end if;
+         Position := Position - 1;
+      end loop;
+      if not Source.Failed then
+         Block.Count := Total;
+      end if;
+   end Read_Block;
+
+end Videolib.Internal.Codecs.AVC_Entropy;

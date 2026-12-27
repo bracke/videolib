@@ -2,6 +2,7 @@ with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Exceptions;
 with Ada.Streams.Stream_IO;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Unchecked_Deallocation;
 with Videolib.Decoders;
@@ -13,6 +14,7 @@ with Videolib.Readers;
 with Videolib.Readers.Testing;
 with Videolib.Sources;
 with Videolib.Tracks;
+with Videolib.Testing.Build_Options;
 with Videolib.Testing.Support;
 with Videolib_Fixtures.Catalogue;
 with Videolib_Fixtures.MP4.Fragments;
@@ -72,7 +74,9 @@ package body Videolib.Testing.Test_Robustness is
          Start_Search (Search, Path, "*", [Ordinary_File => True, others => False]);
          while More_Entries (Search) loop
             Get_Next_Entry (Search, Item);
-            if Wanted (Simple_Name (Item)) and then Size (Item) <= Max_Seed then
+            if Wanted (Simple_Name (Item)) and then Size (Item) <= Max_Seed
+              and then (Build_Options.With_AVC or else Ada.Strings.Fixed.Index (Simple_Name (Item), "_avc_") = 0)
+            then
                Result.Append (Seed'(To_Unbounded_String (Simple_Name (Item)), Load (Full_Name (Item))));
             end if;
          end loop;

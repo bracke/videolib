@@ -12,6 +12,7 @@ with Videolib.Readers.Testing;
 with Videolib.Sources;
 with Videolib.Thumbnails;
 with Videolib.Tracks;
+with Videolib.Testing.Build_Options;
 with Videolib.Testing.Support;
 with Videolib_Fixtures.AVI;
 with Videolib_Fixtures.Matroska;
@@ -171,7 +172,9 @@ package body Videolib.Testing.Test_Recognition is
       begin
          Check (Got.Codec = Codec, Tag & " is " & Codec_Image (Got.Codec));
          Check (Ada.Strings.Unbounded.To_String (Got.Codec_Tag) = Tag, Tag & " is kept as the codec tag");
-         if Codec in AVC | HEVC | AV1 | MPEG4_Part2 | MPEG1_Video | MPEG2_Video | Other_Video then
+         if Codec = AVC and then Build_Options.With_AVC then
+            Check (Got.Support = Ok, Tag & " is supported in this build");
+         elsif Codec in AVC | HEVC | AV1 | MPEG4_Part2 | MPEG1_Video | MPEG2_Video | Other_Video then
             Check (Got.Support /= Ok, Tag & " is not advertised as supported");
          end if;
       end Video;
@@ -286,9 +289,9 @@ package body Videolib.Testing.Test_Recognition is
       R : Videolib.Readers.Reader;
       S : Status_Code;
    begin
-      Refused (File ([1 => (Compression => "H264", others => <>)]), Unsupported_Codec, "AVC");
-      Refused (File ([(Compression => "H264", others => <>), (Kind => Audio, others => <>)]), Unsupported_Codec,
-               "AVC with playable sound");
+      Refused (File ([1 => (Compression => "HEVC", others => <>)]), Unsupported_Codec, "HEVC");
+      Refused (File ([(Compression => "HEVC", others => <>), (Kind => Audio, others => <>)]), Unsupported_Codec,
+               "HEVC with playable sound");
       Refused (File ([1 => (Kind => Audio, others => <>)]), Unsupported_Codec, "sound only");
       Refused (File ([1 => (RGB => True, Bit_Count => 8, others => <>)]), Unsupported_Feature, "8-bit RGB");
       declare
@@ -305,10 +308,10 @@ package body Videolib.Testing.Test_Recognition is
       end;
       --  One playable video track is enough; the default selection takes it and the others are described.
       Videolib.Readers.Open_Memory
-        (R, File ([(Compression => "H264", others => <>), (others => <>),
+        (R, File ([(Compression => "HEVC", others => <>), (others => <>),
                    (Kind => Audio, Format_Tag => 16#1234#, others => <>)]),
          Videolib.Readers.Default_Options, Defaults, S);
-      Check_Status (S, Ok, "a playable track beside AVC");
+      Check_Status (S, Ok, "a playable track beside HEVC");
       declare
          Info : constant Videolib.Metadata.Media_Info := Videolib.Readers.Inspect (R);
       begin

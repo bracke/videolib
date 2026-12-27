@@ -7,7 +7,6 @@ with "giflib";
 --  (plan section 1.1); the release mode only raises the optimisation level.
 library project Videolib is
    for Languages use ("Ada");
-   for Source_Dirs use ("src");
 
    type Library_Kind_Type is ("static", "static-pic", "relocatable");
    Library_Kind : Library_Kind_Type := external ("VIDEOLIB_LIBRARY_KIND", "static");
@@ -15,8 +14,21 @@ library project Videolib is
    type Build_Mode_Type is ("validation", "release", "coverage");
    Build_Mode : Build_Mode_Type := external ("VIDEOLIB_BUILD_MODE", "validation");
 
-   for Object_Dir use "obj/" & Build_Mode & "/" & Library_Kind;
-   for Library_Dir use "lib/" & Build_Mode & "/" & Library_Kind;
+   --  "disabled" leaves the AVC (H.264) decoder out: the format may be covered by patents, for which this library
+   --  grants no licence (docs/CODEC_REVIEW.md).
+   type AVC_Type is ("enabled", "disabled");
+   AVC : AVC_Type := external ("VIDEOLIB_AVC", "enabled");
+
+   case AVC is
+      when "enabled" =>
+         for Source_Dirs use ("src", "src/avc");
+         for Object_Dir use "obj/" & Build_Mode & "/" & Library_Kind;
+         for Library_Dir use "lib/" & Build_Mode & "/" & Library_Kind;
+      when "disabled" =>
+         for Source_Dirs use ("src", "src/avc_off");
+         for Object_Dir use "obj/no_avc/" & Build_Mode & "/" & Library_Kind;
+         for Library_Dir use "lib/no_avc/" & Build_Mode & "/" & Library_Kind;
+   end case;
    for Library_Name use "videolib";
    for Library_Kind use Library_Kind;
    for Create_Missing_Dirs use "True";

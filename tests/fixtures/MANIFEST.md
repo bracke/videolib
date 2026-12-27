@@ -76,12 +76,12 @@ decision of 2026-12-25 (first taken for M11), `tools/bin/make_interop_samples` w
 `Videolib_Fixtures.Interop.Raw_Frames` (closed-form formulas) as raw video and has FFmpeg 6.1.1 encode and
 multiplex them once (`-threads 1 -fflags +bitexact -flags:v +bitexact`; MJPEG `-q:v 2`; VP8 `libvpx -b:v 400k
 -deadline good -cpu-used 0 -auto-alt-ref 0 -lag-in-frames 0 -g 2`; VP9 `libvpx-vp9 -lossless 1 -deadline good
--cpu-used 4 -auto-alt-ref 0 -lag-in-frames 0 -row-mt 0 -g 2`; the exact arguments of each file follow from its
-case in `tests/src/shared/videolib_fixtures-interop.adb`). The outputs are committed with their SHA-256;
+-cpu-used 4 -auto-alt-ref 0 -lag-in-frames 0 -row-mt 0 -g 2`; AVC `libx264 -profile:v high -preset slow -crf 20
+-g 4 -b_strategy 0`, with `-bf 2` except in AVI; the exact arguments of each file follow from its case in `tests/src/shared/videolib_fixtures-interop.adb`). The outputs are committed with their SHA-256;
 rerunning the tool reproduces them byte for byte. The oracle of a lossless case is the source; of MJPEG, a PSNR
 of at least 38 dB per plane against the source (JPEG decoders may differ within the standard's accuracy); of
-VP8, the per-frame MD5 of FFmpeg's own decoder, pinned in the case table (VP8 reconstruction is exact by
-RFC 6386). FFmpeg is never run by the tests; `check_all` runs only `make_interop_samples --check`. The frames
+VP8 and AVC, the per-frame MD5 of FFmpeg's own decoder, pinned in the case table (their reconstruction is exact
+by RFC 6386 and Rec. ITU-T H.264). FFmpeg is never run by the tests; `check_all` runs only `make_interop_samples --check`. The frames
 are this project's (MIT); the files contain no FFmpeg code, only its writers' "Lavf" application strings.
 
 | Fixture | Bytes | SHA-256 | Content | Licence |
@@ -102,6 +102,10 @@ are this project's (MIT); the files contain no FFmpeg code, only its writers' "L
 | mp4_vp9_lossless_32x24.mp4 | 1552 | 6191e08f3ce9fdeddaec1b4de513834d405d6285effe6414b2c53a155a524876 | VP9 lossless in MP4, yuv420p source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
 | mov_mjpeg_32x24.mov | 1797 | 489e9f1fa5829b498623b1c0f9dfdef569321122ddc28973d128a92936126d5b | Motion JPEG in QuickTime, yuvj420p source, 32x24, 4 frames, oracle: PSNR | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
 | mov_rgb24_32x24.mov | 9909 | 8e6f944ddecefa14fad8b8f3a4dbdd8a54ed0deafabb1f2395b460badda4904b | raw video in QuickTime, rgb24 source, 32x24, 4 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avi_avc_32x24.avi | 6542 | 3e5fa835dee75ae5240a1109acd922f08ff3749d56de389b1ee1d121641263ba | AVC High profile in AVI, yuv420p source, 32x24, 4 frames, oracle: FFmpeg decoder MD5 | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_avc_32x24.mkv | 1376 | 2b4f382d02cec80ecdb82e3e27722569aeb282dae7bea737295b4365be2c769e | AVC High profile in Matroska, yuv420p source, 32x24, 4 frames, oracle: FFmpeg decoder MD5 | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| mp4_avc_32x24.mp4 | 1667 | 3d9f7e52b7e9b8555be6786d07e8dd07ba7e6babb49b50eaf616cee27904c1bc | AVC High profile in MP4, yuv420p source, 32x24, 4 frames, oracle: FFmpeg decoder MD5 | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| mov_avc_32x24.mov | 1618 | e8846b33cf96022a3fbbe18c08389573666c88bd1bfdc40cfc1bc37725149801 | AVC High profile in QuickTime, yuv420p source, 32x24, 4 frames, oracle: FFmpeg decoder MD5 | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
 
 ## Audio interoperability samples (committed, tests/fixtures/interop/audio/)
 
