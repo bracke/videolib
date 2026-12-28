@@ -787,7 +787,7 @@ Tasks:
 1. Simple and Advanced Simple Profile: I, P, B and S(GMC) pictures, quarter-sample motion, both quantization methods, AC/DC prediction, data partitioning and reversible VLC, resync markers, interlaced tools.
 2. H.263 baseline and the annexes that files use, Sorenson H.263 for FLV (M28) included.
 3. AVI practice: packed B pictures and their placeholder frames, FourCC variants (`XVID`, `DIVX`, `DX50`, `FMP4`), the user-data marks of encoders whose known errors change the reconstruction.
-4. DivX 3 (`DIV3`, Microsoft MPEG-4 v3) has no public specification: owner's decision on a source, otherwise refused.
+4. DivX 3 (`DIV3`, Microsoft MPEG-4 v3) and its older versions: no public specification; written after reading FFmpeg's source (owner decision 2026-12-28).
 
 Acceptance:
 - M23-01: Simple and Advanced Simple conformance streams exact within the standard's IDCT tolerance.
@@ -1147,7 +1147,7 @@ An implementation agent may not weaken requirements, fake test runs, replace exp
 | GUI/backend dependency creep | No GUI or OS codec calls in core; application-owned rendering. |
 | Platform differences | Cross-platform actual gates and no claim without evidence. |
 | Extensions that need a driver, a network or write access | Crates of their own (M33 to M38); each exception to §1.1 is decided by the owner before the work starts and is limited to that crate. |
-| Formats without a public specification (DivX 3, VP6, WMV 7/8, WMA, parts of TrueHD) | Owner decides whether an existing decoder's source may be read; otherwise refused with the reason. |
+| Formats without a public specification (DivX 3, VP6, WMV 7/8, WMA, parts of TrueHD) | Owner decision 2026-12-28: the source of open decoders may be read where no specification is freely available; no code is copied, and each use is recorded in STANDARDS.md. |
 | Later codec scope | M20 and M21 require separate concrete subtool plans, not proof of implemented functionality. |
 
 ## 14. Definition of done

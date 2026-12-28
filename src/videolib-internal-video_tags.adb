@@ -1,0 +1,63 @@
+with Ada.Characters.Handling;
+
+package body Videolib.Internal.Video_Tags is
+
+   function Codec_Of (Tag : String) return Codec_Id is
+      subtype Code is String (1 .. 4);
+      --  MPEG-4 without a name, as a number.
+      Numeric_Tag : constant String := [Character'Val (4), Character'Val (0), Character'Val (0)];
+      Upper : constant Code := Ada.Characters.Handling.To_Upper (Tag);
+   begin
+      if Upper = "MJPG" then
+         return MJPEG;
+      elsif Upper in "H264" | "X264" | "AVC1" | "DAVC" then
+         return AVC;
+      elsif Upper in "XVID" | "DIVX" | "DX50" | "FMP4" | "MP4V" | "MP4S" | "M4S2" | "ZMP4" | "DIV1" | "BLZ0" | "UMP4"
+                   | "WV1F" | "SEDG" | "RMP4" | "3IV2" | "WAWV" | "FFDS" | "FVFW" | "DCOD" | "MVXM" | "PM4V" | "SMP4"
+                   | "DXGM" | "VIDM" | "M4T3" | "GEOX" | "HDX4" | "DM4V" | "DMK2" | "DYM4" | "DIGI" | "EPHV" | "EM4A"
+                   | "M4CC" | "SN40" | "VSPX" | "ULDX" | "GEOV" | "SIPP" | "SM4V" | "XVIX" | "DREX" | "QMP4" | "PLV1"
+                   | "GLV4" | "MNM4" | "GTM4"
+        or else Tag in Numeric_Tag & Character'Val (0) | Numeric_Tag & Character'Val (16)
+      then
+         return MPEG4_Part2;
+      elsif Upper in "H263" | "X263" | "T263" | "L263" | "M263" | "U263" | "I263" | "VX1K" | "ZYGO" | "LSVM" then
+         return H263;
+      elsif Upper in "FLV1" | "S263" then
+         return Sorenson_H263;
+      elsif Upper in "DIV3" | "DIV4" | "DIV5" | "DIV6" | "MP43" | "MPG3" | "DVX3" | "AP41" | "COL0" | "COL1" then
+         return MS_MPEG4_V3;
+      elsif Upper in "MP42" | "DIV2" then
+         return MS_MPEG4_V2;
+      elsif Upper in "MPG4" | "MP41" then
+         return MS_MPEG4_V1;
+      elsif Upper = "VP80" then
+         return VP8;
+      elsif Upper = "VP90" then
+         return VP9;
+      elsif Upper = "FFV1" then
+         return FFV1;
+      elsif Upper = "MPG1" then
+         return MPEG1_Video;
+      elsif Upper in "MPG2" | "MPEG" then
+         return MPEG2_Video;
+      elsif Upper in "HEVC" | "H265" | "HEV1" then
+         return HEVC;
+      elsif Upper = "AV01" then
+         return AV1;
+      end if;
+      return Other_Video;
+   end Codec_Of;
+
+   function Tag_Of (Format : Videolib.Tracks.Byte_Vectors.Vector) return String is
+   begin
+      if Natural (Format.Length) < 40 then
+         return "";
+      end if;
+      return Tag : String (1 .. 4) do
+         for I in Tag'Range loop
+            Tag (I) := Character'Val (Format.Element (15 + I));
+         end loop;
+      end return;
+   end Tag_Of;
+
+end Videolib.Internal.Video_Tags;

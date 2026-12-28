@@ -27,7 +27,7 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M22 Audio decoding through audiolib | complete | M22-01..M22-04. Owner decision 2026-12-26: the core depends on audiolib and decodes audio tracks (`Videolib.Audio`, `Playback.Next_Audio_Samples`); PCM, FLAC, Vorbis, Opus and (2026-12-27) AAC (LC, Main, SSR and LTP), AC-3, Enhanced AC-3, ALAC, DTS (the core), MP3, MP2 and ADPCM with 67 FFmpeg-written samples (exact for PCM, FLAC and ALAC, the libopus, libvorbis and FFmpeg AAC, DTS, MP3 and MP2 decoders within 2**-14, its AC-3 decoders up to their noise), CodecDelay and DiscardPadding applied, decoder reset at each flush; MP4 and QuickTime seeks now start the other tracks at the sample covering the landing. Not decoded: HE-AAC (its AAC-LC part is, when signalled compatibly), DTS extensions; no sound output (the application's). `play_video --audio-wav`. |
 | M19 Release qualification | next | depends on M0–M13, M15–M18 and M22 (complete); M19-05 also needs the open distribution decisions closed (docs/CODEC_REVIEW.md). Not release-ready. |
 | M20 HEVC, M21 AV1 | post-0.1 | separately versioned |
-| M23 MPEG-4 Part 2 (Xvid, DivX), H.263 | planned, after 0.1 | older AVI files |
+| M23 MPEG-4 Part 2 (Xvid, DivX), H.263 | complete | M23-01..M23-04. MPEG-4 Simple and Advanced Simple profiles, H.263 with its annexes, Sorenson H.263, Microsoft MPEG-4 versions 1 to 3 (DivX 3), in AVI, Matroska, MP4 and QuickTime. ISO's own conformance streams are not used, because their download asks for the acceptance of a licence; the evidence is files made by FFmpeg and Xvid and files of FFmpeg's test suite |
 | M24 MPEG transport and program streams | planned, after 0.1 | television recordings, DVD and Blu-ray files |
 | M25 VP9 profiles 1 to 3, HDR | planned, after 0.1 | 10 and 12 bits, 4:4:4, tone mapping |
 | M26 Deinterlacing and filters | planned, after 0.1 |  |
@@ -46,5 +46,5 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M39 Scalable and 3D H.264 | planned, after 0.1 |  |
 
 M14 and M23 to M39 were planned by owner decision 2026-12-28: what FFmpeg, GStreamer and libVLC offer that videolib
-lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. Nothing of them is implemented. The plan suggests this order: M23, M14,
+lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. M23 is implemented, the others are not. The plan suggests this order: M23, M14,
 M24, M25, M26, M33, M31, M32, M27, M28, M29, M30, M34, M35, M36, M37, M38, M39.

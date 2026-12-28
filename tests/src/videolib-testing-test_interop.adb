@@ -17,6 +17,7 @@ with Videolib.Tracks;
 with Videolib.Testing.Build_Options;
 with Videolib.Testing.Support;
 with Videolib_Fixtures.Audio_Interop;
+with Videolib_Fixtures.Coded;
 with Videolib_Fixtures.External;
 with Videolib_Fixtures.FFV1;
 with Videolib_Fixtures.Interop;
@@ -292,8 +293,39 @@ package body Videolib.Testing.Test_Interop is
 
    --  Verified beyond the required matrix with only this project's generated fixtures: FFmpeg cannot put VP8
    --  in MP4, and no independent VP8-in-MP4 sample with clear terms is known (docs/FORMAT_SUPPORT.md). It has no
-   --  encoder for MPEG audio Layer I either; audiolib checks that decoder against the ISO streams.
-   Generated_Only : constant array (Positive range <>) of Binding := [(MP4, VP8), (Matroska, MP1)];
+   --  encoder for MPEG audio Layer I either; audiolib checks that decoder against the ISO streams. No encoder writes
+   --  Microsoft's first MPEG-4 any more: the pictures of the fetched AVI file are put into the other containers.
+   Generated_Only : constant array (Positive range <>) of Binding :=
+     [(MP4, VP8), (Matroska, MP1), (Matroska, MS_MPEG4_V1), (QuickTime, MS_MPEG4_V1)];
+
+   type Binding_Set is array (Container_Kind, Codec_Id) of Boolean;
+
+   --  The bindings of the files of Videolib_Fixtures.Coded, which FFmpeg wrote, as those files say themselves.
+   function Coded_Bindings return Binding_Set is
+      Result : Binding_Set := [others => [others => False]];
+   begin
+      for Item of Videolib_Fixtures.Coded.Cases loop
+         declare
+            Data  : Bytes_Access := Load ("fixtures/coded/" & Item.Name.all);
+            R     : Readers.Reader;
+            S     : Status_Code;
+            Found : Boolean := False;
+            Track : Videolib.Tracks.Track_Info;
+         begin
+            Readers.Open_Memory (R, Data.all, Readers.Default_Options, Defaults, S);
+            Check_Status (S, Ok, Item.Name.all & ": open");
+            if S = Ok then
+               Track := Videolib.Metadata.Find_Track (Readers.Inspect (R), Readers.Selected_Video (R), Found);
+               if Found then
+                  Result (Readers.Container (R), Track.Codec) := True;
+               end if;
+               Readers.Close (R);
+            end if;
+            Free (Data);
+         end;
+      end loop;
+      return Result;
+   end Coded_Bindings;
 
    --  The container and codec of an audio interop sample.
    function Audio_Binding (Item : Videolib_Fixtures.Audio_Interop.Case_Info) return Binding is
@@ -318,10 +350,12 @@ package body Videolib.Testing.Test_Interop is
       or else (for some Item of Videolib_Fixtures.Audio_Interop.Cases => Audio_Binding (Item) = B)
       or else (B = (Matroska, FFV1) and then Videolib_Fixtures.FFV1.Cases'Length > 0)
       or else (B = (IVF, VP8) and then Videolib_Fixtures.External.VP8_Files'Length > 0)
-      or else (B = (IVF, VP9) and then Videolib_Fixtures.External.VP9_Files'Length > 0));
+      or else (B = (IVF, VP9) and then Videolib_Fixtures.External.VP9_Files'Length > 0)
+      or else (B = (AVI, MS_MPEG4_V1) and then Videolib_Fixtures.External.Microsoft_Files'Length > 0));
 
    procedure Matrix_Reconciled (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
+      Coded : constant Binding_Set := Coded_Bindings;
    begin
       for B of Required loop
          Check (Caps.Binding_Support (B.Kind, B.Codec) = Caps.Verified,
@@ -336,9 +370,11 @@ package body Videolib.Testing.Test_Interop is
                begin
                   Check (Caps.Verified_Profile (Kind, Codec) /= "",
                          Kind'Image & "/" & Codec'Image & ": a verified profile");
-                  Check (Independent (B) or else (for some G of Generated_Only => G = B),
+                  Check (Independent (B) or else Coded (Kind, Codec)
+                         or else (for some G of Generated_Only => G = B),
                          Kind'Image & "/" & Codec'Image & ": verified without an independent sample");
-                  Check (not (Independent (B) and then (for some G of Generated_Only => G = B)),
+                  Check (not ((Independent (B) or else Coded (Kind, Codec))
+                              and then (for some G of Generated_Only => G = B)),
                          Kind'Image & "/" & Codec'Image & ": listed as generated only but has a sample");
                end;
             end if;

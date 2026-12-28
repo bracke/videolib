@@ -35,8 +35,8 @@ package Videolib.Formats is
 
    --  The file name extensions of the video files videolib reads, for file dialogs and file associations. They
    --  follow Videolib.Capabilities. Extensions of sound or subtitle files in the same containers (mka, m4a,
-   --  mks) and 3gp, whose video codecs are not decoded, are left out. A file with a listed extension may still
-   --  hold video that is not supported: Probe_File tells.
+   --  mks) are left out. A file with a listed extension may still hold video that is not supported: Probe_File
+   --  tells.
    --  @return The extensions, lower case without the dot, each once.
    function Supported_Extensions return Name_List;
 

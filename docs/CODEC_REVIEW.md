@@ -99,6 +99,17 @@ decoder, `Optional` without.
 | Test data | Eight committed samples of this project's own signal, encoded offline |
 | Owner's approval for distribution | **Open** |
 
+## MPEG-4 Part 2, H.263 and Microsoft MPEG-4
+
+| Question | Record |
+|---|---|
+| Source of the code | videolib, written in Ada: H.263 from ITU-T H.263 (01/2005); the others after reading FFmpeg's source, which is under the **LGPL 2.1 or later** (owner decision 2026-12-28), because no specification is freely available. No code was copied. The numbers of the code tables, which define the formats, were taken from that source; whether such tables are protected has not been examined |
+| In the default build | **Yes**, with no option to leave it out |
+| Patent licence included | **None** |
+| Patents | H.263 dates from 1996 and MPEG-4 Part 2 from 1999 to 2001, so patents of twenty years have mostly run out. Not checked for any country against the patent pool's list |
+| Test data | 30 committed files of this project's own pictures, encoded offline by FFmpeg and Xvid; six published files are fetched and not redistributed |
+| Owner's approval for distribution | **Open** |
+
 ## Other codecs
 
 The reviews of MJPEG, VP8, VP9, FFV1, GIF and the other audio codecs are not recorded yet; they are part of M19. HEVC and

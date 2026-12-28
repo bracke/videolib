@@ -166,7 +166,12 @@ is
    --  @enum HEVC H.265; recognised only.
    --  @enum AV1 AV1; recognised only.
    --  @enum Theora Theora; recognised only.
-   --  @enum MPEG4_Part2 MPEG-4 Part 2 visual; recognised only.
+   --  @enum MPEG4_Part2 MPEG-4 Part 2 visual (Xvid, DivX 4 and later).
+   --  @enum H263 H.263.
+   --  @enum Sorenson_H263 Sorenson H.263, the first video format of Flash.
+   --  @enum MS_MPEG4_V1 Microsoft MPEG-4 version 1.
+   --  @enum MS_MPEG4_V2 Microsoft MPEG-4 version 2.
+   --  @enum MS_MPEG4_V3 Microsoft MPEG-4 version 3 (DivX 3).
    --  @enum Other_Video Another recognised video codec.
    --  @enum PCM_Audio Uncompressed PCM audio.
    --  @enum AAC AAC audio.
@@ -190,7 +195,8 @@ is
    type Codec_Id is
      (Unknown_Codec,
       Raw_Video, MJPEG, GIF_Animation, FFV1, VP8, VP9, AVC, MPEG1_Video, MPEG2_Video,
-      HEVC, AV1, Theora, MPEG4_Part2, Other_Video,
+      HEVC, AV1, Theora, MPEG4_Part2, H263, Sorenson_H263, MS_MPEG4_V1, MS_MPEG4_V2, MS_MPEG4_V3,
+      Other_Video,
       PCM_Audio, AAC, MP3, MP2, MP1, Opus, Vorbis, FLAC, AC3, EAC3, ALAC, ADPCM, DTS, Other_Audio,
       Text_UTF8, WebVTT, Styled_Subtitle, Bitmap_Subtitle, Other_Subtitle);
 

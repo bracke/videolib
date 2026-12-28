@@ -1,4 +1,5 @@
 with Ada.Strings.Unbounded;
+with Videolib.Diagnostics;
 with Videolib.Internal.Audio_Lead;
 with Videolib.Internal.Packet_Bridge;
 with Videolib.Metadata;
@@ -388,6 +389,90 @@ package body Videolib.Seeking is
       Spent  : Spending;
       F      : Videolib.Frames.Frame;
       S      : Status_Code;
+
+      --  A frame came since the reader was placed.
+      Any    : Boolean := False;
+
+      --  Whether decoding failed for want of an earlier picture.
+      function Lacks_Reference return Boolean is
+         use type Videolib.Diagnostics.Diagnostic_Code;
+         List : constant Videolib.Diagnostics.Diagnostic_List := Videolib.Decoders.Diagnostics (Decoder);
+      begin
+         return (for some I in 1 .. List.Count =>
+                   List.Items (I).Code = Videolib.Diagnostics.Codec_Missing_Reference);
+      end Lacks_Reference;
+
+      --  Whether the point the reader found gave no picture up to the end of the file.
+      function Nothing_There return Boolean is
+      begin
+         return S = End_Of_Stream and then Mode /= Videolib.Readers.Next_Sync and then Placed.Sync_Time.Known;
+      end Nothing_There;
+
+      --  Whether the first frame is later than the target although the point was not. AVI knows only the order of
+      --  decoding: the B pictures after a key picture are shown before it and need the pictures before it.
+      function Late return Boolean is
+         Slack : constant := 1_000;
+      begin
+         if S /= Ok or else Mode not in Videolib.Readers.Exact_At_Or_After | Videolib.Readers.Nearest_Frame
+           or else not Placed.Sync_Time.Known or else Placed.Sync_Time.Value > Tick'Last - Slack
+         then
+            return False;
+         end if;
+         declare
+            Info : constant Videolib.Frames.Frame_Info := Videolib.Frames.Info (F);
+         begin
+            return Info.PTS.Known
+              and then TS.Compare (Info.PTS.Value, Info.Time_Base, Target, TS.Nanoseconds) > 0
+              and then TS.Compare
+                         (Info.PTS.Value, Info.Time_Base, Placed.Sync_Time.Value + Slack, TS.Nanoseconds) > 0;
+         end;
+      end Late;
+
+      --  Files exist that mark predicted pictures as random-access points. When decoding cannot start at the one the
+      --  reader found, go on to another: the next one for Next_Sync, the one before for Previous_Sync, and otherwise
+      --  back by twice the distance each time, because some files mark every picture. S is not Ok if there is none.
+      procedure Place_Again is
+         Old  : constant TS.Timestamp := Placed.Sync_Time;
+         From : Tick;
+      begin
+         S := Malformed;
+         if not Old.Known then
+            return;
+         end if;
+         case Mode is
+            when Videolib.Readers.Next_Sync =>
+               if Old.Value = Tick'Last then
+                  return;
+               end if;
+               From := Old.Value + 1;
+            when Videolib.Readers.Previous_Sync =>
+               From := Old.Value - 1;
+            when Videolib.Readers.Exact_At_Or_After | Videolib.Readers.Nearest_Frame =>
+               From := Old.Value - Tick'Max (1, Target - Old.Value);
+         end case;
+         if From < 0 and then Old.Value > 0 then
+            From := 0;
+         end if;
+         Videolib.Readers.Seek
+           (Reader, Videolib.Decoders.Track (Decoder), From,
+            (if Mode = Videolib.Readers.Next_Sync then Videolib.Readers.Next_Sync else Videolib.Readers.Previous_Sync),
+            Placed, S);
+         if S = Ok
+           and then (not Placed.Sync_Time.Known
+                     or else (if Mode = Videolib.Readers.Next_Sync then Placed.Sync_Time.Value <= Old.Value
+                              else Placed.Sync_Time.Value >= Old.Value))
+         then
+            S := Malformed;
+         end if;
+         if S = Ok then
+            Clear_Side_Packets (Item);
+            Item.Ended := False;
+            Result.Sync_Time := Placed.Sync_Time;
+            Videolib.Decoders.Reset (Decoder, S);
+         end if;
+      end Place_Again;
+
+      Failure : Status_Code;
    begin
       Frame := Videolib.Frames.Null_Frame;
       Result := (Requested => Target, others => <>);
@@ -433,6 +518,32 @@ package body Videolib.Seeking is
 
       loop
          Next_Frame (Item, Reader, Decoder, F, S, Spent, Bounds, Token);
+         while not Any and then ((S = Malformed and then Lacks_Reference) or else Nothing_There or else Late) loop
+            Failure := S;
+            Videolib.Frames.Release (F);
+            Place_Again;
+            if S = Ok then
+               Next_Frame (Item, Reader, Decoder, F, S, Spent, Bounds, Token);
+            elsif Failure = Ok then
+               --  No earlier point: what the first one gave is all there is.
+               Videolib.Readers.Seek
+                 (Reader, Videolib.Decoders.Track (Decoder), Target, Videolib.Readers.Previous_Sync, Placed, S);
+               if S = Ok then
+                  Clear_Side_Packets (Item);
+                  Item.Ended := False;
+                  Result.Sync_Time := Placed.Sync_Time;
+                  Videolib.Decoders.Reset (Decoder, S);
+               end if;
+               if S = Ok then
+                  Next_Frame (Item, Reader, Decoder, F, S, Spent, Bounds, Token);
+               end if;
+               exit;
+            else
+               S := (if S = End_Of_Stream and then Mode = Videolib.Readers.Next_Sync then S else Failure);
+               exit;
+            end if;
+         end loop;
+         Any := True;
          if S = End_Of_Stream then
             if Mode = Videolib.Readers.Nearest_Frame and then not Videolib.Frames.Is_Null (Frame) then
                --  Beyond the last frame: the last frame is the nearest.

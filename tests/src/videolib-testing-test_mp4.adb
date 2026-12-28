@@ -1891,13 +1891,13 @@ package body Videolib.Testing.Test_MP4 is
       Check (Container_Support (MP4) = Verified and then Container_Support (QuickTime) = Verified,
              "MP4 and QuickTime containers verified");
       Check (Is_Supported (MP4, MJPEG) and then Is_Supported (MP4, VP8) and then Is_Supported (MP4, VP9)
+             and then Is_Supported (MP4, MPEG4_Part2)
              and then Is_Supported (QuickTime, MJPEG) and then Is_Supported (QuickTime, Raw_Video),
              "verified bindings");
       Check (Is_Supported (MP4, AVC) = Build_Options.With_AVC
              and then Is_Supported (QuickTime, AVC) = Build_Options.With_AVC, "AVC claimed only when built in");
       Check (not Is_Supported (MP4, HEVC) and then not Is_Supported (MP4, AV1)
-             and then not Is_Supported (MP4, Raw_Video)
-             and then not Is_Supported (MP4, MPEG4_Part2), "no claim for codecs that are not decoded");
+             and then not Is_Supported (MP4, Raw_Video), "no claim for codecs that are not decoded");
    end AVC_Configuration_And_Claims;
 
    ------------------------------------------------------------------------------------------------------------

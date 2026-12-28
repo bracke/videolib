@@ -35,6 +35,12 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | avi | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| avi | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
+| avi | h263 | ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo; YUV420_8 |
+| avi | sorenson_h263 | I, P and disposable P pictures, all size codes, coefficients of 7 and 11 bits, deblocking flag accepted; YUV420_8 |
+| avi | ms_mpeg4_v1 | I and P pictures ('MPG4', 'MP41'); YUV420_8 |
+| avi | ms_mpeg4_v2 | I and P pictures, slices ('MP42', 'DIV2'); YUV420_8 |
+| avi | ms_mpeg4_v3 | I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others); YUV420_8 |
 | avi | pcm_audio | WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, A-law and mu-law (ITU-T G.711), and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib |
 | avi | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like |
 | avi | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; format tag 0x0055, chunks cut anywhere |
@@ -49,6 +55,12 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | matroska | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | matroska | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| matroska | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
+| matroska | h263 | ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo; YUV420_8 |
+| matroska | sorenson_h263 | I, P and disposable P pictures, all size codes, coefficients of 7 and 11 bits, deblocking flag accepted; YUV420_8 |
+| matroska | ms_mpeg4_v1 | I and P pictures ('MPG4', 'MP41'); YUV420_8 |
+| matroska | ms_mpeg4_v2 | I and P pictures, slices ('MP42', 'DIV2'); YUV420_8 |
+| matroska | ms_mpeg4_v3 | I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others); YUV420_8 |
 | matroska | pcm_audio | A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and float samples; A_MS/ACM with the PCM formats of AVI |
 | matroska | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; A_AAC with CodecDelay and DiscardPadding applied |
 | matroska | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; A_MPEG/L3 with CodecDelay and DiscardPadding applied |
@@ -69,6 +81,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | mp4 | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | mp4 | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| mp4 | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
+| mp4 | h263 | ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo; YUV420_8 |
 | mp4 | pcm_audio | ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib |
 | mp4 | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
 | mp4 | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; mp4a with an MPEG audio object type, which also covers Layer II |
@@ -81,6 +95,12 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | quicktime | raw_video | 'raw ' 24-bit RGB, rows padded to an even length |
 | quicktime | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | quicktime | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| quicktime | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
+| quicktime | h263 | ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo; YUV420_8 |
+| quicktime | sorenson_h263 | I, P and disposable P pictures, all size codes, coefficients of 7 and 11 bits, deblocking flag accepted; YUV420_8 |
+| quicktime | ms_mpeg4_v1 | I and P pictures ('MPG4', 'MP41'); YUV420_8 |
+| quicktime | ms_mpeg4_v2 | I and P pictures, slices ('MP42', 'DIV2'); YUV420_8 |
+| quicktime | ms_mpeg4_v3 | I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others); YUV420_8 |
 | quicktime | pcm_audio | sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order), alaw and ulaw (ITU-T G.711) via audiolib, 1 to 8 channels |
 | quicktime | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
 | quicktime | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; .mp3, or mp4a with an MPEG audio object type |
@@ -206,7 +226,8 @@ through `Videolib.Packets.Create`.
   `Unsupported_Feature` (`Mkv_Content_Encoding_Unsupported`); encryption is `Protected_Content`
   (`Mkv_Encrypted`). Tracks so marked deliver no packets.
 - Codecs: `V_UNCOMPRESSED` (ColourSpace I420, IYUV, YV12, YUY2, Y800, GREY), `V_MJPEG`, `V_VP8` (M12), `V_VP9`
-  (M15) and FFV1 as `V_FFV1` or `V_MS/VFW/FOURCC` 'FFV1' (M11) decode, and AVC (M13). AV1, MPEG-1/2, HEVC, MPEG-4 Part 2,
+  (M15) and FFV1 as `V_FFV1` or `V_MS/VFW/FOURCC` 'FFV1' (M11) decode, AVC (M13), and MPEG-4 Part 2, H.263 and Microsoft
+  MPEG-4 as `V_MPEG4/ISO/SP`, `V_MPEG4/ISO/ASP`, `V_MPEG4/MS/V3` or by their Windows header (M23). AV1, MPEG-1/2, HEVC,
   Theora and the audio and subtitle CodecIDs are mapped and
   their packets delivered, without claiming decode; unknown CodecIDs are `Unsupported_Codec`
   (`Mkv_Unknown_Codec`).
@@ -447,7 +468,9 @@ through `Videolib.Packets.Create`.
   FFmpeg's own decoder.
 - Every verified binding of the table above has such a sample except VP8 in MP4, which FFmpeg cannot write and
   for which no independent sample with clear terms is known: it stays verified by this project's generated
-  files and the M7-04 golden digests only. MPEG audio Layer I in Matroska has none either, because FFmpeg has no
+  files and the M7-04 golden digests only. The formats of M23 have theirs in tests/fixtures/coded/ (H.263 in MP4 as a
+  3GP file); Microsoft's first MPEG-4, which no encoder writes any more, has a fetched AVI file, whose pictures the
+  tests put into Matroska and QuickTime. MPEG audio Layer I in Matroska has none either, because FFmpeg has no
   encoder for it: generated frames check the container (M22-01), and audiolib checks its decoder against the ISO
   Layer I streams.
 

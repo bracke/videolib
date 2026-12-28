@@ -1,4 +1,5 @@
 with Ada.Strings.Unbounded;
+with Videolib.Internal.Video_Tags;
 with Videolib.Internal.Wave_Formats;
 with Videolib.Colour;
 with Videolib.Pixel_Formats;
@@ -579,24 +580,18 @@ package body Videolib.Internal.Containers.Matroska is
          return HEVC;
       elsif Id = "V_THEORA" then
          return Theora;
+      elsif Id = "V_MPEG4/MS/V3" then
+         return MS_MPEG4_V3;
       elsif Starts ("V_MPEG4/ISO/") then
          return MPEG4_Part2;
       elsif Id = "V_MS/VFW/FOURCC" then
-         --  A BITMAPINFOHEADER: biCompression at bytes 16 to 19.
-         if Natural (Codec_Data.Length) >= 40 then
-            declare
-               Tag : String (1 .. 4);
-            begin
-               for I in Tag'Range loop
-                  Tag (I) := Character'Val (Codec_Data.Element (15 + I));
-               end loop;
-               if Tag in "MJPG" | "mjpg" then
-                  return MJPEG;
-               elsif Tag = "FFV1" then
-                  return FFV1;
-               end if;
-            end;
-         end if;
+         declare
+            Tag : constant String := Videolib.Internal.Video_Tags.Tag_Of (Codec_Data);
+         begin
+            if Tag /= "" then
+               return Videolib.Internal.Video_Tags.Codec_Of (Tag);
+            end if;
+         end;
          return Other_Video;
       elsif Starts ("V_") then
          return Other_Video;

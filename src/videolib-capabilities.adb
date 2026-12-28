@@ -32,7 +32,14 @@ package body Videolib.Capabilities is
       (AVI, MP2, Verified), (AVI, AC3, Verified), (AVI, AAC, Verified),
       (AVI, DTS, Verified), (MP4, DTS, Verified), (QuickTime, DTS, Verified), (Matroska, DTS, Verified),
       (AVI, ADPCM, Verified), (QuickTime, ADPCM, Verified), (Matroska, ADPCM, Verified),
-      (AVI, AVC, AVC_Level), (Matroska, AVC, AVC_Level), (MP4, AVC, AVC_Level), (QuickTime, AVC, AVC_Level)];
+      (AVI, AVC, AVC_Level), (Matroska, AVC, AVC_Level), (MP4, AVC, AVC_Level), (QuickTime, AVC, AVC_Level),
+      (AVI, MPEG4_Part2, Verified), (Matroska, MPEG4_Part2, Verified), (MP4, MPEG4_Part2, Verified),
+      (QuickTime, MPEG4_Part2, Verified), (AVI, H263, Verified), (Matroska, H263, Verified), (MP4, H263, Verified),
+      (QuickTime, H263, Verified), (AVI, Sorenson_H263, Verified), (Matroska, Sorenson_H263, Verified),
+      (QuickTime, Sorenson_H263, Verified),
+      (AVI, MS_MPEG4_V1, Verified), (AVI, MS_MPEG4_V2, Verified), (AVI, MS_MPEG4_V3, Verified),
+      (Matroska, MS_MPEG4_V1, Verified), (Matroska, MS_MPEG4_V2, Verified), (Matroska, MS_MPEG4_V3, Verified),
+      (QuickTime, MS_MPEG4_V1, Verified), (QuickTime, MS_MPEG4_V2, Verified), (QuickTime, MS_MPEG4_V3, Verified)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
@@ -94,6 +101,25 @@ package body Videolib.Capabilities is
               & " long-term references,"
               & " frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420,"
               & " YUV422 and YUV444 of 8 or 16 bits, cropped as signalled",
+            when MPEG4_Part2 =>
+              "Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures,"
+              & " four vectors, quarter-sample and global motion, both quantization methods, video packets, data"
+              & " partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8",
+            when H263 =>
+              "ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced"
+              & " prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified"
+              & " quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo;"
+              & " YUV420_8",
+            when Sorenson_H263 =>
+              "I, P and disposable P pictures, all size codes, coefficients of 7 and 11 bits, deblocking flag"
+              & " accepted; YUV420_8",
+            when MS_MPEG4_V1 =>
+              "I and P pictures ('MPG4', 'MP41'); YUV420_8",
+            when MS_MPEG4_V2 =>
+              "I and P pictures, slices ('MP42', 'DIV2'); YUV420_8",
+            when MS_MPEG4_V3 =>
+              "I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others);"
+              & " YUV420_8",
             when PCM_Audio =>
               (case Kind is
                   when Matroska =>

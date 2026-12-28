@@ -1340,6 +1340,47 @@ package Videolib_Fixtures.External is
       new String'("vp90-2-10-show-existing-frame.webm"), new String'("vp90-2-16-intra-only.webm"),
       new String'("vp90-2-09-lf_deltas.webm"), new String'("vp90-2-14-resize-10frames-fp-tiles-2-1.webm")];
 
+   --  Files of other encoders for MPEG-4 Part 2 (whatever their names say) and Microsoft MPEG-4, from FFmpeg's
+   --  test suite.
+   MPEG4_Base_URL     : constant String := "https://fate-suite.ffmpeg.org/mpeg4/";
+   Microsoft_Base_URL : constant String := "https://fate-suite.ffmpeg.org/msmpeg4v1/";
+   MPEG4_Directory    : constant String := "mpeg4";
+
+   MPEG4_Files : constant Corpus_Files :=
+     [(new String'("packed_bframes.avi"), "69281da517a58df6d5e71904c98ab76d"),
+      (new String'("demo.m4v"), "8334e396cb6ec1797885f69ffa355f41"),
+      (new String'("resize_down-down.h263"), "162d295f4422ea150381c8a1184bbc1a"),
+      (new String'("resize_up-up.h263"), "5c727757aea5ed79b01773b40f210662"),
+      (new String'("xvid_vlc_trac7411.h263"), "c7910372376ed26e240d6bec51b87541")];
+
+   Microsoft_Files : constant Corpus_Files :=
+     [1 => (new String'("mpg4.avi"), "48bb95382137a54b2bdc98be06f752f3")];
+
+   --  How one of these files is decoded, and what that gives.
+   --  @field Name The file name.
+   --  @field Is_Stream Whether it is an elementary stream, to be wrapped, and not an AVI file.
+   --  @field Width The width for the wrapper.
+   --  @field Height The height for the wrapper.
+   --  @field Frames The number of pictures.
+   --  @field Pictures The MD5 of videolib's pictures, compared with FFmpeg's when it was pinned (docs/TESTING.md).
+   type MPEG4_Stream is record
+      Name          : Name_Access;
+      Is_Stream     : Boolean;
+      Width, Height : Positive;
+      Frames        : Positive;
+      Pictures      : String (1 .. 32);
+   end record;
+
+   type MPEG4_Stream_List is array (Positive range <>) of MPEG4_Stream;
+
+   MPEG4_Streams : constant MPEG4_Stream_List :=
+     [(new String'("packed_bframes.avi"), False, 544, 352, 16, "ac5e2d659529c3ec1ef7c83cd154db9f"),
+      (new String'("demo.m4v"), True, 320, 240, 42, "02b316ba74bdc00309c22cbf1342c12b"),
+      (new String'("resize_down-down.h263"), True, 640, 480, 150, "14eb0602ded01f55bbf121b7a29e59a2"),
+      (new String'("resize_up-up.h263"), True, 352, 288, 150, "e9e5424a5f7a7f7e5b7479855bbd6316"),
+      (new String'("xvid_vlc_trac7411.h263"), True, 720, 576, 20, "107b4423979c24b365ebfece34f5d927"),
+      (new String'("mpg4.avi"), False, 352, 240, 50, "307955250ac2e3975fce6dd8dc5284f7")];
+
    --  Check one file of a corpus.
    --  @param Directory The directory holding the file.
    --  @param File The expected file.

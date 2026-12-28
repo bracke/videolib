@@ -126,10 +126,12 @@ package body Videolib.Testing.Test_Recognition is
       Types      : constant Videolib.Formats.Name_List := Videolib.Formats.Supported_Media_Types;
       Covered    : array (Container_Kind) of Boolean := [others => False];
    begin
-      Check (Extensions = [+"y4m", +"ivf", +"avi", +"gif", +"mkv", +"mk3d", +"webm", +"mp4", +"m4v", +"mov", +"qt"],
+      Check (Extensions = [+"y4m", +"ivf", +"avi", +"gif", +"mkv", +"mk3d", +"webm", +"mp4", +"m4v", +"3gp", +"3g2",
+                           +"mov", +"qt"],
              "the supported extensions");
       Check (Types = [+"video/x-msvideo", +"video/vnd.avi", +"image/gif", +"video/matroska", +"video/x-matroska",
-                      +"video/webm", +"video/mp4", +"video/x-m4v", +"video/quicktime"], "the supported media types");
+                      +"video/webm", +"video/mp4", +"video/x-m4v", +"video/3gpp",
+                      +"video/3gpp2", +"video/quicktime"], "the supported media types");
       for E of Extensions loop
          Check (Videolib.Formats.Is_Supported_Extension (To_String (E)), To_String (E) & " is supported");
          Covered (Videolib.Formats.Extension_Hint (To_String (E))) := True;
@@ -140,7 +142,7 @@ package body Videolib.Testing.Test_Recognition is
                 Container_Image (Kind) & " agrees with the capability table");
       end loop;
       Check (Videolib.Formats.Is_Supported_Extension (".MKV"), "a dot and upper case");
-      for E of Videolib.Formats.Name_List'[+"mka", +"m4a", +"mks", +"3gp", +"oga", +"ogv", +"ts", +"mpg", +"wmv",
+      for E of Videolib.Formats.Name_List'[+"mka", +"m4a", +"mks", +"oga", +"ogv", +"ts", +"mpg", +"wmv",
                                            +"txt", +"", +".", +"mp", +"mp4 ", +"..mp4"]
       loop
          Check (not Videolib.Formats.Is_Supported_Extension (To_String (E)), To_String (E) & " is not supported");
@@ -174,7 +176,7 @@ package body Videolib.Testing.Test_Recognition is
          Check (Ada.Strings.Unbounded.To_String (Got.Codec_Tag) = Tag, Tag & " is kept as the codec tag");
          if Codec = AVC and then Build_Options.With_AVC then
             Check (Got.Support = Ok, Tag & " is supported in this build");
-         elsif Codec in AVC | HEVC | AV1 | MPEG4_Part2 | MPEG1_Video | MPEG2_Video | Other_Video then
+         elsif Codec in AVC | HEVC | AV1 | MPEG1_Video | MPEG2_Video | Other_Video then
             Check (Got.Support /= Ok, Tag & " is not advertised as supported");
          end if;
       end Video;

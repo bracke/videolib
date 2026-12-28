@@ -5,6 +5,7 @@ with Videolib.Frames;
 with Videolib.Pixel_Formats;
 with Videolib.Sources;
 with Videolib.Tracks;
+with Videolib.Internal.Video_Tags;
 with Videolib.Internal.Packet_Bridge;
 
 package body Videolib.Internal.Containers.MP4 is
@@ -1534,8 +1535,15 @@ package body Videolib.Internal.Containers.MP4 is
                   Track.Codec := VP9;
                elsif Format = "jpeg" then
                   Track.Codec := MJPEG;
-               elsif Format = "mp4v" then
-                  Track.Codec := MPEG4_Part2;
+               elsif Format = "s263" then
+                  --  3GPP TS 26.244; in capitals the code is Sorenson's.
+                  Track.Codec := H263;
+               elsif Format = "3IVD" then
+                  Track.Codec := MS_MPEG4_V3;
+               elsif Videolib.Internal.Video_Tags.Codec_Of (Format)
+                 in MPEG4_Part2 | H263 | Sorenson_H263 | MS_MPEG4_V1 .. MS_MPEG4_V3
+               then
+                  Track.Codec := Videolib.Internal.Video_Tags.Codec_Of (Format);
                elsif Format = "raw " then
                   Track.Codec := Raw_Video;
                   if Depth = 24 then

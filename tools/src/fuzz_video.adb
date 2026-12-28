@@ -19,6 +19,7 @@ with Videolib.Subtitles;
 with Videolib.Tracks;
 with Videolib_Fixtures.Audio_Interop;
 with Videolib_Fixtures.Catalogue;
+with Videolib_Fixtures.Coded;
 with Videolib_Fixtures.External;
 with Videolib_Fixtures.FFV1;
 with Videolib_Fixtures.Interop;
@@ -26,7 +27,8 @@ with Videolib_Fixtures.MP4.Fragments;
 with Videolib_Tool_Support;
 
 --  Deterministic mutation fuzzing of every catalogue fixture, every committed FFV1 oracle file
---  (tests/fixtures/ffv1/), every interoperability sample (tests/fixtures/interop/) and a fragmented MP4 file
+--  (tests/fixtures/ffv1/), every interoperability sample (tests/fixtures/interop/), every file of
+--  the later formats (tests/fixtures/coded/) and a fragmented MP4 file
 --  (Videolib_Fixtures.MP4.Fragments.Example) through the reader and decoder under
 --  Videolib.Limits.Fuzz_Limits. A run fails when any input raises an exception or takes longer than the
 --  per-input time bound; the failing input is written to tests/fixtures/generated/ for reproduction.
@@ -463,6 +465,20 @@ procedure Fuzz_Video is
          declare
             Path : constant String :=
               Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.Audio_Interop.Directory & "/" & Item.Name.all;
+         begin
+            if Ada.Directories.Exists (Path) then
+               Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));
+            else
+               Ada.Text_IO.Put_Line ("MISSING " & Path);
+               Failures := Failures + 1;
+            end if;
+         end;
+      end loop;
+      --  The files of the formats added after the first release.
+      for Item of Videolib_Fixtures.Coded.Cases loop
+         declare
+            Path : constant String :=
+              Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.Coded.Directory & "/" & Item.Name.all;
          begin
             if Ada.Directories.Exists (Path) then
                Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));

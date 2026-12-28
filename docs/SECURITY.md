@@ -63,6 +63,8 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
   before it is parsed; sample tables are never loaded whole, so a table of any length costs the same memory.
   Tracks beyond `Max_Tracks` are ignored with `Track_Limit`. Codec configurations are within
   `Max_Metadata_Field`.
+- MPEG-4 Part 2, H.263 and Microsoft MPEG-4: four pictures of 384 bytes per macroblock with its motion and prediction
+  state, and with data partitions one more record per macroblock, reserved when the first picture or a new size comes.
 - AVC: each picture of the decoded picture buffer (at most 16, and the one being decoded) reserves 384 bytes (256 for gray and 512 for
   4:2:2 video, and twice as much above 8 bits) of
   samples and its motion data per macroblock; the macroblock state, the parameter sets and the unescaped NAL unit are
@@ -94,6 +96,7 @@ A work budget is charged before work is done and is never charged zero for a ste
 | VP8 frame | 384 per macroblock of each row decoded, 256 per macroblock of each row loop-filtered |
 | VP9 frame | 6144 per 64x64 superblock of each tile row decoded, 4096 per superblock of each row loop-filtered |
 | AVC picture | 768 per macroblock |
+| MPEG-4 Part 2, H.263 and Microsoft MPEG-4 picture | 384 per macroblock, 768 with a second (PB) picture; 256 per macroblock when the picture size changes |
 | FFV1 | 32 per coded initial-state context of the configuration record; per frame, the line width plus 1 for every line of every plane of every slice |
 
 A reader's budget, `Max_Probe_Read_Bytes + Max_Work_Units`, covers opening and is restarted for each

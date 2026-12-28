@@ -324,7 +324,7 @@ package body Videolib.Formats is
    --  @field Name The extension: lower case, no dot, blank padded.
    --  @field Kind The usual container.
    --  @field Video Whether such files usually hold video this library may play: not sound (mka, m4a, oga) or
-   --  subtitles (mks), and not 3gp, whose codecs are none that it decodes.
+   --  subtitles (mks).
    type Extension_Entry is record
       Name  : String (1 .. 4);
       Kind  : Container_Kind;
@@ -334,8 +334,8 @@ package body Videolib.Formats is
    Extensions : constant array (Positive range <>) of Extension_Entry :=
      [("y4m ", Y4M, True), ("ivf ", IVF, True), ("avi ", AVI, True), ("gif ", GIF, True),
       ("mkv ", Matroska, True), ("mk3d", Matroska, True), ("mka ", Matroska, False), ("mks ", Matroska, False),
-      ("webm", WebM, True), ("mp4 ", MP4, True), ("m4v ", MP4, True), ("m4a ", MP4, False), ("3gp ", MP4, False),
-      ("mov ", QuickTime, True), ("qt  ", QuickTime, True),
+      ("webm", WebM, True), ("mp4 ", MP4, True), ("m4v ", MP4, True), ("m4a ", MP4, False), ("3gp ", MP4, True),
+      ("3g2 ", MP4, True),       ("mov ", QuickTime, True), ("qt  ", QuickTime, True),
       ("ogg ", Ogg, True), ("ogv ", Ogg, True), ("oga ", Ogg, False),
       ("ts  ", MPEG_TS, True), ("m2ts", MPEG_TS, True),
       ("mpg ", MPEG_PS, True), ("mpeg", MPEG_PS, True), ("vob ", MPEG_PS, True),
@@ -350,7 +350,8 @@ package body Videolib.Formats is
    Media_Types : constant array (Positive range <>) of Media_Type_Entry :=
      [(+"video/x-msvideo", AVI), (+"video/vnd.avi", AVI), (+"image/gif", GIF),
       (+"video/matroska", Matroska), (+"video/x-matroska", Matroska), (+"video/webm", WebM),
-      (+"video/mp4", MP4), (+"video/x-m4v", MP4), (+"video/quicktime", QuickTime)];
+      (+"video/mp4", MP4), (+"video/x-m4v", MP4), (+"video/3gpp", MP4), (+"video/3gpp2", MP4),
+      (+"video/quicktime", QuickTime)];
 
    function Is_Readable (Kind : Container_Kind) return Boolean is
      (Videolib.Capabilities."=" (Videolib.Capabilities.Container_Support (Kind), Videolib.Capabilities.Verified));

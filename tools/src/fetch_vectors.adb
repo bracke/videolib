@@ -139,6 +139,8 @@ begin
    Downloaded_Corpus (External.MP4_Directory, External.MP4_Dump_URL, External.MP4_Dump_Files);
    Downloaded_Corpus (External.AVC_Directory, External.AVC_Base_URL, External.AVC_Files);
    Downloaded_Corpus (External.AVC_Directory, External.AVC_High_Base_URL, External.AVC_High_Files);
+   Downloaded_Corpus (External.MPEG4_Directory, External.MPEG4_Base_URL, External.MPEG4_Files);
+   Downloaded_Corpus (External.MPEG4_Directory, External.Microsoft_Base_URL, External.Microsoft_Files);
    if Failures > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    end if;

@@ -37,7 +37,7 @@ procedure Check_All is
    Pending  : Natural := 0;
 
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
-   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M13 M15 M16 M17 M18 M22";
+   Completed : constant String := "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M13 M15 M16 M17 M18 M22 M23";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks; M14 and
    --  M23 to M39 follow it too, see docs/ROADMAP.md).
@@ -279,6 +279,8 @@ procedure Check_All is
           Lane ("M17-04 interoperability samples match their pinned SHA-256", Tool ("make_interop_samples"),
                 [A ("--check")]),
           Lane ("M13-11 committed AVC streams match their pinned SHA-256", Tool ("make_avc_samples"),
+                [A ("--check")]),
+          Lane ("M23-01 committed files of the later formats match their pinned SHA-256", Tool ("make_coded_samples"),
                 [A ("--check")]),
           Lane ("M22-01 audio interoperability samples and decoder outputs match their pinned SHA-256",
                 Tool ("make_audio_samples"), [A ("--check")])]);

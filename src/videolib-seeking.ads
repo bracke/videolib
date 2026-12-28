@@ -18,7 +18,10 @@ package Videolib.Seeking is
    --  previous random-access point (or, for Next_Sync, the next one), the decoder is reset, packets of the
    --  decoder's track are decoded in decode order (pre-roll) and frames earlier than the target are discarded
    --  until the one the mode asks for. Step_Forward gives the next frame in presentation order, Step_Backward
-   --  the previous one, by seeking again; there is no backward decoding.
+   --  the previous one, by seeking again; there is no backward decoding. When decoding cannot start at the
+   --  random-access point, because the file marks a picture that needs an earlier one, or starts later than the
+   --  target, because the container knows no presentation times, Seek_Frame goes on to an earlier point (for
+   --  Next_Sync to a later one).
    --
    --  Every operation is bounded: one call reads at most Max_Seek_Scan_Packets packets and Max_Seek_Scan_Bytes
    --  compressed bytes of pre-roll (Over_Limit beyond), and checks the cancellation token at every packet

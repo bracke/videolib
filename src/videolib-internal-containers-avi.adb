@@ -2,6 +2,7 @@ with Ada.Characters.Handling;
 with Ada.Containers.Ordered_Sets;
 with Ada.Strings.Unbounded;
 with Interfaces;
+with Videolib.Internal.Video_Tags;
 with Videolib.Internal.Wave_Formats;
 with Videolib.Pixel_Formats;
 with Videolib.Tracks;
@@ -94,7 +95,7 @@ package body Videolib.Internal.Containers.AVI is
 
    --  Whether a chunk identifier names stream data: compressed or DIB video, audio or text.
    function Is_Data_Chunk (Id : FCC) return Boolean is
-     (Stream_Of (Id) >= 0 and then Id (3 .. 4) in "dc" | "db" | "wb" | "tx");
+     (Stream_Of (Id) >= 0 and then Id (3 .. 4) /= "pc");
 
    function Reduce (Numerator, Denominator : Positive_64) return Ratio is
       A : Positive_64 := Numerator;
@@ -258,26 +259,8 @@ package body Videolib.Internal.Containers.AVI is
          Track.Codec := MJPEG;
          V.Bit_Depth := 8;
          Intra := True;
-      elsif Upper in "H264" | "X264" | "AVC1" | "DAVC" then
-         Track.Codec := AVC;
-      elsif Upper in "XVID" | "DIVX" | "DX50" | "FMP4" | "MP4V" then
-         Track.Codec := MPEG4_Part2;
-      elsif Upper = "VP80" then
-         Track.Codec := VP8;
-      elsif Upper = "VP90" then
-         Track.Codec := VP9;
-      elsif Upper = "FFV1" then
-         Track.Codec := FFV1;
-      elsif Upper = "MPG1" then
-         Track.Codec := MPEG1_Video;
-      elsif Upper in "MPG2" | "MPEG" then
-         Track.Codec := MPEG2_Video;
-      elsif Upper in "HEVC" | "H265" | "HEV1" then
-         Track.Codec := HEVC;
-      elsif Upper = "AV01" then
-         Track.Codec := AV1;
       else
-         Track.Codec := Other_Video;
+         Track.Codec := Videolib.Internal.Video_Tags.Codec_Of (Compression);
       end if;
    end Map_Video;
 

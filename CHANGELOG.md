@@ -11,6 +11,16 @@
 - The first picture no longer waits for the sound output to open, which can take a while on macOS, and the pictures wait
   for the first sound to be heard, so that they do not run ahead of it.
 
+### Older video: Xvid, DivX, H.263
+
+- MPEG-4 Part 2 is decoded (Simple and Advanced Simple profiles, as Xvid and DivX 4 to 6 write it), with B pictures packed
+  into other packets, global and quarter-sample motion, interlacing, data partitions and reversible codes.
+- H.263 with the annexes that files use, Sorenson H.263 and Microsoft's MPEG-4 versions 1 to 3 (DivX 3) are decoded.
+- They play from AVI, Matroska, MP4 (3GP too, whose extensions `Supported_Extensions` now lists) and QuickTime.
+- New `Codec_Id` values: `H263`, `Sorenson_H263`, `MS_MPEG4_V1`, `MS_MPEG4_V2` and `MS_MPEG4_V3`.
+- `Seeking.Seek_Frame` goes to an earlier random-access point when a file marks one where decoding cannot start, or when
+  the first picture there is later than the target.
+
 ### AVC / H.264: every sample format, interlaced and lossless video
 
 - Interlaced AVC is decoded: field pictures, macroblock-adaptive frames and any mixture with frame pictures.

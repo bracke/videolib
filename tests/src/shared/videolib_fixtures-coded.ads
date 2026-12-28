@@ -1,0 +1,71 @@
+--  @summary
+--  Small video files made by independent encoders, for the formats added after the first release.
+--  @description
+--  The pictures come from closed-form formulas (Raw_Frames). FFmpeg 6.1.1 encodes them once, by
+--  tools/bin/make_coded_samples, and the files are committed under Directory with their SHA-256. These formats let a
+--  decoder's inverse transform round in its own way, so no two decoders agree in every sample. The tool therefore
+--  compares videolib's pictures with FFmpeg's when a file is made, demands that no sample differs by more than the
+--  case allows, and pins the digest of videolib's pictures. FFmpeg is never run by the tests.
+package Videolib_Fixtures.Coded is
+
+   --  Where the files are committed, relative to the repository root.
+   Directory : constant String := "tests/fixtures/coded";
+
+   --  The formats, by the milestone that needs the file.
+   --  @enum MPEG4 MPEG-4 Part 2 (M23).
+   --  @enum H263 H.263 and Sorenson's variant (M23).
+   --  @enum Microsoft Microsoft's MPEG-4 variants (M23).
+   type Group is (MPEG4, H263, Microsoft);
+
+   --  How a file is made and checked.
+   --  @enum FFmpeg Encoded by FFmpeg; no sample differs from its decoder's by more than Allowed.
+   --  @enum FFmpeg_Reversible The same with an FFmpeg whose MPEG-4 encoder writes the reversible coefficient codes.
+   --  @enum Source_Closer Encoded by FFmpeg, whose decoder departs from the specification; videolib's pictures are
+   --  at least as near to the source as FFmpeg's.
+   type Maker is (FFmpeg, FFmpeg_Reversible, Source_Closer);
+
+   --  One file.
+   --  @field Name The file name under Directory.
+   --  @field Kind Its format.
+   --  @field By How it is made and checked.
+   --  @field Width The pictures' width.
+   --  @field Height The pictures' height.
+   --  @field Woven Whether the source is interlaced, its fields at different times.
+   --  @field Frames The number of pictures.
+   --  @field Allowed The largest difference of a sample to FFmpeg's.
+   --  @field Options The encoder's arguments apart from the common ones, separated by blanks.
+   --  @field Content What the file has, for the manifest.
+   --  @field Digest The SHA-256 of the file.
+   --  @field Pictures The MD5 of all pictures as videolib gives them: planes in order, rows without padding.
+   type Case_Info is record
+      Name          : not null access constant String;
+      Kind          : Group;
+      By            : Maker;
+      Width, Height : Positive;
+      Woven         : Boolean;
+      Frames        : Positive;
+      Allowed       : Natural;
+      Options       : not null access constant String;
+      Content       : not null access constant String;
+      Digest        : not null access constant String;
+      Pictures      : not null access constant String;
+   end record;
+
+   type Case_List is array (Positive range <>) of Case_Info;
+
+   --  Every file.
+   --  @return The cases.
+   function Cases return Case_List;
+
+   --  The source pictures of a case, in 4:2:0: planes in order, rows without padding.
+   --  @param Item The case.
+   --  @return The bytes.
+   function Raw_Frames (Item : Case_Info) return Byte_Array;
+
+   --  The MANIFEST.md row of a case with the given file size.
+   --  @param Item The case.
+   --  @param Size The file size.
+   --  @return The row.
+   function Manifest_Row (Item : Case_Info; Size : Natural) return String;
+
+end Videolib_Fixtures.Coded;

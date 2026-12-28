@@ -100,6 +100,17 @@ into tests/fixtures/avc/, decodes them with FFmpeg or JM and prints the digests;
 `check_all` lane. JM's decoder rebuilds the chroma of SP slices with a wrong sign (its encoder's pictures and the
 source agree with videolib there), so the switching stream is held to the encoder's reconstruction.
 
+## Files of the later formats
+
+`tools/bin/make_coded_samples` writes the 30 files of `Videolib_Fixtures.Coded` (tests/fixtures/coded/) offline: FFmpeg
+6.1.1, or Xvid through it, encodes pictures of closed-form formulas. The formats of M23 do not define the inverse
+transform bit by bit, so the tool decodes each file with videolib and with FFmpeg and refuses it when a sample differs
+by more than the case allows (2). The MD5 pinned in the case table is that of videolib's pictures. In
+`h263_overlapped.avi` FFmpeg's decoder departs from its own encoder; there videolib must be at least as near to the
+source. FFmpeg writes no reversible codes: `mpeg4_reversible.avi` needs an FFmpeg whose MPEG-4 encoder was changed to use
+them, whose path is the tool's first argument (`none` leaves the file out). `--check` verifies the SHA-256 of the files and
+is a `check_all` lane.
+
 ## External conformance corpora
 
 Corpora whose terms do not allow redistribution are fetched at test time and never committed (owner decision
@@ -118,6 +129,7 @@ matched libvpx's `test/test-data.sha1` at the pinned commit.
 | VP9 test vectors | <https://storage.googleapis.com/downloads.webmproject.org/test_data/libvpx/>, as listed by libvpx `test/test-data.sha1` | libvpx `58d53b38c782b67b774b31a4701cfb0890aa6c40` | 304 vp90-2 streams (WebM and IVF) and their per-frame MD5 lists; 20 invalid streams and 17 libvpx result files. The tos, sintel and bbb movie clips are not used |
 | MPEG ISO BMFF conformance | <https://github.com/MPEGGroup/FileFormatConformance>, `data/file_features/published/isobmff/` (BSD-3-Clause-Clear), downloaded file by file from GitHub | `767a5bcb9fa4841d1b3bb0ca112a6e7d4c6bf067` | 39 ISO base media files (7 fragmented) and their GPAC box dumps (`*_gpac.json`), the M7-01 oracle |
 | ITU-T H.264.1 conformance suite | <https://fate-suite.ffmpeg.org/h264-conformance/>, copies of the ITU-T's streams, downloaded file by file | MD5 of each file | 187 streams with the MD5 of the suite's decoded pictures (FFmpeg's for the 16 that the suite publishes without) |
+| MPEG-4 Part 2 and Microsoft MPEG-4 | <https://fate-suite.ffmpeg.org/mpeg4/> and <https://fate-suite.ffmpeg.org/msmpeg4v1/>, downloaded file by file | MD5 of each file | 6 files, with the MD5 of videolib's pictures, compared with FFmpeg's when pinned (within 3) |
 
 `check_all` runs the whole suite a second time without the AVC decoder: `alr --chdir=tests build --
 -XVIDEOLIB_AVC=disabled`, then `tests/bin/no_avc/videolib_tests`.
@@ -125,7 +137,7 @@ matched libvpx's `test/test-data.sha1` at the pinned commit.
 ## Fuzzing
 
 `tools/bin/fuzz_video [--iterations N] [--seed S]` mutates every catalogue fixture, the 15 committed FFV1
-oracle files, the 20 interoperability samples and a fragmented MP4 file (`Videolib_Fixtures.MP4.Fragments.Example`:
+oracle files, the 20 interoperability samples, the 30 files of the later formats and a fragmented MP4 file (`Videolib_Fixtures.MP4.Fragments.Example`:
 two tracks, a segment index, every base rule) twice per input and runs
 the reader and decoder under `Fuzz_Limits` (the VP8 IVF and WebM fixtures included); each input is also read
 packet by packet from a forward-only source, parsed
