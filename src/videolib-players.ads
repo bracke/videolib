@@ -1,7 +1,12 @@
 with Ada.Finalization;
+with Ada.Strings.Unbounded;
+with Imagelib;
 with Videolib.Filters;
 with Videolib.Frames;
 with Videolib.Limits;
+with Videolib.Subtitles.Drawing;
+with Videolib.Subtitles.Pictures;
+with Videolib.Subtitles.Scripts;
 
 package Videolib.Players is
 
@@ -13,6 +18,9 @@ package Videolib.Players is
    --  timed by the sound actually heard, so the two stay in step: a pause stops both at once, and nothing drifts.
    --  Where there is no sound output, or the sound cannot be decoded, or Sound is False, the video plays silently
    --  on elapsed time. The caller takes the picture to show with Current_Frame, whenever Serial changes.
+   --
+   --  Subtitles are off until one of the Show_Subtitles procedures chooses some. The pictures stay without them:
+   --  Draw_Subtitles lays those of the picture shown over the RGBA image that the caller has rendered from it.
    --
    --  Pause, Resume, Seek and Stop take effect within a fiftieth of a second. A Player is stopped when it is
    --  finalised.
@@ -104,6 +112,61 @@ package Videolib.Players is
    --  @param Frame The latest picture, shared; empty before the first.
    procedure Current_Frame (Item : Player; Frame : out Videolib.Frames.Frame);
 
+   --  Whether there are subtitles to draw.
+   --  @enum Hidden None are chosen.
+   --  @enum Loading They are being read from the file.
+   --  @enum Shown Draw_Subtitles draws them.
+   --  @enum Unavailable They could not be read; see Subtitle_Failure.
+   type Subtitle_State is (Hidden, Loading, Shown, Unavailable);
+
+   --  Show a track of the file being played: text, pictures, or the captions in a video track. The file is read for
+   --  it on another task while the video plays; Subtitles tells when they are there. Text is drawn in the fonts of
+   --  the file and of the system.
+   --  @param Item The player; it plays a file.
+   --  @param Track The track.
+   --  @param Status Ok; Invalid_State when Item plays no file (for a video in memory, load them from it with
+   --  Videolib.Subtitles and pass them to the other procedures).
+   --  @param Service Which captions, or which page of DVB subtitles, as in Videolib.Subtitles.Drawing.Load_Track.
+   procedure Show_Subtitles
+     (Item : in out Player; Track : Track_Id; Status : out Status_Code; Service : Positive := 1);
+
+   --  Show a script, such as one parsed from a file beside the video, in the fonts it brought and the system's.
+   --  @param Item The player; not Idle, or nothing happens.
+   --  @param Source The script.
+   procedure Show_Subtitles (Item : in out Player; Source : Videolib.Subtitles.Scripts.Script);
+
+   --  Show subtitles that are pictures.
+   --  @param Item The player; not Idle, or nothing happens.
+   --  @param Source The pictures.
+   procedure Show_Subtitles (Item : in out Player; Source : Videolib.Subtitles.Pictures.Picture_Track);
+
+   --  Show no subtitles; reading them ends.
+   --  @param Item The player.
+   procedure Hide_Subtitles (Item : in out Player);
+
+   --  Whether there are subtitles.
+   --  @param Item The player.
+   --  @return The state.
+   function Subtitles (Item : Player) return Subtitle_State;
+
+   --  Why the subtitles are Unavailable.
+   --  @param Item The player.
+   --  @return The status, or Ok.
+   function Subtitle_Failure (Item : Player) return Status_Code;
+
+   --  Draw the subtitles for the time of Current_Frame on an image rendered from it, of any size.
+   --  @param Item The player; called by one task at a time.
+   --  @param Picture The image.
+   --  @param Drawn Whether any were shown and drawn.
+   --  @param Status Ok, also when there are none; Over_Limit or Cancelled as Videolib.Subtitles.Drawing.Draw.
+   --  @param Options How to draw. A Video_Height of 0 is replaced by the frame's.
+   procedure Draw_Subtitles
+     (Item    : in out Player;
+      Picture : in out Imagelib.Image;
+      Drawn   : out Boolean;
+      Status  : out Status_Code;
+      Options : Videolib.Subtitles.Drawing.Drawing_Options := Videolib.Subtitles.Drawing.Default_Options);
+
    --  Why the player Failed.
    --  @param Item The player.
    --  @return The status, or Ok.
@@ -117,9 +180,17 @@ private
    type Runner;
    type Runner_Access is access Runner;
 
+   --  The painter and the task that reads for it.
+   type Subtitle_Work;
+   type Subtitle_Access is access Subtitle_Work;
+
    type Player is new Ada.Finalization.Limited_Controlled with record
       Link   : Control_Access;
       Worker : Runner_Access;
+      Words  : Subtitle_Access;
+      --  The file played.
+      Path   : Ada.Strings.Unbounded.Unbounded_String;
+      Bounds : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
    end record;
 
    --  Stops what the object plays and releases it.

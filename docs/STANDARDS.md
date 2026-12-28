@@ -36,3 +36,11 @@ available here; an inaccessible normative document is recorded as a blocker in R
 | WebVTT | W3C WebVTT: The Web Video Text Tracks Format (file structure, timestamps, cue settings as text, cue text tags and character references) | W3C Candidate Recommendation, 4 April 2019 | Used (M16) |
 | SRT | No normative standard; the SubRip convention (numbered blocks, `HH:MM:SS,mmm --> HH:MM:SS,mmm`, blank-line separated) as recorded in SPECIFICATION.md | — | Used (M16) |
 | Matroska subtitles | Matroska Media Container Codec Specifications, draft-ietf-cellar-codec-14 §5.2 (S_TEXT/UTF8) and §5.4 (S_TEXT/WEBVTT: CodecPrivate header, BlockAdditional settings and identifier); RFC 9559 BlockAdditions | draft 14, December 2024 | Used (M16) |
+| ASS and SSA | No normative standard. Written from the commonly documented tags and fields, and compared with pictures that libass 0.17.1 draws | — | Used (M31) |
+| TTML | W3C Timed Text Markup Language 1, text profile. The document was not at hand; checked against the project's own text and a file written by FFmpeg | — | Used (M31) |
+| 3GPP timed text | 3GPP TS 26.245 (sample entry, `styl` and the other boxes). The document was not at hand; checked against a file written by FFmpeg | — | Used (M31) |
+| CEA-608 captions | 47 CFR 15.119 (codes, positions, modes), freely published; the SCC convention of two bytes a frame at 30000/1001 | edition of 1 October 2010 | Used (M31) |
+| CEA-708 captions | 47 CFR 79.102; the carriage in MPEG-2 and H.264 user data (`GA94`) checked against broadcast samples | — | Used (M31) |
+| DVB subtitles | ETSI EN 300 743 | V1.6.1, 2018 | Used (M31) |
+| Blu-ray and DVD subtitles, VobSub | No public specification. The form of the data was learnt by reading FFmpeg's decoders (`pgssubdec.c`, `dvdsubdec.c`), as the owner allowed on 2026-12-28; the code is this project's own | FFmpeg | Used (M31) |
+| Order of letters | Unicode Standard Annex 9, without its explicit formatting characters; Arabic presentation forms of the Unicode Standard | Unicode 15.1 | Used (M31) |

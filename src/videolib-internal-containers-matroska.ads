@@ -37,6 +37,7 @@ package Videolib.Internal.Containers.Matroska is
    --  @field Intra Whether DTS equals PTS (intra-only video, audio, subtitles).
    --  @field Default_Duration The DefaultDuration in nanoseconds, or 0.
    --  @field History How many packets its decoder needs before one it is to decode exactly (Audio_Lead).
+   --  @field Deflated Whether each frame is a zlib stream.
    --  @field Strip The bytes removed by header stripping, put back before each frame.
    type Track_State is record
       Number           : Interfaces.Unsigned_64 := 0;
@@ -46,6 +47,7 @@ package Videolib.Internal.Containers.Matroska is
       Intra            : Boolean := False;
       Default_Duration : Natural_64 := 0;
       History          : Positive := 1;
+      Deflated         : Boolean := False;
       Strip            : Byte_Vectors.Vector;
    end record;
 

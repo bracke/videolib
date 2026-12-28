@@ -8,6 +8,7 @@ with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Interfaces;
 with Audiolib.Buffers;
+with Imagelib;
 with Videolib;
 with Videolib.Audio;
 with Videolib.Limits;
@@ -16,14 +17,19 @@ with Videolib.Packets;
 with Videolib.Readers;
 with Videolib.Sources;
 with Videolib.Subtitles;
+with Videolib.Subtitles.Drawing;
+with Videolib.Subtitles.Pictures;
+with Videolib.Subtitles.Scripts;
 with Videolib.Tracks;
 with Videolib_Fixtures.Audio_Interop;
 with Videolib_Fixtures.Catalogue;
 with Videolib_Fixtures.Coded;
 with Videolib_Fixtures.External;
 with Videolib_Fixtures.FFV1;
+with Videolib_Fixtures.Fonts;
 with Videolib_Fixtures.Interop;
 with Videolib_Fixtures.MP4.Fragments;
+with Videolib_Fixtures.Subtitles;
 with Videolib_Tool_Support;
 
 --  Deterministic mutation fuzzing of every catalogue fixture, every committed FFV1 oracle file
@@ -191,6 +197,67 @@ procedure Fuzz_Video is
       end if;
       Videolib.Readers.Close (Reader);
    end Exercise_Subtitles;
+
+   --  The styled and picture subtitles of an input, as a file and as tracks, read and drawn.
+   procedure Exercise_Drawing (Input : Byte_Array) is
+      use type Videolib.Status_Code;
+      use type Videolib.Tick;
+      use type Videolib.Tracks.Track_Kind;
+      package Scripts renames Videolib.Subtitles.Scripts;
+      package Pictures renames Videolib.Subtitles.Pictures;
+      Bounds  : constant Videolib.Limits.Limit_Set := Videolib.Limits.Fuzz_Limits;
+      Painter : Videolib.Subtitles.Drawing.Painter;
+      Script  : Scripts.Script;
+      Shown   : Pictures.Picture_Track;
+      Reader  : Videolib.Readers.Reader;
+      Status  : Videolib.Status_Code;
+
+      procedure Draw is
+         Image : Imagelib.Image := Imagelib.Blank (160, 90);
+         Drawn : Boolean;
+      begin
+         for Time in 1 .. 5 loop
+            Painter.Draw (Videolib.Tick (Time) * 1_000_000_000 + 500_000_000, Image, Drawn, Status);
+         end loop;
+      end Draw;
+   begin
+      Painter.Add_Font (Videolib_Fixtures.Fonts.Font, Status);
+      for Format in Scripts.Styled_Format loop
+         Scripts.Parse (Input, Format, Script, Status, Bounds => Bounds);
+         if Status = Videolib.Ok and then Scripts.Length (Script) > 0 then
+            Painter.Use_Script (Script);
+            Draw;
+         end if;
+      end loop;
+      Pictures.Parse_SUP (Input, Shown, Status, Bounds => Bounds);
+      if Status = Videolib.Ok and then Pictures.Length (Shown) > 0 then
+         Painter.Use_Pictures (Shown);
+         Draw;
+      end if;
+      Videolib.Readers.Open_Memory
+        (Reader, Input, (Videolib.Readers.Default_Options with delta Require_Video => False), Bounds, Status);
+      if Status = Videolib.Ok then
+         for T of Videolib.Readers.Inspect (Reader).Tracks loop
+            if T.Kind = Videolib.Tracks.Subtitle_Track then
+               declare
+                  Again : Videolib.Readers.Reader;
+               begin
+                  Videolib.Readers.Open_Memory
+                    (Again, Input, (Videolib.Readers.Default_Options with delta Require_Video => False), Bounds,
+                     Status);
+                  if Status = Videolib.Ok then
+                     Painter.Load_Track (Again, T.Id, Status, Bounds => Bounds);
+                     if Status = Videolib.Ok then
+                        Draw;
+                     end if;
+                  end if;
+                  Videolib.Readers.Close (Again);
+               end;
+            end if;
+         end loop;
+      end if;
+      Videolib.Readers.Close (Reader);
+   end Exercise_Drawing;
 
    function Text_Seed (Text : String) return Byte_Array is
       Result : Byte_Array (1 .. Text'Length);
@@ -362,6 +429,7 @@ procedure Fuzz_Video is
                  (Input, Videolib.Limits.Fuzz_Limits, Frames, Status, Exercise => True, Workers => Workers);
                Ends (1) := Ada.Real_Time.Clock;
                Exercise_Subtitles (Input);
+               Exercise_Drawing (Input);
                Ends (2) := Ada.Real_Time.Clock;
                Exercise_Forward (Input);
                Ends (3) := Ada.Real_Time.Clock;
@@ -488,6 +556,22 @@ procedure Fuzz_Video is
             end if;
          end;
       end loop;
+      --  Subtitle tracks, and scripts, captions and pictures as files of their own.
+      for Item of Videolib_Fixtures.Subtitles.Cases loop
+         declare
+            Path : constant String :=
+              Videolib_Tool_Support.Root & "/" & Videolib_Fixtures.Subtitles.Directory & "/" & Item.Name.all;
+         begin
+            if Ada.Directories.Extension (Path) = "png" then
+               null;
+            elsif Ada.Directories.Exists (Path) then
+               Fuzz_Seed (Ada.Directories.Base_Name (Item.Name.all), Load (Path));
+            else
+               Ada.Text_IO.Put_Line ("MISSING " & Path);
+               Failures := Failures + 1;
+            end if;
+         end;
+      end loop;
       --  The FFV1 slices, symbols, contexts and configuration records of the offline oracle's files.
       for Item of Videolib_Fixtures.FFV1.Cases loop
          declare
@@ -502,9 +586,15 @@ procedure Fuzz_Video is
             end if;
          end;
       end loop;
-      for Which in 1 .. 2 loop
+      for Which in 1 .. 5 loop
          declare
-            Original : constant Byte_Array := Text_Seed (if Which = 1 then SRT_Seed else VTT_Seed);
+            Original : constant Byte_Array :=
+              (case Which is
+                  when 1      => Text_Seed (SRT_Seed),
+                  when 2      => Text_Seed (VTT_Seed),
+                  when 3      => Text_Seed (Videolib_Fixtures.Subtitles.Effects),
+                  when 4      => Text_Seed (Videolib_Fixtures.Subtitles.Captions),
+                  when others => Videolib_Fixtures.Subtitles.Blu_Ray);
          begin
             for Iteration in 1 .. Iterations loop
                declare
@@ -512,12 +602,16 @@ procedure Fuzz_Video is
                   Input     : constant Byte_Array := Mutate (Mutate (Original));
                   Start     : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
                   Name      : constant String :=
-                    "fuzz_" & (if Which = 1 then "srt" else "webvtt") & "_" & Videolib_Tool_Support.Hex (Case_Seed)
+                    "fuzz_"
+                    & (case Which is
+                          when 1 => "srt", when 2 => "webvtt", when 3 => "ass", when 4 => "scc", when others => "sup")
+                    & "_" & Videolib_Tool_Support.Hex (Case_Seed)
                     & ".txt";
                begin
                   Runs := Runs + 1;
                   begin
                      Exercise_Subtitles (Input);
+                     Exercise_Drawing (Input);
                      if Ada.Real_Time.Clock - Start > Bound then
                         Ada.Text_IO.Put_Line ("SLOW " & Name);
                         Save (Name, Input);

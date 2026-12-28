@@ -141,6 +141,7 @@ is
    --  @enum Subtitle_Bad_Cue A subtitle cue is malformed; the input was refused or the cue skipped.
    --  @enum Subtitle_Markup_Removed Markup was removed from cue text.
    --  @enum Subtitle_Unsupported A subtitle format outside the supported subset.
+   --  @enum Subtitle_Missing_Font No font has a character of the text that was drawn.
    type Diagnostic_Code is
      (No_Diagnostic,
       --  General.
@@ -190,7 +191,7 @@ is
       --  Playback.
       Playback_Audio_Not_Decoded, Playback_Clock_Fallback, Playback_Frame_Dropped,
       --  Subtitles.
-      Subtitle_Bad_Cue, Subtitle_Markup_Removed, Subtitle_Unsupported);
+      Subtitle_Bad_Cue, Subtitle_Markup_Removed, Subtitle_Unsupported, Subtitle_Missing_Font);
 
    --  The longest detail text, in bytes.
    Max_Detail : constant := 160;

@@ -1,5 +1,4 @@
 with Ada.Real_Time;
-with Ada.Strings.Unbounded;
 with Ada.Unchecked_Deallocation;
 with Audiolib;
 with Audiolib.Buffers;
@@ -7,6 +6,7 @@ with Audiolib.Descriptions;
 with Audiolib.Playback;
 with Videolib.Playback;
 with Videolib.Readers;
+with Videolib.Seeking;
 with Videolib.Timestamps;
 
 package body Videolib.Players is
@@ -448,8 +448,180 @@ package body Videolib.Players is
    --  How long stopping waits for the playing task, before and after aborting it.
    Most_Stop_Wait : constant Duration := 5.0;
 
+   --  What reading the subtitles has come to.
+   protected type Outcome is
+      procedure Set (Value : Subtitle_State; Why : Status_Code);
+      function State return Subtitle_State;
+      function Failure return Status_Code;
+   private
+      Now     : Subtitle_State := Loading;
+      Why_Not : Status_Code := Ok;
+   end Outcome;
+
+   protected body Outcome is
+
+      procedure Set (Value : Subtitle_State; Why : Status_Code) is
+      begin
+         Now := Value;
+         Why_Not := Why;
+      end Set;
+
+      function State return Subtitle_State is (Now);
+
+      function Failure return Status_Code is (Why_Not);
+
+   end Outcome;
+
+   task type Subtitle_Reader (Work : not null access Subtitle_Work) is
+      entry Begin_Reading (Path : String; Track : Track_Id; Service : Positive; Bounds : Videolib.Limits.Limit_Set);
+   end Subtitle_Reader;
+   type Reader_Access is access Subtitle_Reader;
+
+   --  The painter belongs to the reading task until the state is no longer Loading.
+   type Subtitle_Work is limited record
+      Painter : Videolib.Subtitles.Drawing.Painter;
+      Result  : Outcome;
+      Token   : Videolib.Limits.Cancellation_Token := Videolib.Limits.New_Token;
+      Reader  : Reader_Access;
+   end record;
+
+   task body Subtitle_Reader is
+      File   : Unbounded_String;
+      Wanted : Track_Id := No_Track;
+      Which  : Positive := 1;
+      Limits : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Status : Status_Code;
+   begin
+      select
+         accept Begin_Reading
+           (Path : String; Track : Track_Id; Service : Positive; Bounds : Videolib.Limits.Limit_Set)
+         do
+            File := To_Unbounded_String (Path);
+            Wanted := Track;
+            Which := Service;
+            Limits := Bounds;
+         end Begin_Reading;
+      or
+         terminate;
+      end select;
+      Work.Painter.Load_File (To_String (File), Wanted, Status, Which, Limits, Work.Token);
+      if Status = Ok then
+         Work.Painter.Add_System_Fonts;
+      end if;
+      Work.Result.Set ((if Status = Ok then Shown else Unavailable), Status);
+   exception
+      when others =>  --  AQ: audited exception boundary. Subtitles that cannot be read never end the program.
+         Work.Result.Set (Unavailable, Io_Error);
+   end Subtitle_Reader;
+
+   procedure Free_Work is new Ada.Unchecked_Deallocation (Subtitle_Work, Subtitle_Access);
+   procedure Free_Reader is new Ada.Unchecked_Deallocation (Subtitle_Reader, Reader_Access);
+
+   procedure Hide_Subtitles (Item : in out Player) is
+      Ended : Boolean := True;
+   begin
+      if Item.Words = null then
+         return;
+      end if;
+      Item.Words.Token.Cancel;
+      if Item.Words.Reader /= null then
+         for Step in 1 .. Natural (Most_Stop_Wait / 0.002) loop
+            exit when Item.Words.Reader'Terminated;
+            delay 0.002;
+         end loop;
+         Ended := Item.Words.Reader'Terminated;
+         if Ended then
+            Free_Reader (Item.Words.Reader);
+         end if;
+      end if;
+      if Ended then
+         Free_Work (Item.Words);
+      else
+         --  Never freed while the task may still use it.
+         Item.Words := null;
+      end if;
+   end Hide_Subtitles;
+
+   procedure Show_Subtitles
+     (Item : in out Player; Track : Track_Id; Status : out Status_Code; Service : Positive := 1) is
+   begin
+      if Item.Worker = null or else Length (Item.Path) = 0 then
+         Status := Invalid_State;
+         return;
+      end if;
+      Hide_Subtitles (Item);
+      Item.Words := new Subtitle_Work;
+      Item.Words.Reader := new Subtitle_Reader (Item.Words);
+      Item.Words.Reader.Begin_Reading (To_String (Item.Path), Track, Service, Item.Bounds);
+      Status := Ok;
+   end Show_Subtitles;
+
+   procedure Show_Subtitles (Item : in out Player; Source : Videolib.Subtitles.Scripts.Script) is
+   begin
+      if Item.Worker /= null then
+         Hide_Subtitles (Item);
+         Item.Words := new Subtitle_Work;
+         Item.Words.Painter.Use_Script (Source);
+         Item.Words.Painter.Add_System_Fonts;
+         Item.Words.Result.Set (Shown, Ok);
+      end if;
+   end Show_Subtitles;
+
+   procedure Show_Subtitles (Item : in out Player; Source : Videolib.Subtitles.Pictures.Picture_Track) is
+   begin
+      if Item.Worker /= null then
+         Hide_Subtitles (Item);
+         Item.Words := new Subtitle_Work;
+         Item.Words.Painter.Use_Pictures (Source);
+         Item.Words.Result.Set (Shown, Ok);
+      end if;
+   end Show_Subtitles;
+
+   function Subtitles (Item : Player) return Subtitle_State is
+     (if Item.Words = null then Hidden else Item.Words.Result.State);
+
+   function Subtitle_Failure (Item : Player) return Status_Code is
+     (if Item.Words = null then Ok else Item.Words.Result.Failure);
+
+   procedure Draw_Subtitles
+     (Item    : in out Player;
+      Picture : in out Imagelib.Image;
+      Drawn   : out Boolean;
+      Status  : out Status_Code;
+      Options : Videolib.Subtitles.Drawing.Drawing_Options := Videolib.Subtitles.Drawing.Default_Options)
+   is
+      Frame : Videolib.Frames.Frame;
+      Time  : Videolib.Timestamps.Timestamp;
+      Way   : Videolib.Subtitles.Drawing.Drawing_Options := Options;
+   begin
+      Drawn := False;
+      Status := Ok;
+      if Subtitles (Item) /= Shown then
+         return;
+      end if;
+      Current_Frame (Item, Frame);
+      if Videolib.Frames.Is_Null (Frame) then
+         return;
+      end if;
+      Time := Videolib.Seeking.Frame_Time (Frame);
+      if not Time.Known then
+         return;
+      end if;
+      if Way.Video_Height = 0 then
+         declare
+            Info : constant Videolib.Frames.Frame_Info := Videolib.Frames.Info (Frame);
+         begin
+            Way.Video_Height :=
+              (if Videolib.Frames.Swaps_Axes (Info.Display) then Info.Visible_Width else Info.Visible_Height);
+         end;
+      end if;
+      Item.Words.Painter.Draw (Time.Value, Picture, Drawn, Status, Way);
+   end Draw_Subtitles;
+
    procedure Stop (Item : in out Player) is
    begin
+      Hide_Subtitles (Item);
+      Item.Path := Null_Unbounded_String;
       if Item.Worker /= null then
          Item.Link.Give (Stop_Order);
          --  The task ends at its next step. One stuck in a decoder or the host is aborted, so it never holds up
@@ -517,6 +689,10 @@ package body Videolib.Players is
       Start (Item, (Data => null, Path => To_Unbounded_String (Path), Name => To_Unbounded_String (Name_Shown),
                     Sound => Sound, Bounds => Bounds,
                     Filters => Filters), Status);
+      if Status = Ok then
+         Item.Path := To_Unbounded_String (Path);
+         Item.Bounds := Bounds;
+      end if;
    end Play_File;
 
    procedure Pause (Item : in out Player) is

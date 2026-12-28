@@ -42,6 +42,8 @@ package Videolib.Limits is
    --  @field Max_Events The most queued playback events.
    --  @field Max_Work_Units The most work units one operation may charge.
    --  @field Max_Subtitle_Bytes The largest subtitle file or subtitle track text parsed at once.
+   --  @field Max_Picture_Subtitle_Bytes The largest file or track of picture subtitles decoded at once.
+   --  @field Max_Font_Bytes The most bytes of fonts that one source of subtitles may bring along.
    --  @field Max_Cues The most cues one subtitle track may hold.
    --  @field Max_Cue_Bytes The longest cue text, identifier or settings list, in bytes.
    type Limit_Set is record
@@ -65,6 +67,8 @@ package Videolib.Limits is
       Max_Events                 : Positive := 256;
       Max_Work_Units             : Natural_64 := 250_000_000;
       Max_Subtitle_Bytes         : Byte_Count := 16 * 1024 * 1024;
+      Max_Picture_Subtitle_Bytes : Byte_Count := 256 * 1024 * 1024;
+      Max_Font_Bytes             : Byte_Count := 128 * 1024 * 1024;
       Max_Cues                   : Positive := 100_000;
       Max_Cue_Bytes              : Byte_Count := 16 * 1024;
    end record;
@@ -84,6 +88,8 @@ package Videolib.Limits is
         Max_Seek_Scan_Bytes => 16 * 1024 * 1024,
         Max_Work_Units     => 1_000_000,
         Max_Subtitle_Bytes => 1024 * 1024,
+        Max_Picture_Subtitle_Bytes => 8 * 1024 * 1024,
+        Max_Font_Bytes     => 8 * 1024 * 1024,
         Max_Cues           => 10_000);
 
    --  The implementation's hard maxima: no limit may be raised beyond these.
@@ -108,6 +114,8 @@ package Videolib.Limits is
       Max_Events                 => 65_536,
       Max_Work_Units             => 2 ** 50,
       Max_Subtitle_Bytes         => 2 ** 30,
+      Max_Picture_Subtitle_Bytes => 2 ** 32,
+      Max_Font_Bytes             => 2 ** 30,
       Max_Cues                   => 10_000_000,
       Max_Cue_Bytes              => 2 ** 24);
 

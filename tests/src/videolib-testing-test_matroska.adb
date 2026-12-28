@@ -828,8 +828,8 @@ package body Videolib.Testing.Test_Matroska is
       Drain (R, Packets, S);
       Check (Packets.Is_Empty, "no packets of an encrypted track");
 
-      --  zlib (ContentCompAlgo 0, also the default).
-      for Algo in 0 .. 2 loop
+      --  bzlib and LZO1X, which the specification calls obsolete.
+      for Algo in 1 .. 2 loop
          Open (R, Simple_File (Cluster (0, Simple (1, 0, Picture (0))),
                                Extra => Encoding (Element (Compression_Id, UInt (Comp_Algo_Id, U64 (Algo))))), S);
          Check_Status (S, Ok, "compressed: open");
@@ -837,9 +837,37 @@ package body Videolib.Testing.Test_Matroska is
          Check (Has (Videolib.Readers.Diagnostics (R), Videolib.Diagnostics.Mkv_Content_Encoding_Unsupported),
                 "compression noted");
       end loop;
-      Open (R, Simple_File (Cluster (0, Simple (1, 0, Picture (0))), Extra => Encoding (Element (Compression_Id,
-                                                                     Builder'(others => <>)))), S);
-      Check (Track (R, 1).Support = Unsupported_Feature, "default compression (zlib) refused");
+
+      --  zlib (ContentCompAlgo 0, also the default): a stream of one stored block.
+      declare
+         Pic  : constant Byte_Array := Bytes (Picture (0));
+         A, C : Natural := 0;
+         P    : Videolib.Packets.Packet;
+
+         function Coded (Data : Byte_Array; Sum : Natural) return Builder is
+           (From ([16#78#, 16#01#, 1, Byte (Data'Length mod 256), Byte (Data'Length / 256),
+                   Byte (255 - Data'Length mod 256), Byte (255 - Data'Length / 256)]
+                  & Data & [Byte (C / 256), Byte (C mod 256), Byte (Sum / 256), Byte (Sum mod 256)]));
+      begin
+         A := 1;
+         for B of Pic loop
+            A := (A + Natural (B)) mod 65_521;
+            C := (C + A) mod 65_521;
+         end loop;
+         for Default in Boolean loop
+            Open (R, Simple_File (Cluster (0, Simple (1, 0, Coded (Pic, A)) & Simple (1, 40, Coded (Pic, A / 2 + 1))),
+                                  Extra => Encoding (Element (Compression_Id,
+                                                              (if Default then Builder'(others => <>)
+                                                               else UInt (Comp_Algo_Id, 0))))), S);
+            Check_Status (S, Ok, "zlib: open");
+            Check (Track (R, 1).Support = Ok, "zlib is read");
+            Videolib.Readers.Next_Packet (R, P, S);
+            Check_Status (S, Ok, "zlib: packet");
+            Check (Videolib.Packets.Payload (P) = Pic, "the bytes before compression");
+            Videolib.Readers.Next_Packet (R, P, S);
+            Check (S /= Ok, "a wrong checksum is not passed over: " & S'Image);
+         end loop;
+      end;
 
       --  Header stripping of a raw track works like any other.
       declare

@@ -376,3 +376,29 @@ checked. The pictures are this project's (MIT); the files contain no code of FFm
 | vp9_hlg.mp4 | 40290 | f10cfff701d6d9f4efa25cb7c97ceef132ac9bb76a4d3b76ebd1ac5adad85a55 | VP9 profile 2, 10 bits, HLG, 128x96, 13 frames, oracle: FFmpeg decoder, exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
 | avc_pq.mp4 | 27122 | 6c675ced14f09df8c26fd4daf111d9edd1aa131377bf18217c6b7096ce70a600 | H.264 High 10, PQ with light levels in its messages, 128x96, 13 frames, oracle: FFmpeg decoder, exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
 | avc_hlg.mkv | 26725 | 76f5f115aaec32ae13eadaec0661e9408f96c6df135ea144b829bbc6a5292d96 | H.264 High 10, HLG as the preferred transfer, 128x96, 13 frames, oracle: FFmpeg decoder, exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+
+## Subtitle files (committed, tests/fixtures/subtitles/)
+
+`tools/bin/make_subtitle_samples` writes the texts, captions and pictures of `Videolib_Fixtures.Subtitles` and the font of
+`Videolib_Fixtures.Fonts`, has FFmpeg 6.1.1 mux or encode them with the options of the case table, and has libass or FFmpeg
+draw them for comparison; the PNG strips hold the pictures of the case's times one below the other. Texts, pictures and
+font are this project's (MIT); the files contain no code of FFmpeg or libass.
+
+| Fixture | Bytes | SHA-256 | Content | Licence |
+|---|---:|---|---|---|
+| effects.png | 53455 | 0cd0cdb7c44d3eeba9d9320013dedcbca9e77b1ed3940a970dfd83d996813c33 | the tags of ASS, 8 pictures | MIT (videolib_fixtures text and pictures; drawn by libass in offline by FFmpeg 6.1.1) |
+| old_script.png | 7732 | 03d66fcec1fe3de3bfd78c84e9662e5a4adfdb768827ab65b01e30ae2e67de7e | an SSA script, 2 pictures | MIT (videolib_fixtures text and pictures; drawn by libass in offline by FFmpeg 6.1.1) |
+| script.mkv | 24420 | e9775e2e5901446afa9e1ea146c4b3771b83b1722c8696114a33c6ffdddbafa0 | an ASS track with two fonts attached, in Matroska | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
+| timed_text.mp4 | 854 | a12195182aa235f8c2207e7401ae3d0b679951125de85d585b4913688159803f | 3GPP timed text in MP4 | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
+| web_text.webm | 572 | b01080bb2d994ff66f8166e1bd41fba891300c02a599ac87a965981a9808a07a | WebVTT in WebM | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
+| xml_text.mp4 | 1895 | fe831e65529f691f12fd7f60f4a1a452c81cdd03512056265485bfbe1f19deab | TTML in MP4 | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
+| captions.mov | 805 | 72945de6b55c38db6f245f9d573cc86452a924ea862e4570694763aa3ba70fd6 | CEA-608 captions in QuickTime | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
+| captions_avc.mp4 | 7976 | 912b55fdfe9b34c44d625a1a9672953b75afac938f138a5f1846fb9a93ec0566 | captions in H.264 pictures, in MP4 | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
+| film.mkv | 43558 | 2f5ac4a06d3218f826c0c9705bd183c6f12ae9d4189dafbe2d8ef3dbcf4373be | grey MPEG-4 pictures with an ASS track and its fonts, in Matroska | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
+| blu_ray.mkv | 3374 | 377d95d79420a975b6909a0ef48f43257a987f0fa19a5988142e884b8ae5a723 | Blu-ray pictures in Matroska | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
+| blu_ray.png | 2546 | dfc817f6769f721a87a78e943b55f570b8ff3224c45c422b581c7332775cee6a | Blu-ray pictures, 4 pictures | MIT (videolib_fixtures text and pictures; drawn offline by FFmpeg 6.1.1) |
+| dvd.mkv | 2625 | a48243c4c876f7d079babafe1e2bf782b822fc5bc93e1099e04f72b354fe91bb | DVD pictures in Matroska | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
+| dvd.png | 2276 | c105b6fcdac714ad7bd0732a5a587e2c04dfbf0921b22b5c763bb22d9a906de4 | DVD pictures, 4 pictures | MIT (videolib_fixtures text and pictures; drawn offline by FFmpeg 6.1.1) |
+| dvd.sub | 6144 | a65111d55d714162e746fd77949b6320a78b353947d04dde6ae2c817895169f9 | DVD pictures in a program stream, as the .sub file of VobSub | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
+| dvb.ts | 16356 | eb0d37eafac5749d587ea2093f8bb65f3380591dab9a9d61b8364e6aecb51e39 | DVB pictures in a transport stream | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
+| dvb.png | 2542 | bd0b065ec7d68ac2a2be73776c7285d68a6fc1bc2f6fcb6450a6a721c7e2a73f | DVB pictures, 4 pictures | MIT (videolib_fixtures text and pictures; drawn offline by FFmpeg 6.1.1) |

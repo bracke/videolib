@@ -377,7 +377,8 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
            (S.Cut, W.Table.Streams (Stream).Form, Env.Account, Env.Bounds.Max_Packet_Bytes,
             Counted => W.Layout.Kind in MPEG_Layouts.Picture_Layout, Quiet => W.Quiet);
          S.Started := True;
-         if not W.Table.Streams (Stream).Setup.Is_Empty then
+         if W.Table.Streams (Stream).Codec /= DVB_Subtitle and then not W.Table.Streams (Stream).Setup.Is_Empty
+         then
             --  Without the memory for it, Take fails in its turn.
             MPEG_Units.Prepare (S.Cut, W.Table.Streams (Stream).Setup, Ignored);
          end if;
@@ -658,7 +659,7 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
             end if;
          when 16#90#             =>
             if Is_Disc then
-               Set (Subtitle_Track, Bitmap_Subtitle, Whole_Packets);
+               Set (Subtitle_Track, PGS_Subtitle, Whole_Packets);
             end if;
          when others             => null;
       end case;
@@ -700,9 +701,20 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
             --  Descriptors of ETSI EN 300 468.
             when 16#56# | 16#59# =>
                if Info.Stream_Type = 6 then
-                  Set (Subtitle_Track, (if Tag = 16#59# then Bitmap_Subtitle else Other_Subtitle), Whole_Packets);
+                  Set (Subtitle_Track, (if Tag = 16#59# then DVB_Subtitle else Other_Subtitle), Whole_Packets);
                   if Length >= 3 then
                      Info.Language := Text (Place, 3);
+                  end if;
+                  if Tag = 16#59# then
+                     --  Each service: the language and its type, then the two pages, which are kept as Matroska
+                     --  keeps them, with the type behind them.
+                     Info.Setup.Clear;
+                     for Service in 0 .. Length / 8 - 1 loop
+                        for K in 4 .. 7 loop
+                           Info.Setup.Append (Byte (Number (Descriptors, Place + 8 * Service + K)));
+                        end loop;
+                        Info.Setup.Append (Byte (Number (Descriptors, Place + 8 * Service + 3)));
+                     end loop;
                   end if;
                end if;
             when 16#6A# =>
@@ -1222,7 +1234,7 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
          case Sub is
             when 16#20# .. 16#3F# =>
                Info.Kind := Subtitle_Track;
-               Info.Codec := Bitmap_Subtitle;
+               Info.Codec := DVD_Subtitle;
             when 16#80# .. 16#87# | 16#C0# .. 16#CF# =>
                Info.Kind := Audio_Track;
                Info.Codec := AC3;

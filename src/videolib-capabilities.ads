@@ -25,6 +25,10 @@ package Videolib.Capabilities is
    --  @enum Synchronous_Playback The Poll/Tick playback engine.
    --  @enum Asynchronous_Playback Playback with worker tasks.
    --  @enum Subtitle_Cues Plain-text subtitle cues.
+   --  @enum Styled_Subtitles ASS and SSA scripts, WebVTT, TTML, 3GPP timed text and CEA-608 and CEA-708 captions
+   --  with their styles and places (Videolib.Subtitles.Scripts).
+   --  @enum Picture_Subtitles Blu-ray, DVD, VobSub and DVB subtitles (Videolib.Subtitles.Pictures).
+   --  @enum Subtitle_Drawing Drawing either kind on RGBA pictures (Videolib.Subtitles.Drawing).
    --  @enum Audio_Packets Timed audio packet delivery and the external clock interface.
    --  @enum Audio_Decoding Decoding audio tracks through audiolib (Videolib.Audio, Next_Audio_Samples).
    --  @enum Fragmented_MP4 Local fragmented MP4.
@@ -32,7 +36,8 @@ package Videolib.Capabilities is
    --  rows, FFV1 slices, MJPEG pictures) with the serial decode's results.
    type Feature is
      (Packet_Reading, Packet_Seeking, Frame_Seeking, Thumbnails, RGBA_Rendering, Synchronous_Playback,
-      Asynchronous_Playback, Subtitle_Cues, Audio_Packets, Audio_Decoding, Fragmented_MP4, Parallel_Decoding);
+      Asynchronous_Playback, Subtitle_Cues, Styled_Subtitles, Picture_Subtitles, Subtitle_Drawing, Audio_Packets,
+      Audio_Decoding, Fragmented_MP4, Parallel_Decoding);
 
    --  The support of a container's demultiplexer.
    --  @param Kind The container.

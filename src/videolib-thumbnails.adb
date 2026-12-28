@@ -63,7 +63,8 @@ package body Videolib.Thumbnails is
       Report  : out Thumbnail_Report;
       Status  : out Status_Code;
       Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
-      Token   : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token)
+      Token   : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
+      Painter : access Videolib.Subtitles.Drawing.Painter := null)
    is
       Frame  : Videolib.Frames.Frame;
       Target : Tick;
@@ -115,6 +116,17 @@ package body Videolib.Thumbnails is
       Videolib.Rendering.Render (Frame, Image, Report.Render, Status, Request.Render, Bounds);
       if Status /= Ok then
          Image := (Width => 0, Height => 0, Pixels => <>);
+      elsif Painter /= null and then Report.Actual.Known then
+         declare
+            Info : constant Videolib.Frames.Frame_Info := Videolib.Frames.Info (Frame);
+         begin
+            Painter.Draw
+              (Report.Actual.Value, Image, Report.Has_Subtitles, Report.Subtitles,
+               (Video_Height => (if Videolib.Frames.Swaps_Axes (Info.Display) then Info.Visible_Width
+                                 else Info.Visible_Height),
+                Token        => Token,
+                others       => <>));
+         end;
       end if;
    end Extract;
 
@@ -169,7 +181,29 @@ package body Videolib.Thumbnails is
          end if;
       end;
       if Status = Ok then
-         Extract (Item, Reader, Decoder, Request, Image, Report, Status, Bounds, Token);
+         if Request.Subtitles = Videolib.No_Track then
+            Extract (Item, Reader, Decoder, Request, Image, Report, Status, Bounds, Token);
+         else
+            declare
+               Painter : aliased Videolib.Subtitles.Drawing.Painter;
+               Other   : Videolib.Readers.Reader;
+               Loaded  : Status_Code;
+            begin
+               Open_Reader (Other, Loaded);
+               if Loaded = Ok then
+                  Painter.Load_Track (Other, Request.Subtitles, Loaded, Bounds => Bounds, Token => Token);
+               end if;
+               Videolib.Readers.Close (Other);
+               if Loaded = Ok then
+                  Painter.Add_System_Fonts;
+               end if;
+               Extract (Item, Reader, Decoder, Request, Image, Report, Status, Bounds, Token,
+                        (if Loaded = Ok then Painter'Access else null));
+               if Loaded /= Ok then
+                  Report.Subtitles := Loaded;
+               end if;
+            end;
+         end if;
       end if;
       Videolib.Seeking.Forget (Item);
       Videolib.Decoders.Close (Decoder);

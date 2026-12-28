@@ -201,7 +201,7 @@ package body Videolib.Readers is
       Item.Info.Size := Videolib.Sources.Size (Item.Source.all);
       Item.Info.Seekable := Item.Info.Seekable and then Videolib.Sources.Can_Seek (Item.Source.all);
       Settle_Support (Item.Info);
-      if not Item.Any_Tracks then
+      if Options.Require_Video and then not Item.Any_Tracks then
          Check_Playable (Item, Status);
          if Status /= Ok then
             Release_Everything (Item);
@@ -491,6 +491,47 @@ package body Videolib.Readers is
 
    function Container (Item : Reader) return Container_Kind is
      (if Item.Current = Closed then Unknown_Container else Item.Info.Container);
+
+   procedure Read_Attachment
+     (Item    : in out Reader;
+      Index   : Positive;
+      Maximum : Byte_Count;
+      Data    : out Videolib.Tracks.Byte_Vectors.Vector;
+      Status  : out Status_Code)
+   is
+      Buffer : Byte_Array (1 .. 65_536);
+      Next   : Byte_Count;
+      Left   : Byte_Count;
+      Count  : Byte_Offset;
+   begin
+      Data := Videolib.Tracks.Byte_Vectors.Empty_Vector;
+      if Item.Current not in Open | Ended then
+         Status := Invalid_State;
+      elsif Index > Natural (Item.Info.Attachments.Length) then
+         Status := Invalid_Argument;
+      elsif Item.Info.Attachments (Index).Size > Maximum then
+         Status := Over_Limit;
+      elsif not Videolib.Sources.Can_Seek (Item.Source.all) then
+         Status := Not_Seekable;
+      else
+         Next := Item.Info.Attachments (Index).Position;
+         Left := Item.Info.Attachments (Index).Size;
+         Status := Ok;
+         while Left > 0 loop
+            Count := Byte_Offset (Byte_Count'Min (Left, Buffer'Length));
+            Videolib.Sources.Read_Exact_At (Item.Source.all, Next, Buffer (1 .. Count), Status);
+            exit when Status /= Ok;
+            for V of Buffer (1 .. Count) loop
+               Data.Append (V);
+            end loop;
+            Next := Next + Byte_Count (Count);
+            Left := Left - Byte_Count (Count);
+         end loop;
+         if Status /= Ok then
+            Data.Clear;
+         end if;
+      end if;
+   end Read_Attachment;
 
    overriding procedure Finalize (Item : in out Reader) is
    begin

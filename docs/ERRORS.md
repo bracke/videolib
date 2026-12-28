@@ -163,3 +163,4 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `subtitle_bad_cue` | A subtitle cue is malformed (timing, end not after start, UTF-8, missing duration); the input was refused, or the cue skipped under `Skip_Cue`. |
 | `subtitle_markup_removed` | Markup was removed from cue text. |
 | `subtitle_unsupported` | A subtitle format outside the supported subset. |
+| `subtitle_missing_font` | No font has a character of the text that was drawn (warning). |

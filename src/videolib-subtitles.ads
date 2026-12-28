@@ -221,6 +221,8 @@ private
       Track      : Track_Id := No_Track;
       Lang       : Ada.Strings.Unbounded.Unbounded_String;
       Is_Styled  : Boolean := False;
+      --  The WebVTT text before the first cue, with its STYLE and REGION blocks.
+      Head       : Ada.Strings.Unbounded.Unbounded_String;
       Skip_Count : Natural := 0;
       Diag       : Videolib.Diagnostics.Diagnostic_List := Videolib.Diagnostics.Empty;
    end record;

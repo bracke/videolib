@@ -5,6 +5,7 @@ with Videolib.Limits;
 with Videolib.Readers;
 with Videolib.Rendering;
 with Videolib.Seeking;
+with Videolib.Subtitles.Drawing;
 with Videolib.Timestamps;
 
 package Videolib.Thumbnails is
@@ -38,6 +39,9 @@ package Videolib.Thumbnails is
    --  @field Render How the frame is rendered (by default fitted within 256 x 256, never enlarged).
    --  @field Filters What is done to the frame before (Videolib.Filters): by default an interlaced picture is
    --  deinterlaced. They see this one frame, so those that need its neighbours do without.
+   --  @field Subtitles A track whose subtitles are drawn on the thumbnail, text in the fonts of the file and of the
+   --  system; none by default. The whole file is read for them. For Extract_Memory and Extract_File only: Extract
+   --  has a painter for it.
    type Thumbnail_Request is record
       Policy      : Thumbnail_Policy := First_Frame;
       Time        : Tick := 0;
@@ -48,6 +52,7 @@ package Videolib.Thumbnails is
         (Videolib.Rendering.Default_Options with delta
            Mode => Videolib.Rendering.Fit_Within, Width => 256, Height => 256);
       Filters     : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced;
+      Subtitles   : Track_Id := No_Track;
    end record;
 
    --  The default request: the first frame, fitted within 256 x 256.
@@ -59,12 +64,17 @@ package Videolib.Thumbnails is
    --  @field Time_Status Ok when Actual is known, Timestamp_Unavailable otherwise.
    --  @field Exact Whether the frame meets the mode exactly (always for First_Frame).
    --  @field Render The rendering report: size, colour description used and diagnostics.
+   --  @field Subtitles Ok, or why the subtitles asked for could not be read or drawn; the thumbnail is without them
+   --  then.
+   --  @field Has_Subtitles Whether subtitles were shown at that time and drawn.
    type Thumbnail_Report is record
-      Requested   : Videolib.Timestamps.Timestamp;
-      Actual      : Videolib.Timestamps.Timestamp;
-      Time_Status : Status_Code := Timestamp_Unavailable;
-      Exact       : Boolean := False;
-      Render      : Videolib.Rendering.Render_Report;
+      Requested     : Videolib.Timestamps.Timestamp;
+      Actual        : Videolib.Timestamps.Timestamp;
+      Time_Status   : Status_Code := Timestamp_Unavailable;
+      Exact         : Boolean := False;
+      Render        : Videolib.Rendering.Render_Report;
+      Subtitles     : Status_Code := Ok;
+      Has_Subtitles : Boolean := False;
    end record;
 
    --  Make a thumbnail from an open reader and a decoder configured for its video track.
@@ -78,6 +88,7 @@ package Videolib.Thumbnails is
    --  for the request), any status of Videolib.Seeking or Videolib.Rendering.
    --  @param Bounds The limits for pre-roll and rendering.
    --  @param Token Cooperative cancellation.
+   --  @param Painter Draws its subtitles for the time of the frame on the thumbnail, when there is one.
    procedure Extract
      (Item    : in out Videolib.Seeking.Navigator;
       Reader  : in out Videolib.Readers.Reader;
@@ -87,7 +98,8 @@ package Videolib.Thumbnails is
       Report  : out Thumbnail_Report;
       Status  : out Status_Code;
       Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
-      Token   : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token);
+      Token   : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
+      Painter : access Videolib.Subtitles.Drawing.Painter := null);
 
    --  Make a thumbnail from bytes in memory: open, select the default video track, configure, extract and
    --  close.

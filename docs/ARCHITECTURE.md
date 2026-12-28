@@ -69,7 +69,10 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Filters` | chains of filters over frames: deinterlacing, film, geometry, tones, neighbourhoods, frame rate |
 | `Videolib.Seeking` | frame-exact seeks and steps over a reader and a decoder |
 | `Videolib.Thumbnails` | one rendered frame by time or fraction |
-| `Videolib.Subtitles` | SRT and WebVTT cues, Matroska and WebM text tracks |
+| `Videolib.Subtitles` | plain cues of SRT, WebVTT and every text track |
+| `Videolib.Subtitles.Scripts` | text subtitles and captions with styles, places and animation |
+| `Videolib.Subtitles.Pictures`, `.Bitmaps` | Blu-ray, DVD, VobSub and DVB subtitles |
+| `Videolib.Subtitles.Drawing` | both kinds laid over RGBA pictures; fonts through textrender |
 | `Videolib.Playback` | sessions: clock, worker task, events, audio and subtitle hand-over |
 | `Videolib.Audio` | audio decoding through audiolib: track to identifier mapping, media timeline (M22) |
 | `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, sample kernels and filters |

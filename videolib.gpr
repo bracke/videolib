@@ -2,6 +2,8 @@ with "audiolib";
 with "imagelib";
 with "jpeglib";
 with "giflib";
+with "zlib";
+with "textrender";
 
 --  The videolib runtime library. Checks, assertions and overflow checks stay on in every mode
 --  (plan section 1.1); the release mode only raises the optimisation level.

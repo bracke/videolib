@@ -12,6 +12,7 @@ with Videolib.Testing.Test_Seeking;
 with Videolib.Testing.Test_Playback;
 with Videolib.Testing.Test_Players;
 with Videolib.Testing.Test_Streams;
+with Videolib.Testing.Test_Styled;
 with Videolib.Testing.Test_Subtitles;
 with Videolib.Testing.Test_VP8;
 with Videolib.Testing.Test_VP9;
@@ -49,6 +50,7 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_Playback.Test);
       Add (Result, new Videolib.Testing.Test_Players.Test);
       Add (Result, new Videolib.Testing.Test_Subtitles.Test);
+      Add (Result, new Videolib.Testing.Test_Styled.Test);
       Add (Result, new Videolib.Testing.Test_FFV1.Test);
       Add (Result, new Videolib.Testing.Test_VP8.Test);
       Add (Result, new Videolib.Testing.Test_VP9.Test);

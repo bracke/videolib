@@ -1820,7 +1820,7 @@ package body Videolib.Testing.Test_MP4 is
             end;
          end loop;
       end;
-      --  Timed text: reported and delivered, not parsed into cues.
+      --  Timed text: reported and delivered.
       declare
          X      : F4.Track_Spec;
          Got    : Got_Vectors.Vector;
@@ -1836,8 +1836,8 @@ package body Videolib.Testing.Test_MP4 is
          end loop;
          Fix := F4.Build (Movie (One (X)));
          Read_All (Fix.File.To_Array, Got, Info, Opened, Final);
-         Check (Info.Tracks (1).Kind = Videolib.Tracks.Subtitle_Track and then Info.Tracks (1).Codec = Styled_Subtitle
-                and then Info.Tracks (1).Support = Unsupported_Codec, "3GPP timed text track");
+         Check (Info.Tracks (1).Kind = Videolib.Tracks.Subtitle_Track and then Info.Tracks (1).Codec = Timed_Text
+                and then Info.Tracks (1).Support = Ok, "3GPP timed text track");
          Compare (Fix, Got, "timed text packets");
       end;
    end Sample_Entries;

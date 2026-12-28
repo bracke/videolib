@@ -21,6 +21,8 @@ package body Videolib.Limits is
       and then Set.Max_Events <= Hard_Maxima.Max_Events
       and then Set.Max_Work_Units <= Hard_Maxima.Max_Work_Units
       and then Set.Max_Subtitle_Bytes <= Hard_Maxima.Max_Subtitle_Bytes
+      and then Set.Max_Picture_Subtitle_Bytes <= Hard_Maxima.Max_Picture_Subtitle_Bytes
+      and then Set.Max_Font_Bytes <= Hard_Maxima.Max_Font_Bytes
       and then Set.Max_Cues <= Hard_Maxima.Max_Cues
       and then Set.Max_Cue_Bytes <= Hard_Maxima.Max_Cue_Bytes);
 
@@ -48,6 +50,9 @@ package body Videolib.Limits is
       Max_Events                 => Positive'Min (Current.Max_Events, Requested.Max_Events),
       Max_Work_Units             => Natural_64'Min (Current.Max_Work_Units, Requested.Max_Work_Units),
       Max_Subtitle_Bytes         => Byte_Count'Min (Current.Max_Subtitle_Bytes, Requested.Max_Subtitle_Bytes),
+      Max_Picture_Subtitle_Bytes =>
+        Byte_Count'Min (Current.Max_Picture_Subtitle_Bytes, Requested.Max_Picture_Subtitle_Bytes),
+      Max_Font_Bytes             => Byte_Count'Min (Current.Max_Font_Bytes, Requested.Max_Font_Bytes),
       Max_Cues                   => Positive'Min (Current.Max_Cues, Requested.Max_Cues),
       Max_Cue_Bytes              => Byte_Count'Min (Current.Max_Cue_Bytes, Requested.Max_Cue_Bytes));
 

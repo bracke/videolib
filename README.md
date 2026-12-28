@@ -4,7 +4,7 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M18 and M22–M26 of
+**Status: 0.1.0-dev (milestones M0–M18, M22–M26 and M31 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video; AVI with raw video,
@@ -59,7 +59,10 @@ HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what 
   frames, lossless and exact on an offline oracle's files.
 - Plays video (`Videolib.Playback`) on a monotonic or caller clock, synchronously or with a worker task that
   decodes ahead: rates, pause, seek, steps, track switching, explicit looping and events (`examples/play_video`).
-- Parses SRT and WebVTT subtitles and Matroska/WebM text tracks into bounded cue tracks that playback follows
+- Reads subtitles with their looks and draws them on pictures of any size (`Videolib.Subtitles.Drawing`): ASS and SSA,
+  WebVTT, SRT, TTML, MP4 timed text, CEA-608 and CEA-708 captions, and the picture subtitles of Blu-ray, DVD and DVB.
+  Players and thumbnails show them when asked.
+- Gives the plain words of text subtitles as bounded cue tracks that playback follows
   (`Videolib.Subtitles`), and hands the packets of a selected audio track, with a caller-driven audio clock,
   to an external audio consumer.
 - Decodes audio tracks through [audiolib](https://github.com/bracke/audiolib) (`Videolib.Audio`,

@@ -6,6 +6,7 @@ with Videolib.Pixel_Formats;
 with Videolib.Internal.Audio_Lead;
 with Videolib.Internal.Ebml;
 with Videolib.Internal.Packet_Bridge;
+with Zlib;
 
 package body Videolib.Internal.Containers.Matroska is
 
@@ -629,8 +630,12 @@ package body Videolib.Internal.Containers.Matroska is
          return WebVTT;
       elsif Id in "S_TEXT/SSA" | "S_TEXT/ASS" | "S_SSA" | "S_ASS" then
          return Styled_Subtitle;
-      elsif Id in "S_VOBSUB" | "S_HDMV/PGS" | "S_DVBSUB" | "S_KATE" then
-         return Bitmap_Subtitle;
+      elsif Id = "S_HDMV/PGS" then
+         return PGS_Subtitle;
+      elsif Id = "S_VOBSUB" then
+         return DVD_Subtitle;
+      elsif Id = "S_DVBSUB" then
+         return DVB_Subtitle;
       elsif Starts ("S_") then
          return Other_Subtitle;
       end if;
@@ -744,6 +749,10 @@ package body Videolib.Internal.Containers.Matroska is
                      Is_Audio_Given := True;
                   elsif C.Id = 16#6240# then
                      Encodings := Encodings + 1;
+                  elsif C.Id = 16#5034# then
+                     --  Without a ContentCompAlgo it is zlib.
+                     Compressed := True;
+                     State.Deflated := True;
                   end if;
                   Children (C, Depth + 1);
                when 16#B0# =>
@@ -833,11 +842,11 @@ package body Videolib.Internal.Containers.Matroska is
                when 16#5035# =>
                   Encrypted := True;
                when 16#4254# =>
-                  --  ContentCompAlgo: 3 is header stripping; 0 zlib, 1 bzlib and 2 lzo are not supported.
+                  --  ContentCompAlgo: 0 is zlib and 3 header stripping; 1 bzlib and 2 lzo are not supported.
                   Unsigned_Of (Env, C, V, Status);
                   if Status = Ok then
-                     Compressed := True;
-                     if V /= 3 then
+                     State.Deflated := V = 0;
+                     if V not in 0 | 3 then
                         Unsupported_Encoding := True;
                      end if;
                   end if;
@@ -867,11 +876,7 @@ package body Videolib.Internal.Containers.Matroska is
       if Status /= Ok then
          return;
       end if;
-      --  A ContentCompression without ContentCompAlgo uses its default, zlib.
-      if Encodings > 0 and then not Compressed and then not Encrypted then
-         Unsupported_Encoding := True;
-      end if;
-      if Encodings > 1 then
+      if Encodings > 1 or else (Encodings = 1 and then not Compressed and then not Encrypted) then
          Unsupported_Encoding := True;
       end if;
       if Number = 0 or else Number > U64 (Natural_64'Last) then
@@ -1085,15 +1090,9 @@ package body Videolib.Internal.Containers.Matroska is
                end if;
             end if;
          when Videolib.Tracks.Subtitle_Track =>
-            Track.Subtitle.Text := Codec in Text_UTF8 | WebVTT;
+            Track.Subtitle.Text := Codec in Text_UTF8 | WebVTT | Styled_Subtitle;
             Track.Subtitle.Styled := Codec = Styled_Subtitle;
-            if Codec not in Text_UTF8 | WebVTT then
-               Track.Support := Unsupported_Codec;
-            elsif To_String (Codec_Text) /= "S_TEXT/UTF8" and then To_String (Codec_Text) /= "S_TEXT/WEBVTT" then
-               --  The WebM D_WEBVTT/* block layout differs from the Matroska S_TEXT/WEBVTT mapping and is not
-               --  verified.
-               Add (Env.Diagnostics, Subtitle_Unsupported, Warning, "WebVTT layout " & To_String (Codec_Text),
-                    Track => Track.Id);
+            if Codec not in Picture_Subtitle_Codec | Text_UTF8 | WebVTT | Styled_Subtitle then
                Track.Support := Unsupported_Codec;
             end if;
          when Videolib.Tracks.Other_Track =>
@@ -1115,14 +1114,14 @@ package body Videolib.Internal.Containers.Matroska is
       elsif Unsupported_Encoding or else (Compressed and then D.WebM) then
          Add (Env.Diagnostics, Mkv_Content_Encoding_Unsupported, Warning,
               (if D.WebM and then Compressed then "WebM does not allow content compression"
-               else "content encoding other than header stripping of frames"),
+               else "content encoding other than zlib or header stripping of frames"),
               Track => Track.Id);
          if D.WebM and then Compressed then
             Add (Env.Diagnostics, Mkv_Webm_Violation, Warning, "content compression in WebM", Track => Track.Id);
          end if;
          Track.Support := Unsupported_Feature;
       end if;
-      if not Compressed then
+      if not Compressed or else State.Deflated then
          State.Strip.Clear;
       end if;
       State.Usable := Track.Support = Ok;
@@ -1425,8 +1424,9 @@ package body Videolib.Internal.Containers.Matroska is
                      elsif S.Id = 16#4660# then
                         Text_Of (Env, S, Item.Media_Type, Status);
                      elsif S.Id = 16#465C# then
-                        --  FileData: its size only; never read.
+                        --  FileData: where it is; Read_Attachment reads it when asked to.
                         Item.Size := S.Size;
+                        Item.Position := S.Data;
                      end if;
                      P := S.Stop;
                   end loop;
@@ -2089,6 +2089,41 @@ package body Videolib.Internal.Containers.Matroska is
       Time := Videolib.Timestamps.At_Tick (Ticks * Tick (D.Scale));
    end Block_Time;
 
+   --  Expand a frame of a track whose ContentCompAlgo is zlib. One that is damaged gives no buffer.
+   procedure Expand
+     (Env : in out Environment; Coded : Byte_Array; Result : out Buffers.Shared_Buffer; Status : out Status_Code)
+   is
+      use type Zlib.Status_Code;
+      Input : Zlib.Byte_Array (1 .. Coded'Length);
+      Code  : Zlib.Status_Code;
+   begin
+      Status := Ok;
+      for I in Input'Range loop
+         Input (I) := Zlib.Byte (Coded (Coded'First + Byte_Offset (I) - 1));
+      end loop;
+      declare
+         Output : constant Zlib.Byte_Array :=
+           Zlib.Inflate_Limited (Input, Zlib.Zlib_Header, Natural (Env.Bounds.Max_Packet_Bytes), Code);
+      begin
+         if Code = Zlib.Insufficient_Memory then
+            Add (Env.Diagnostics, Packet_Limit, Detail => "compressed frame larger than Max_Packet_Bytes");
+            Status := Over_Limit;
+         elsif Code /= Zlib.Ok then
+            Add (Env.Diagnostics, Mkv_Bad_Block, Warning, "damaged zlib stream of a frame; the frame is left out");
+         elsif Output'Length > 0 then
+            Work_Budget.Charge (Env.Work, Output'Length, Status);
+            if Status = Ok then
+               Buffers.Allocate (Result, Env.Account, Byte_Count (Output'Length), Status);
+            end if;
+            if Status = Ok then
+               for I in Output'Range loop
+                  Result.Data (Byte_Offset (I - Output'First + 1)) := Byte (Output (I));
+               end loop;
+            end if;
+         end if;
+      end;
+   end Expand;
+
    overriding procedure Next_Packet
      (D      : in out Matroska_Demuxer;
       Env    : in out Environment;
@@ -2345,7 +2380,16 @@ package body Videolib.Internal.Containers.Matroska is
                            F.Duration := Videolib.Timestamps.At_Tick (Tick (T.Default_Duration));
                         end if;
                         if Size > 0 then
-                           if T.Strip.Is_Empty then
+                           if T.Deflated then
+                              Expand (Env, Storage.Data (First .. First + Byte_Offset (Size) - 1), F.Storage, Status);
+                              if Status = Ok and then not Buffers.Is_Null (F.Storage) then
+                                 F.First := 1;
+                                 F.Last := Byte_Offset (F.Storage.Length);
+                              elsif Status /= Ok then
+                                 D.Pending.Clear;
+                                 return;
+                              end if;
+                           elsif T.Strip.Is_Empty then
                               F.Storage := Storage;
                               F.First := First;
                               F.Last := First + Byte_Offset (Size) - 1;
@@ -2370,7 +2414,10 @@ package body Videolib.Internal.Containers.Matroska is
                                  F.Last := Byte_Offset (Prefix) + Byte_Offset (Size);
                               end;
                            end if;
-                           D.Pending.Append (F);
+                           --  A frame that could not be expanded is left out.
+                           if not Buffers.Is_Null (F.Storage) then
+                              D.Pending.Append (F);
+                           end if;
                         end if;
                         First := First + Byte_Offset (Size);
                      end;

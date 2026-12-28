@@ -69,11 +69,14 @@ package Videolib.Readers is
    --  @field Include_Audio With the default selection, also select the first audio track.
    --  @field Include_Subtitles With the default selection, also select the first text subtitle track.
    --  @field Token Cooperative cancellation for every operation of the reader.
+   --  @field Require_Video Whether a file without a video track that can be played is refused. False is for
+   --  reading the other tracks of a file, such as a file of subtitles only.
    type Reader_Options is record
       Tracks            : Videolib.Tracks.Track_Id_Vectors.Vector;
       Include_Audio     : Boolean := False;
       Include_Subtitles : Boolean := False;
       Token             : Videolib.Limits.Cancellation_Token;
+      Require_Video     : Boolean := True;
    end record;
 
    --  The default options: the default video track only, no token.
@@ -173,6 +176,20 @@ package Videolib.Readers is
       Mode   : Seek_Mode;
       Result : out Seek_Result;
       Status : out Status_Code);
+
+   --  Read an attached file, such as a font. What packets come next is not changed.
+   --  @param Item The reader; Open or Ended, over a seekable source.
+   --  @param Index Its place in Inspect's Attachments, from 1.
+   --  @param Maximum The most bytes to read.
+   --  @param Data Its bytes when Status is Ok, else empty.
+   --  @param Status Ok; Invalid_Argument (no such attachment); Over_Limit (longer than Maximum); Not_Seekable;
+   --  Invalid_State; Truncated or Io_Error.
+   procedure Read_Attachment
+     (Item    : in out Reader;
+      Index   : Positive;
+      Maximum : Byte_Count;
+      Data    : out Videolib.Tracks.Byte_Vectors.Vector;
+      Status  : out Status_Code);
 
    --  Close the reader. Idempotent.
    --  @param Item The reader.

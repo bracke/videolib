@@ -158,6 +158,9 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | synchronous_playback | verified |
 | asynchronous_playback | verified |
 | subtitle_cues | verified |
+| styled_subtitles | verified |
+| picture_subtitles | verified |
+| subtitle_drawing | verified |
 | audio_packets | verified |
 | audio_decoding | verified |
 | fragmented_mp4 | verified |
@@ -264,7 +267,7 @@ through `Videolib.Packets.Create`.
   (M15) and FFV1 as `V_FFV1` or `V_MS/VFW/FOURCC` 'FFV1' (M11) decode, AVC (M13), and MPEG-4 Part 2, H.263 and Microsoft
   MPEG-4 as `V_MPEG4/ISO/SP`, `V_MPEG4/ISO/ASP`, `V_MPEG4/MS/V3` or by their Windows header (M23), and MPEG-1 and
   MPEG-2 video as `V_MPEG1` and `V_MPEG2` (M14). AV1, HEVC,
-  Theora and the audio and subtitle CodecIDs are mapped and
+  Theora and the audio CodecIDs are mapped and
   their packets delivered, without claiming decode; unknown CodecIDs are `Unsupported_Codec`
   (`Mkv_Unknown_Codec`).
 - WebM: only VP8, VP9, AV1, Vorbis, Opus and WebVTT tracks; another codec, content compression or
@@ -295,8 +298,8 @@ through `Videolib.Packets.Create`.
 - Sample entries: `raw ` 24-bit RGB (QuickTime), `jpeg` and `mp4v`/`mp4a` with an `esds` object type (MP4RA)
   mapped to codecs; `vp08` and `vp09` with `vpcC` (VP codec ISO media binding 1.0); `avc1`, `avc3`, `hvc1`,
   `hev1` (`avcC`/`hvcC` kept as codec configuration, NAL length sizes 1, 2 and 4 as packet framing), `av01`;
-  QuickTime sound descriptions versions 0, 1 and 2, MP4 sound entries; `tx3g` and `text` timed text and other
-  subtitle entries (packets delivered, not parsed into cues: `Unsupported_Codec`).
+  QuickTime sound descriptions versions 0, 1 and 2, MP4 sound entries; `tx3g`, `text`, `wvtt`, `stpp`, `c608`
+  and `c708` subtitles (M31).
 - Decoded: MJPEG, VP8 and VP9 in MP4; raw RGB and MJPEG in QuickTime; AVC (M13) in
   both. Other codecs deliver packets without a
   decode claim.
@@ -502,9 +505,7 @@ through `Videolib.Packets.Create`.
   `S_TEXT/UTF8` and `S_TEXT/WEBVTT` tracks (BlockDuration end times; WebVTT settings and identifier from
   BlockAdditional 1). Markup stripped, kept or refused by policy; cue lookup in overlap order; playback
   follows the active cues through seeks, track changes and discontinuities.
-- Not supported as cues: styled (`S_TEXT/ASS`, `S_TEXT/SSA`, `S_TEXT/USF`), bitmap (`S_VOBSUB`,
-  `S_HDMV/PGS`, `S_DVBSUB`) and the WebM `D_WEBVTT/*` layout: these tracks are reported with
-  `Unsupported_Codec`. MP4 and QuickTime timed text tracks deliver their packets, not cues (M7).
+- The words of every other text track since M31 (next section). Pictures have no cues: `Unsupported_Codec`.
 - Audio packets of a selected track delivered by playback (Matroska, WebM, AVI) with exact times, the codec
   configuration, flush and timing generations, backpressure and a caller-driven audio clock with stall and
   fallback policies. No audio device is used; decoding is M22's.
@@ -545,8 +546,23 @@ through `Videolib.Packets.Create`.
   piece by piece has no point to start at and gives no picture.
 - Sound: MP1, MP2, MP3, AAC in ADTS and (transport streams) LATM, AC-3, Enhanced AC-3, the DTS core and the PCM of
   DVD and Blu-ray. TrueHD tracks play their AC-3 core; a change of an AAC stream's configuration is not followed.
-- DVD and Blu-ray picture subtitles and DVB subtitles are delivered as undecoded packets. The menus, chapters and
-  title lists of discs (IFO files, the BDMV folder) are not read.
+- The menus, chapters and title lists of discs (IFO files, the BDMV folder) are not read.
+
+### Styled and picture subtitles (M31)
+
+- Text with its looks (`styled_subtitles`): ASS and SSA files and Matroska tracks; SRT with `b`, `i`, `u`, `s` and `font`;
+  WebVTT with position, line, size, alignment, vertical text, ruby, colours and its MP4 (`wvtt`) and both WebM layouts;
+  TTML files and MP4 `stpp` tracks with styles and regions; `tx3g` and QuickTime `text`; CEA-608 and CEA-708 captions in
+  SCC files, `c608` and `c708` tracks, and MPEG-2 and H.264 video in every container.
+- Pictures (`picture_subtitles`): Blu-ray in `.sup`, Matroska and transport streams; DVD in Matroska, MP4, program streams
+  and VobSub files; DVB (EN 300 743, 2 to 8-bit and progressive objects) in Matroska and transport streams.
+- Drawing (`subtitle_drawing`): outlines, shadows, boxes, blur, rotation in space, shear, clips, karaoke, movement, fades,
+  right-to-left text and joined Arabic letters, vertical text, fonts of the file, of folders or of the system. Pictures
+  are exact at their own size and interpolated at others.
+- Not done: letter shaping for the scripts of India and South-East Asia, ligatures, kerning and explicit direction
+  characters; colour fonts (drawn in one colour); USF; bzip2 and LZO compressed Matroska tracks; DVB character objects
+  and disparity; VobSub custom colours; window effects, borders and row locks of CEA-708; styles changing within a
+  WebVTT cue; flashing. DVD subtitles in a bare program stream have no palette and are shown in greys.
 
 ### Audio decoding through audiolib (M22)
 

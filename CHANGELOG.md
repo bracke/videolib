@@ -2,6 +2,24 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Styled and picture subtitles
+
+- New package `Videolib.Subtitles.Scripts`: ASS and SSA (styles, places, clips, karaoke, animation, drawings), WebVTT
+  with its settings, SRT with its tags, TTML, 3GPP timed text (`tx3g`), and CEA-608 and CEA-708 captions from `.scc`
+  files, QuickTime tracks and MPEG-2 and H.264 video. `To_Cues` gives the plain words.
+- New package `Videolib.Subtitles.Pictures`: Blu-ray (`.sup` files too), DVD, VobSub (`.idx` and `.sub`) and DVB
+  subtitles as palette pictures with their places and times.
+- New package `Videolib.Subtitles.Drawing`: a `Painter` lays either kind over an RGBA picture of any size, with the
+  fonts a Matroska file brings along, fonts and folders you name, or those of the system.
+- `Players.Show_Subtitles`, `Hide_Subtitles` and `Draw_Subtitles`; `Thumbnail_Request.Subtitles`. Both are off unless
+  asked for.
+- Changed: tracks of these kinds have `Support = Ok` and codecs of their own (`Styled_Subtitle`, `Timed_Text`,
+  `TTML_Subtitle`, `Closed_Captions`, `PGS_Subtitle`, `DVD_Subtitle`, `DVB_Subtitle`). `Subtitles.Load_*` gives the
+  words of every text track, also of files without video.
+- Matroska tracks compressed with zlib are read. `Readers.Read_Attachment` reads an attached file, and
+  `Reader_Options.Require_Video => False` opens files that have only subtitles or sound.
+- New limits `Max_Picture_Subtitle_Bytes` and `Max_Font_Bytes`. textrender and zlib are direct dependencies now.
+
 ### Deinterlacing and picture filters
 
 - New package `Videolib.Filters`: a chain of up to 16 filters over frames: deinterlacing (one field, blending, or

@@ -70,8 +70,8 @@ package body Videolib.Capabilities is
    function Feature_Support (Item : Feature) return Support_Level is
      (case Item is
          when Packet_Reading | Packet_Seeking | Frame_Seeking | Thumbnails | RGBA_Rendering | Synchronous_Playback
-            | Asynchronous_Playback | Subtitle_Cues | Audio_Packets | Audio_Decoding | Fragmented_MP4
-            | Parallel_Decoding => Verified);
+            | Asynchronous_Playback | Subtitle_Cues | Styled_Subtitles | Picture_Subtitles | Subtitle_Drawing
+            | Audio_Packets | Audio_Decoding | Fragmented_MP4 | Parallel_Decoding => Verified);
 
    function Verified_Profile (Kind : Container_Kind; Codec : Codec_Id) return String is
      (if Binding_Support (Kind, Codec) /= Verified then ""

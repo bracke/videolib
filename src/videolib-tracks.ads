@@ -107,11 +107,19 @@ package Videolib.Tracks is
    end record;
 
    --  A subtitle track's description.
-   --  @field Text Whether cues are text (delivered as cues) rather than bitmaps.
-   --  @field Styled Whether the format carries styling that videolib does not render.
+   --  @field Text Whether the subtitles are text rather than pictures.
+   --  @field Styled Whether the format carries styles.
+   --  @field Width The width of the area the container gives the track, or 0.
+   --  @field Height The height of that area, or 0.
+   --  @field Left Where that area begins in the picture.
+   --  @field Top The row it begins at.
    type Subtitle_Description is record
       Text   : Boolean := False;
       Styled : Boolean := False;
+      Width  : Natural := 0;
+      Height : Natural := 0;
+      Left   : Integer := 0;
+      Top    : Integer := 0;
    end record;
 
    --  One track.

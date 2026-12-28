@@ -21,6 +21,8 @@ File content never raises a limit.
 | `Max_Reference_Frames` | 16 | 16 | codecs with references: VP8 keeps three (M12), VP9 eight slots (M15; below 8 is `Over_Limit`), AVC as many as the sequence asks for, at most 16 (M13; more than the limit is `Over_Limit`) |
 | `Max_Packet_Queue` | 64 | 64 | the audio packet queue of a playback session (M16): full stops video production |
 | `Max_Subtitle_Bytes` | 16 MiB | 1 MiB | one subtitle file or the packets of one text track (M16) |
+| `Max_Picture_Subtitle_Bytes` | 256 MiB | 8 MiB | one file or track of picture subtitles (M31) |
+| `Max_Font_Bytes` | 128 MiB | 8 MiB | the fonts that one source of subtitles brings along (M31) |
 | `Max_Cues`, `Max_Cue_Bytes` | 100,000, 16 KiB | 10,000, 16 KiB | cues per track; bytes of one cue text, identifier or settings (M16) |
 | `Max_Tracks` | 64 | 64 | demultiplexers |
 | `Max_Metadata_Bytes`, `Max_Metadata_Field` | 4 MiB, 64 KiB | same | `Containers.Clean_Text` and metadata parsers |

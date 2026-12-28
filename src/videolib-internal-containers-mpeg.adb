@@ -244,9 +244,12 @@ package body Videolib.Internal.Containers.MPEG is
       else
          Track.Codec_Private := Shape.Setup;
       end if;
-      if Stream.Form = MPEG_Units.Whole_Packets then
+      if Stream.Codec in PGS_Subtitle | DVB_Subtitle then
+         Track.Codec_Private := Stream.Setup;
+      end if;
+      if Stream.Form = MPEG_Units.Whole_Packets and then Stream.Codec not in Picture_Subtitle_Codec then
          Track.Support := Unsupported_Codec;
-      elsif not Shape.Known and then not Track.Encrypted then
+      elsif not Shape.Known and then not Track.Encrypted and then Stream.Codec not in Picture_Subtitle_Codec then
          --  The map names it, but nothing that can be decoded was found.
          Track.Support := Malformed;
       end if;

@@ -1,8 +1,10 @@
 with Ada.Containers.Generic_Array_Sort;
+with Ada.Strings.Fixed;
 with Ada.Streams;
 with Videolib.Metadata;
 with Videolib.Packets;
 with Videolib.Sources;
+with Videolib.Subtitles.Scripts;
 with Videolib.Timestamps;
 with Videolib.Tracks;
 
@@ -737,6 +739,9 @@ package body Videolib.Subtitles is
                         Text_End := Text_End + 1;
                      end loop;
                      K := Text_End + 1;
+                     if not Cue_Seen then
+                        B.Result.Head := To_Unbounded_String (S (S'First .. Lines (First).First - 1));
+                     end if;
                      Cue_Seen := True;
                      Timing (Line (Time_At), WebVTT, Start, Finish, Settings, Good);
                      if not Good then
@@ -855,6 +860,10 @@ package body Videolib.Subtitles is
    ------------------------------------------------------------------------------------------------------------
    --  Matroska tracks
 
+   function Box_Size (Data : Byte_Array) return Byte_Offset is
+     (Byte_Offset (Data (Data'First + 1)) * 2 ** 16 + Byte_Offset (Data (Data'First + 2)) * 2 ** 8
+      + Byte_Offset (Data (Data'First + 3)));
+
    --  The WebVTT header held in an S_TEXT/WEBVTT CodecPrivate: STYLE and REGION blocks mark the track styled.
    procedure Scan_Header (B : in out Builder; Data : Byte_Array; Status : out Status_Code) is
       Text   : Unbounded_String;
@@ -874,6 +883,7 @@ package body Videolib.Subtitles is
          Lines : constant Line_Vectors.Vector := Split (S);
          After : Boolean := True;
       begin
+         B.Result.Head := Text;
          for L of Lines loop
             declare
                Line : constant String := S (L.First .. L.Last);
@@ -893,10 +903,70 @@ package body Videolib.Subtitles is
       end;
    end Scan_Header;
 
+   --  A WebVTT sample of an MP4 file (ISO/IEC 14496-30): boxes, "vttc" for each cue and "vtte" for none.
+   procedure Add_Boxes
+     (B : in out Builder; Where : String; Data : Byte_Array; Start, Finish : Tick; Status : out Status_Code)
+   is
+      Next, Stop, Inner, Inner_Stop : Byte_Offset;
+
+      function Word (First : Byte_Offset) return Natural_64 is
+        (Natural_64 (Data (First)) * 2 ** 24 + Natural_64 (Data (First + 1)) * 2 ** 16
+         + Natural_64 (Data (First + 2)) * 2 ** 8 + Natural_64 (Data (First + 3)));
+
+      function Name (First : Byte_Offset) return String is
+        ([for K in 1 .. 4 => Character'Val (Data (First + 3 + Byte_Offset (K)))]);
+
+      --  The end of the box at First in front of Limit, or 0.
+      function End_Of (First, Limit : Byte_Offset) return Byte_Offset is
+        (if Limit - First < 7 or else Word (First) not in 8 .. Natural_64 (Limit - First + 1) then 0
+         else First + Byte_Offset (Word (First)) - 1);
+
+      Text, Settings, Ident : Unbounded_String;
+      Bad_At                : Byte_Offset;
+   begin
+      Status := Ok;
+      Next := Data'First;
+      while Next <= Data'Last and then Status = Ok loop
+         Stop := End_Of (Next, Data'Last);
+         if Stop = 0 then
+            Bad_Cue (B, Where, "bad box", Status);
+            return;
+         end if;
+         if Name (Next) = "vttc" then
+            Text := Null_Unbounded_String;
+            Settings := Null_Unbounded_String;
+            Ident := Null_Unbounded_String;
+            Inner := Next + 8;
+            while Inner <= Stop loop
+               Inner_Stop := End_Of (Inner, Stop);
+               if Inner_Stop = 0 then
+                  Bad_Cue (B, Where, "bad box", Status);
+                  return;
+               end if;
+               if Name (Inner) = "payl" then
+                  Clean_Text (Data (Inner + 8 .. Inner_Stop), Text, Bad_At, Status);
+               elsif Name (Inner) = "sttg" then
+                  Clean_Text (Data (Inner + 8 .. Inner_Stop), Settings, Bad_At, Status);
+               elsif Name (Inner) = "iden" then
+                  Clean_Text (Data (Inner + 8 .. Inner_Stop), Ident, Bad_At, Status);
+               end if;
+               if Status /= Ok then
+                  Diag.Add (B.Result.Diag, Diag.Subtitle_Bad_Cue, Detail => Where & ": invalid UTF-8");
+                  return;
+               end if;
+               Inner := Inner_Stop + 1;
+            end loop;
+            Add_Cue (B, Where, To_String (Ident), Start, Finish, To_String (Settings), To_String (Text), Status);
+         end if;
+         Next := Stop + 1;
+      end loop;
+   end Add_Boxes;
+
    --  One block of a text track (Matroska codec specification, sections 5.2 and 5.4).
    procedure Add_Packet
      (B      : in out Builder;
       Codec  : Codec_Id;
+      Tag    : String;
       Packet : Videolib.Packets.Packet;
       Number : Positive;
       Status : out Status_Code)
@@ -918,12 +988,30 @@ package body Videolib.Subtitles is
          Bad_Cue (B, Where, "no block time or BlockDuration", Status);
          return;
       end if;
+      if Tag = "wvtt" then
+         Add_Boxes (B, Where, Videolib.Packets.Payload (Packet), Start.Value, Start.Value + Length.Value, Status);
+         return;
+      end if;
       Clean_Text (Videolib.Packets.Payload (Packet), Text, Bad_At, Status);
       if Status /= Ok then
          Diag.Add (B.Result.Diag, Diag.Subtitle_Bad_Cue, Detail => Where & ": invalid UTF-8");
          return;
       end if;
-      if Codec = Text_UTF8 then
+      if Tag'Length > 9 and then Tag (Tag'First .. Tag'First + 8) = "D_WEBVTT/" then
+         --  WebM: the identifier, the settings and the text, each behind a line end.
+         declare
+            Block  : constant String := To_String (Text);
+            First  : constant Natural := Ada.Strings.Fixed.Index (Block, [LF]);
+            Second : constant Natural := Ada.Strings.Fixed.Index (Block (First + 1 .. Block'Last), [LF]);
+         begin
+            if First = 0 or else Second = 0 then
+               Bad_Cue (B, Where, "no identifier and settings", Status);
+            else
+               Add_Cue (B, Where, Block (1 .. First - 1), Start.Value, Start.Value + Length.Value,
+                        Block (First + 1 .. Second - 1), Block (Second + 1 .. Block'Last), Status);
+            end if;
+         end;
+      elsif Codec = Text_UTF8 then
          Add_Cue (B, Where, "", Start.Value, Start.Value + Length.Value, "", To_String (Text), Status);
       else
          --  BlockAdditional: settings LF identifier LF comments.
@@ -978,6 +1066,21 @@ package body Videolib.Subtitles is
       if not Found or else T.Kind /= Videolib.Tracks.Subtitle_Track then
          Status := Invalid_Argument;
          return;
+      elsif T.Codec in Styled_Subtitle | Timed_Text | TTML_Subtitle | Closed_Captions and then T.Support = Ok then
+         --  The text of styled subtitles, without what the styles add.
+         declare
+            Script : Videolib.Subtitles.Scripts.Script;
+         begin
+            Videolib.Subtitles.Scripts.Load_Track (Reader, Track, Script, Status, 1, Options.Errors, Bounds);
+            Cues := Videolib.Subtitles.Scripts.To_Cues (Script);
+            Cues.Track := Track;
+            if Status = Ok and then Options.Markup = Reject_Markup and then Length (Cues) > 0 then
+               Cues := Empty;
+               Diag.Add (Cues.Diag, Diag.Subtitle_Unsupported, Detail => "styles refused", Track => Track);
+               Status := Unsupported_Feature;
+            end if;
+            return;
+         end;
       elsif T.Codec not in Text_UTF8 | WebVTT or else T.Support /= Ok then
          Diag.Add (Cues.Diag, Diag.Subtitle_Unsupported, Detail => "not a supported text subtitle track: "
                    & Ada.Strings.Unbounded.To_String (T.Codec_Tag), Track => Track);
@@ -994,7 +1097,10 @@ package body Videolib.Subtitles is
             for I in Header'Range loop
                Header (I) := T.Codec_Private (Natural (I - 1));
             end loop;
-            Scan_Header (B, Header, Status);
+            --  In MP4 it is behind the header of its box.
+            Scan_Header (B, (if To_String (T.Codec_Tag) /= "wvtt" then Header
+                             elsif Header'Length < 8 then Header (1 .. 0)
+                             else Header (9 .. Byte_Offset'Min (Header'Last, Box_Size (Header)))), Status);
             if Status /= Ok then
                Cues.Diag := B.Result.Diag;
                return;
@@ -1017,7 +1123,7 @@ package body Videolib.Subtitles is
             Status := Over_Limit;
             exit;
          end if;
-         Add_Packet (B, T.Codec, P, Count, Status);
+         Add_Packet (B, T.Codec, To_String (T.Codec_Tag), P, Count, Status);
          Videolib.Packets.Release (P);
          exit when Status /= Ok;
       end loop;
@@ -1043,7 +1149,7 @@ package body Videolib.Subtitles is
       Reader : Videolib.Readers.Reader;
    begin
       Cues := Empty;
-      Videolib.Readers.Open_File (Reader, Path, Videolib.Readers.Default_Options, Bounds, Status);
+      Videolib.Readers.Open_File (Reader, Path, (Require_Video => False, others => <>), Bounds, Status);
       if Status = Ok then
          Load_Track (Reader, Track, Cues, Status, Options, Bounds);
       end if;
@@ -1061,7 +1167,7 @@ package body Videolib.Subtitles is
       Reader : Videolib.Readers.Reader;
    begin
       Cues := Empty;
-      Videolib.Readers.Open_Memory (Reader, Data, Videolib.Readers.Default_Options, Bounds, Status);
+      Videolib.Readers.Open_Memory (Reader, Data, (Require_Video => False, others => <>), Bounds, Status);
       if Status = Ok then
          Load_Track (Reader, Track, Cues, Status, Options, Bounds);
       end if;

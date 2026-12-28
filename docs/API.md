@@ -191,3 +191,27 @@ returns the cues active at a time in that order, `Next_Change` the next start or
 `Set_Subtitles` follows the presentation: `Active_Cues`, `Cue_Generation` and coalesced `Cue_Change` events
 (at cue boundaries, which `Next_Due` includes, and after a seek, a track change or a discontinuity).
 
+### Subtitles with their looks
+
+`Subtitles.Scripts` keeps styles, places and animation: `Parse` reads ASS, SSA, TTML and SCC files, `From_Cues` takes SRT
+and WebVTT cues parsed with `Keep_Markup`, and `Load_Track` and `Load_File` read a text track, or the
+captions carried in a video track (`Service` 1 to 4 for CEA-608 channels, from 5 on for CEA-708 services). `Resolve` gives
+an event as it looks at a time, `Plain_Text` its words and `To_Cues` a `Cue_Track`. `Subtitles.Pictures` does the same for
+Blu-ray (`Parse_SUP`), VobSub (`Parse_VobSub`), DVD and DVB pictures; copy a `Picture` before you look at its `Parts`.
+
+`Subtitles.Drawing.Painter` draws either kind:
+
+```ada
+Painter.Load_File ("film.mkv", Track => 3, Status => Status);  --  With the fonts attached to the file.
+Painter.Add_System_Fonts;                                      --  Only when you want them.
+Painter.Draw (Time, Image, Drawn, Status);                     --  Image is any RGBA picture.
+```
+
+`Changes_Between` says whether two times may look different. A painter remembers its last drawing, so the pictures that
+follow cost little. `Over_Limit` means the drawing would take too much work; the picture is then as it was.
+
+`Players.Show_Subtitles` reads a track of the file played on a task of its own (`Subtitles` is `Loading`, then `Shown` or
+`Unavailable`), or takes a script or pictures from elsewhere; `Draw_Subtitles` lays what belongs to the current frame
+over your picture. `Thumbnail_Request.Subtitles` names a track to draw on a thumbnail; when that fails the thumbnail
+comes without them and `Thumbnail_Report.Subtitles` says why. Reading a track goes through the whole file.
+

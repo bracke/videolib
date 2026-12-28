@@ -8,13 +8,14 @@ with Videolib_Fixtures.Catalogue;
 with Videolib_Fixtures.Coded;
 with Videolib_Fixtures.FFV1;
 with Videolib_Fixtures.Interop;
+with Videolib_Fixtures.Subtitles;
 with Videolib_Tool_Support;
 
 --  Compare tests/fixtures/MANIFEST.md with the fixture generators: every catalogue fixture must be listed
 --  with its exact size and digest, and every listed fixture must exist in the catalogue. The committed FFV1
 --  oracle files (Videolib_Fixtures.FFV1), interoperability samples (Videolib_Fixtures.Interop), AVC streams
---  (Videolib_Fixtures.AVC) and the other coded files (Videolib_Fixtures.Coded) are listed with the size of the
---  committed file and their pinned SHA-256.
+--  (Videolib_Fixtures.AVC), the other coded files (Videolib_Fixtures.Coded) and the subtitle files
+--  (Videolib_Fixtures.Subtitles) are listed with the size of the committed file and their pinned SHA-256.
 --
 --     alr --chdir=tools exec -- ./bin/check_fixtures
 procedure Check_Fixtures is
@@ -31,6 +32,8 @@ procedure Check_Fixtures is
    Coded   : array (Streams'Range) of Boolean := [others => False];
    Videos  : constant Videolib_Fixtures.Coded.Case_List := Videolib_Fixtures.Coded.Cases;
    Watched : array (Videos'Range) of Boolean := [others => False];
+   Words   : constant Videolib_Fixtures.Subtitles.Case_List := Videolib_Fixtures.Subtitles.Cases;
+   Written : array (Words'Range) of Boolean := [others => False];
    Sounds  : constant Videolib_Fixtures.Audio_Interop.Case_List := Videolib_Fixtures.Audio_Interop.Cases;
    Heard   : array (Sounds'Range) of Boolean := [others => False];
    Decoded : array (Sounds'Range) of Boolean :=
@@ -117,6 +120,24 @@ procedure Check_Fixtures is
         (Videos (I), (if Ada.Directories.Exists (Path) then Natural (Ada.Directories.Size (Path)) else 0));
    end Video_Row;
 
+   --  The case of a committed subtitle file, or 0.
+   function Word_Case (Name : String) return Natural is
+   begin
+      for I in Words'Range loop
+         if Words (I).Name.all = Name then
+            return I;
+         end if;
+      end loop;
+      return 0;
+   end Word_Case;
+
+   function Word_Row (I : Positive) return String is
+      Path : constant String := Root & "/" & Videolib_Fixtures.Subtitles.Directory & "/" & Words (I).Name.all;
+   begin
+      return Videolib_Fixtures.Subtitles.Manifest_Row
+        (Words (I), (if Ada.Directories.Exists (Path) then Natural (Ada.Directories.Size (Path)) else 0));
+   end Word_Row;
+
    --  The case of an FFV1 oracle file name, or 0.
    function Oracle_Case (Name : String) return Natural is
    begin
@@ -188,6 +209,14 @@ begin
                      Put_Line ("  expected:  " & Video_Row (Video_Case (Fixture)));
                      Errors := Errors + 1;
                   end if;
+               elsif Index = 0 and then Word_Case (Fixture) > 0 then
+                  Written (Word_Case (Fixture)) := True;
+                  if Line /= Word_Row (Word_Case (Fixture)) then
+                     Put_Line ("manifest row differs from the subtitle file's case:");
+                     Put_Line ("  listed:    " & Line);
+                     Put_Line ("  expected:  " & Word_Row (Word_Case (Fixture)));
+                     Errors := Errors + 1;
+                  end if;
                elsif Index = 0 and then (Sound_Case (Fixture, False) > 0 or else Sound_Case (Fixture, True) > 0) then
                   declare
                      Output : constant Boolean := Sound_Case (Fixture, False) = 0;
@@ -249,6 +278,12 @@ begin
    for I in Watched'Range loop
       if not Watched (I) then
          Put_Line ("missing from the manifest: " & Video_Row (I));
+         Errors := Errors + 1;
+      end if;
+   end loop;
+   for I in Written'Range loop
+      if not Written (I) then
+         Put_Line ("missing from the manifest: " & Word_Row (I));
          Errors := Errors + 1;
       end if;
    end loop;

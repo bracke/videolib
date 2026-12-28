@@ -485,10 +485,10 @@ package body Videolib.Testing.Test_Subtitles is
       Check_Cue (Cues, 1, 40, 120, "Cue & one", "WebVTT references decoded");
       Load_Memory (Data, 4, Cues, Status, (Markup => Reject_Markup, others => <>));
       Check_Status (Status, Unsupported_Feature, "styled WebVTT track refused");
-      --  Styled, bitmap and the WebM D_WEBVTT layout are not delivered as cues.
+      --  Styled text gives its words; pictures have none.
       for Id in Track_Id range 5 .. 7 loop
          Load_Memory (Data, Id, Cues, Status);
-         Check_Status (Status, Unsupported_Codec, "unsupported subtitle track" & Id'Image);
+         Check_Status (Status, (if Id = 6 then Unsupported_Codec else Ok), "subtitle track" & Id'Image);
       end loop;
       Load_Memory (Data, 1, Cues, Status);
       Check_Status (Status, Invalid_Argument, "a video track");
@@ -503,8 +503,8 @@ package body Videolib.Testing.Test_Subtitles is
             declare
                Track : constant Videolib.Tracks.Track_Info := Videolib.Metadata.Find_Track (Info, Id, Found);
             begin
-               Check (Found and then Track.Kind = Videolib.Tracks.Subtitle_Track
-                      and then Track.Support = Unsupported_Codec, "reported unsupported:" & Id'Image);
+               Check (Found and then Track.Kind = Videolib.Tracks.Subtitle_Track and then Track.Support = Ok,
+                      "supported:" & Id'Image);
             end;
          end loop;
          Check (Videolib.Metadata.Find_Track (Info, 3, Found).Subtitle.Text
@@ -536,8 +536,9 @@ package body Videolib.Testing.Test_Subtitles is
          Check (Status = Ok and then Length (Cues) = 1 and then Skipped (Cues) = 1, "block without duration skipped");
          Check_Cue (Cues, 1, 10, 15, "y", "the timed block");
          Load_Memory (Text_Only, 1, Cues, Status);
-         Check_Status (Status, Unsupported_Codec, "a file with text only does not open");
-         Check (Length (Cues) = 0, "no cues of a refused file");
+         Check (Status = Ok and then Length (Cues) = 1, "the cues of a file with text only");
+         Readers.Open_Memory (R, Text_Only, Readers.Default_Options, Videolib.Limits.Default_Limits, Status);
+         Check_Status (Status, Unsupported_Codec, "such a file does not open as a video");
       end;
    end Matroska_Tracks;
 
@@ -1175,7 +1176,7 @@ package body Videolib.Testing.Test_Subtitles is
       Register_Routine (T, Unicode_And_Inert'Access, "M16-01 Unicode, invalid UTF-8, inert resource markup");
       Register_Routine (T, Times_And_Bounds'Access, "M16-01 invalid times and length bounds");
       Register_Routine (T, Active_Lookup'Access, "M16-01 active cues and next change in overlap order");
-      Register_Routine (T, Matroska_Tracks'Access, "M16-02 Matroska text tracks; styled and bitmap unsupported");
+      Register_Routine (T, Matroska_Tracks'Access, "M16-02 Matroska text tracks; pictures have no cues");
       Register_Routine (T, Cue_State'Access, "M16-02 active cues at seek, track change and discontinuity");
       Register_Routine (T, Next_Due_Cues'Access, "M16-02 cue boundaries are scheduled like frames");
       Register_Routine (T, Audio_Delivery'Access, "M16-03 audio packets exact, with backpressure, both modes");

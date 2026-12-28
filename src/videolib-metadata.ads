@@ -43,10 +43,12 @@ package Videolib.Metadata is
    --  @field Name Its file name as declared.
    --  @field Media_Type Its declared media type.
    --  @field Size Its declared size in bytes.
+   --  @field Position Where its bytes begin in the source; Videolib.Readers.Read_Attachment reads them.
    type Attachment is record
       Name       : Ada.Strings.Unbounded.Unbounded_String;
       Media_Type : Ada.Strings.Unbounded.Unbounded_String;
       Size       : Byte_Count := 0;
+      Position   : Byte_Count := 0;
    end record;
 
    --  A list of attachment descriptions in file order.

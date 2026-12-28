@@ -191,8 +191,13 @@ is
    --  @enum Other_Audio Another audio codec.
    --  @enum Text_UTF8 Plain UTF-8 subtitle text (Matroska S_TEXT/UTF8, SRT).
    --  @enum WebVTT WebVTT cues.
-   --  @enum Styled_Subtitle A styled text subtitle format (SSA/ASS, TX3G); reported unsupported.
-   --  @enum Bitmap_Subtitle A bitmap subtitle format (VobSub, PGS); reported unsupported.
+   --  @enum Styled_Subtitle Styled text of SubStation Alpha (SSA, ASS).
+   --  @enum Timed_Text MP4 and QuickTime timed text (tx3g, text).
+   --  @enum TTML_Subtitle Timed text markup (TTML, IMSC; stpp in MP4).
+   --  @enum Closed_Captions CEA-608 and CEA-708 captions.
+   --  @enum PGS_Subtitle Picture subtitles of Blu-ray discs.
+   --  @enum DVD_Subtitle Picture subtitles of DVDs (VobSub).
+   --  @enum DVB_Subtitle Picture subtitles of DVB broadcasts.
    --  @enum Other_Subtitle Another subtitle format.
    type Codec_Id is
      (Unknown_Codec,
@@ -200,7 +205,11 @@ is
       HEVC, AV1, Theora, MPEG4_Part2, H263, Sorenson_H263, MS_MPEG4_V1, MS_MPEG4_V2, MS_MPEG4_V3,
       Other_Video,
       PCM_Audio, AAC, MP3, MP2, MP1, Opus, Vorbis, FLAC, AC3, EAC3, ALAC, ADPCM, DTS, Other_Audio,
-      Text_UTF8, WebVTT, Styled_Subtitle, Bitmap_Subtitle, Other_Subtitle);
+      Text_UTF8, WebVTT, Styled_Subtitle, Timed_Text, TTML_Subtitle, Closed_Captions,
+      PGS_Subtitle, DVD_Subtitle, DVB_Subtitle, Other_Subtitle);
+
+   --  Subtitles that are pictures (Videolib.Subtitles.Pictures).
+   subtype Picture_Subtitle_Codec is Codec_Id range PGS_Subtitle .. DVB_Subtitle;
 
    --  Video codecs.
    subtype Video_Codec is Codec_Id range Raw_Video .. Other_Video;

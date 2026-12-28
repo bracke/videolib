@@ -1128,6 +1128,13 @@ package body Videolib.Internal.Containers.MP4 is
       end if;
    end Read_Matrix;
 
+   --  The whole part of a signed 16.16 number.
+   function Shift_At (Data : Byte_Array; First : Byte_Offset) return Integer is
+      Value : constant Natural_64 := BE (Data, First, 2);
+   begin
+      return Integer (Value) - (if Value >= 32_768 then 65_536 else 0);
+   end Shift_At;
+
    function Product (T, M : Signs) return Signs is
      ((A => T.A * M.A + T.B * M.C, B => T.A * M.B + T.B * M.D,
        C => T.C * M.A + T.D * M.C, D => T.C * M.B + T.D * M.D));
@@ -1180,6 +1187,8 @@ package body Videolib.Internal.Containers.MP4 is
       Enabled        : Boolean := True;
       Matrix         : Signs := Identity;
       Matrix_Valid   : Boolean := True;
+      Shift_X        : Integer := 0;
+      Shift_Y        : Integer := 0;
       Display_Width  : Natural_64 := 0;
       Display_Height : Natural_64 := 0;
       Scale          : Natural_64 := 0;
@@ -1243,7 +1252,10 @@ package body Videolib.Internal.Containers.MP4 is
    end Set_Private;
 
    --  The object type indication of an esds payload (from its version/flags), or 0.
-   function Object_Type (Data : Byte_Array; First, Last : Byte_Offset) return Natural is
+   --  Setup_First .. Setup_Last is its decoder specific information, empty without one.
+   function Object_Type
+     (Data : Byte_Array; First, Last : Byte_Offset; Setup_First, Setup_Last : out Byte_Offset) return Natural
+   is
       P : Byte_Offset := First + 4;
 
       --  Read a descriptor tag and length; False when they do not fit.
@@ -1269,7 +1281,10 @@ package body Videolib.Internal.Containers.MP4 is
 
       Tag    : Natural;
       Length : Natural_64;
+      Kind   : Natural;
    begin
+      Setup_First := 1;
+      Setup_Last := 0;
       if not Descriptor (Tag, Length) or else Tag /= 3 or else P + 2 > Last then
          return 0;
       end if;
@@ -1293,7 +1308,14 @@ package body Videolib.Internal.Containers.MP4 is
       if not Descriptor (Tag, Length) or else Tag /= 4 or else P > Last then
          return 0;
       end if;
-      return Natural (Data (P));
+      Kind := Natural (Data (P));
+      --  The stream type, buffer size and two bit rates come before it.
+      P := P + 13;
+      if Descriptor (Tag, Length) and then Tag = 5 and then Length <= Natural_64 (Last - P + 1) then
+         Setup_First := P;
+         Setup_Last := P + Byte_Offset (Length) - 1;
+      end if;
+      return Kind;
    end Object_Type;
 
    --  Parse the first sample description of a track into Track (codec, sizes, colour, aspect) and S.
@@ -1682,11 +1704,16 @@ package body Videolib.Internal.Containers.MP4 is
                end if;
             end;
          elsif Track.Kind = Videolib.Tracks.Subtitle_Track then
-            Track.Codec := (if Format in "tx3g" | "text" then Styled_Subtitle else Other_Subtitle);
-            Track.Subtitle.Styled := Track.Codec = Styled_Subtitle;
-            --  MP4 timed text samples are delivered as packets; they are not parsed into cues.
-            Track.Support := Unsupported_Codec;
-            Children := Data'Length;
+            Track.Codec := (if Format in "tx3g" | "text" then Timed_Text elsif Format = "wvtt" then WebVTT
+                            elsif Format = "stpp" then TTML_Subtitle
+                            elsif Format in "c608" | "c708" then Closed_Captions else Other_Subtitle);
+            Track.Subtitle.Styled := Track.Codec in Timed_Text | TTML_Subtitle | Closed_Captions;
+            Track.Subtitle.Text := Track.Codec /= Other_Subtitle;
+            Track.Support := (if Track.Subtitle.Text then Ok else Unsupported_Codec);
+            Children := (if Format = "mp4s" then 16 else Data'Length);
+            if Track.Subtitle.Text and then Data'Length > 16 then
+               Set_Private (Track, Data, 16, Data'Last);
+            end if;
          else
             Children := Data'Length;
          end if;
@@ -1698,15 +1725,16 @@ package body Videolib.Internal.Containers.MP4 is
             return;
          end if;
          --  The object type of an MPEG-4 elementary stream refines the codec.
-         if Format in "mp4v" | "mp4a" and then not Track.Codec_Private.Is_Empty then
+         if Format in "mp4v" | "mp4a" | "mp4s" and then not Track.Codec_Private.Is_Empty then
             declare
                Private_Bytes : Byte_Array (0 .. Byte_Offset (Track.Codec_Private.Length) - 1);
                OTI           : Natural;
+               First, Last   : Byte_Offset;
             begin
                for I in Private_Bytes'Range loop
                   Private_Bytes (I) := Track.Codec_Private.Element (Natural (I));
                end loop;
-               OTI := Object_Type (Private_Bytes, 0, Private_Bytes'Last);
+               OTI := Object_Type (Private_Bytes, 0, Private_Bytes'Last, First, Last);
                case OTI is
                   when 16#20# => Track.Codec := MPEG4_Part2;
                   when 16#60# .. 16#65# => Track.Codec := MPEG2_Video;
@@ -1715,6 +1743,13 @@ package body Videolib.Internal.Containers.MP4 is
                   when 16#40# | 16#66# .. 16#68# => Track.Codec := AAC;
                   when 16#69# | 16#6B# => Track.Codec := MP3;
                   when 16#A9# .. 16#AB# => Track.Codec := DTS;
+                  when 16#E0# =>
+                     --  A number that programs which copy DVDs took for their subpictures.
+                     if Track.Kind = Videolib.Tracks.Subtitle_Track then
+                        Track.Codec := DVD_Subtitle;
+                        Track.Support := Ok;
+                        Set_Private (Track, Private_Bytes, First, Last);
+                     end if;
                   when others => null;
                end case;
             end;
@@ -2043,6 +2078,8 @@ package body Videolib.Internal.Containers.MP4 is
                      P.Enabled := Data (3) mod 2 = 1;
                      P.Number := (if V1 then BE (Data, 20, 4) else BE (Data, 12, 4));
                      Read_Matrix (Data, M, P.Matrix, P.Matrix_Valid);
+                     P.Shift_X := Shift_At (Data, M + 24);
+                     P.Shift_Y := Shift_At (Data, M + 28);
                      P.Display_Width := BE (Data, M + 36, 4) / 65_536;
                      P.Display_Height := BE (Data, M + 40, 4) / 65_536;
                   end;
@@ -2090,8 +2127,14 @@ package body Videolib.Internal.Containers.MP4 is
             Track.Kind := Videolib.Tracks.Video_Track;
          elsif P.Handler = "soun" then
             Track.Kind := Videolib.Tracks.Audio_Track;
-         elsif P.Handler in "text" | "sbtl" | "subt" | "clcp" then
+         elsif P.Handler in "text" | "sbtl" | "subt" | "clcp" | "subp" then
             Track.Kind := Videolib.Tracks.Subtitle_Track;
+            if P.Display_Width in 1 .. 65_535 and then P.Display_Height in 1 .. 65_535 then
+               Track.Subtitle.Left := P.Shift_X;
+               Track.Subtitle.Top := P.Shift_Y;
+               Track.Subtitle.Width := Natural (P.Display_Width);
+               Track.Subtitle.Height := Natural (P.Display_Height);
+            end if;
          else
             Track.Kind := Videolib.Tracks.Other_Track;
             Track.Support := Unsupported_Codec;

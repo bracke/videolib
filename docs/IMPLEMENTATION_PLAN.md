@@ -56,7 +56,7 @@ These observations are from repository default-branch files read during design, 
 | zlib | Only actual container compression requiring Deflate, if implemented | Do not add a direct dependency prematurely; existing transitive dependency acceptable once audited. |
 | cryptolib | Checksums if existing interfaces match, test hashing where useful | Conditional; simple format-specific CRC may live in native code only if no suitable shared routine. |
 | i18n/messages | Localized application diagnostics | Evaluate at M0; stable machine-readable diagnostic IDs required regardless. No global locale in codec internals. |
-| textrender | Optional text rasterization for future explicit subtitle rendering | Not a direct runtime dependency for V1; subtitle cue delivery is sufficient. |
+| textrender | Optional text rasterization for future explicit subtitle rendering | Direct since M31, for drawing subtitles. |
 | project_tools | Checkers, process/filesystem test helpers, reproducible tooling | Development crate only. |
 | AUnit | Unit and integration testing | Test crate only. |
 | ada_quality | Standard cross-project measurement | Release evidence; no runtime linkage. |
