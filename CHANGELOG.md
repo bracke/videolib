@@ -2,6 +2,15 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Deinterlacing and picture filters
+
+- New package `Videolib.Filters`: a chain of up to 16 filters over frames: deinterlacing (one field, blending, or
+  adapting to motion, at the frame or field rate), film restored from 2:3 pulldown, crop, scale, rotate, mirror,
+  brightness, contrast, saturation, gamma, sharpen, blur, denoise, overlay, fade and frame-rate change.
+- Changed: `Players` and thumbnails deinterlace interlaced video by default; pass `Filters.No_Filters` for the pictures
+  as they are stored. `Playback.Session_Options.Filters` does the same for sessions, where the default is none.
+- `Frame_Info.Top_First` and `Video_Description.Top_First` tell which field is the earlier one.
+
 ### VP9 with 10 and 12 bits, and HDR
 
 - VP9 profiles 1 to 3 are decoded: 10 and 12 bits, 4:2:2, 4:4:0, 4:4:4 and RGB. New pixel formats `YUV440_8`,

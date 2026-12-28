@@ -57,7 +57,7 @@ package Videolib.Rendering is
    type Chroma_Filter is (Linear_Chroma, Nearest_Chroma);
 
    --  What to do with a picture signalled as interlaced.
-   --  @enum Refuse_Interlaced Unsupported_Feature, for a caller that deinterlaces itself: videolib does not.
+   --  @enum Refuse_Interlaced Unsupported_Feature, for a caller that wants to deinterlace first (Videolib.Filters).
    --  @enum Interleaved_Fields Render the stored rows as they are (both fields interleaved), with a warning;
    --  motion shows as combed edges.
    type Interlace_Policy is (Refuse_Interlaced, Interleaved_Fields);

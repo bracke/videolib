@@ -4,7 +4,7 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M18 and M22–M25 of
+**Status: 0.1.0-dev (milestones M0–M18 and M22–M26 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video; AVI with raw video,
@@ -53,7 +53,7 @@ HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what 
   channel for programs with an HDR output.
 - Decodes progressive and interlaced AVC (H.264), 8 to 14 bits, gray, 4:2:0, 4:2:2, 4:4:4 or RGB, also lossless, of
   the Baseline, Main, Extended and High profiles up to High 4:4:4 from MP4, QuickTime, Matroska
-  and AVI, bit-exact on 187 ITU-T conformance streams. Interlaced frames keep both fields; videolib does not deinterlace.
+  and AVI, bit-exact on 187 ITU-T conformance streams. Interlaced frames keep both fields; `Videolib.Filters` deinterlaces them, players and thumbnails by default.
 - Decodes FFV1 version 3 (RFC 9043) from Matroska: 8-bit YCbCr 4:2:0, 4:2:2, 4:4:4, gray and RGB, Golomb-Rice
   and range coding with default or custom state tables, coded initial states, slices with CRCs and dependent
   frames, lossless and exact on an offline oracle's files.

@@ -188,6 +188,7 @@ package body Videolib.Internal.Codecs.MPEG2 is
       Info.Time_Base := Codec.Time_Base;
       Info.Keyframe := Notes.Key;
       Info.Interlaced := Notes.Interlaced;
+      Info.Top_First := Notes.Top_First;
       Sink.Emit (Frame_Bridge.Make (Info, Storage));
    end Show;
 
@@ -285,6 +286,10 @@ package body Videolib.Internal.Codecs.MPEG2 is
       return N : Frame_Notes do
          N.Key := Codec.Header.Kind in Intra | DC_Only;
          N.Interlaced := not Codec.Current.Progressive and then not Codec.Header.Progressive;
+         --  Of a frame coded as two fields this is called for the first.
+         N.Top_First :=
+           (if Codec.Header.Structure = Whole_Frame then Codec.Header.Top_First or else not Codec.Header.Extended
+            else Codec.Header.Structure = Top_Field);
          Sample_Aspect (Codec.Current, N.Aspect_Width, N.Aspect_Height);
          N.Fields := Shown_Fields (Codec.Current, Codec.Header);
          N.Rate_Numerator := Codec.Current.Rate_Numerator;

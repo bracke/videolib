@@ -30,7 +30,7 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M23 MPEG-4 Part 2 (Xvid, DivX), H.263 | complete | M23-01..M23-04. MPEG-4 Simple and Advanced Simple profiles, H.263 with its annexes, Sorenson H.263, Microsoft MPEG-4 versions 1 to 3 (DivX 3), in AVI, Matroska, MP4 and QuickTime. ISO's own conformance streams are not used, because their download asks for the acceptance of a licence; the evidence is files made by FFmpeg and Xvid and files of FFmpeg's test suite |
 | M24 MPEG transport and program streams | complete | M24-01..M24-04. Transport streams of 188, 192 and 204 byte packets, program streams (VOB files included) and bare H.264, MPEG-1 and MPEG-2 pictures: tracks, pictures, sound, seeks and durations without an index, going on after lost data. Scrambled streams are refused. The DVD and Blu-ray folder structures (IFO, BDMV) are not read, only their stream files; picture subtitles are delivered as packets until M31. TrueHD tracks play their AC-3 core where they have one |
 | M25 VP9 profiles 1 to 3, HDR | complete | M25-01..M25-03. libvpx's 11 streams of these profiles are exact. PQ and HLG of every codec are tone mapped by default (`Render_Options.HDR`), or rendered to 16 bits a channel without a curve (`Render_Deep`). HDR10+ and Dolby Vision metadata is ignored: such files show their base picture. |
-| M26 Deinterlacing and filters | planned, after 0.1 |  |
+| M26 Deinterlacing and filters | complete | M26-01..M26-03. `Videolib.Filters`; players and thumbnails deinterlace by default. The pictures are defined by the documented formulas and not compared with another program's filters. |
 | M27 FFV1 completed | planned, after 0.1 | all versions, up to 16 bits, alpha |
 | M28 Ogg, Theora, FLV | planned, after 0.1 |  |
 | M29 ASF and VC-1 | planned, after 0.1 | WMV 9; WMV 7/8 and WMA have no public specification |
@@ -46,5 +46,5 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M39 Scalable and 3D H.264 | planned, after 0.1 |  |
 
 M14 and M23 to M39 were planned by owner decision 2026-12-28: what FFmpeg, GStreamer and libVLC offer that videolib
-lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. M23, M14, M24 and M25 are implemented, the others are not. The plan suggests this order: M23, M14,
+lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. M23, M14, M24, M25 and M26 are implemented, the others are not. The plan suggests this order: M23, M14,
 M24, M25, M26, M33, M31, M32, M27, M28, M29, M30, M34, M35, M36, M37, M38, M39.

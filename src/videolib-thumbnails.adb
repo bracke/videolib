@@ -93,6 +93,25 @@ package body Videolib.Thumbnails is
          Status := Cancelled;
          return;
       end if;
+      if not Request.Filters.Is_Empty then
+         declare
+            Chain : Videolib.Filters.Chain;
+         begin
+            Videolib.Filters.Configure (Chain, Request.Filters, Status, Bounds, Token, Workers => 1);
+            if Status = Ok then
+               Videolib.Filters.Push (Chain, Frame, Status);
+            end if;
+            if Status = Ok then
+               Videolib.Filters.Finish (Chain, Status);
+            end if;
+            if Status = Ok then
+               Videolib.Filters.Pull (Chain, Frame, Status);
+            end if;
+            if Status /= Ok then
+               return;
+            end if;
+         end;
+      end if;
       Videolib.Rendering.Render (Frame, Image, Report.Render, Status, Request.Render, Bounds);
       if Status /= Ok then
          Image := (Width => 0, Height => 0, Pixels => <>);

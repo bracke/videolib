@@ -409,8 +409,8 @@ package body Videolib.Playback is
       P.Has_First := False;
    end Drop_First;
 
-   --  The next item in presentation order.
-   procedure Produce
+   --  The next decoded item in presentation order.
+   procedure Produce_Decoded
      (P       : in out Producer;
       Options : Session_Options;
       Info    : Videolib.Metadata.Media_Info;
@@ -422,12 +422,6 @@ package body Videolib.Playback is
       S      : Status_Code;
       Result : Videolib.Readers.Seek_Result;
    begin
-      if P.Has_First then
-         --  Produced by Open.
-         Item := P.First_Item;
-         Drop_First (P);
-         return;
-      end if;
       Nav.Step_Forward (P.Navigator, P.Reader, P.Decoder, F, S, Bounds, Token);
       if S = Ok then
          Note (P, F);
@@ -455,13 +449,134 @@ package body Videolib.Playback is
       P.Loops_Done := P.Loops_Done + 1;
       Note (P, F);
       Item := (Kind => Frame_Item, Frame => F, Status => Ok, Restart => True, others => <>);
+   end Produce_Decoded;
+
+   --  Forget what the filters hold.
+   procedure Restart_Filters (P : in out Producer) is
+   begin
+      if P.Filtering then
+         Videolib.Filters.Reset (P.Chain);
+         P.Parked := Frames.Null_Frame;
+         P.New_Loop := False;
+         P.Cut := False;
+         P.Skip_Until := TS.Unknown;
+      end if;
+   end Restart_Filters;
+
+   --  The next item in presentation order, filtered.
+   procedure Produce
+     (P       : in out Producer;
+      Options : Session_Options;
+      Info    : Videolib.Metadata.Media_Info;
+      Bounds  : Videolib.Limits.Limit_Set;
+      Token   : Videolib.Limits.Cancellation_Token;
+      Item    : out Queue_Item)
+   is
+      F : Frames.Frame;
+      S : Status_Code;
+      T : TS.Timestamp;
+   begin
+      if P.Has_First then
+         --  Produced by Open.
+         Item := P.First_Item;
+         Drop_First (P);
+         return;
+      elsif not P.Filtering then
+         Produce_Decoded (P, Options, Info, Bounds, Token, Item);
+         return;
+      end if;
+      loop
+         Videolib.Filters.Pull (P.Chain, F, S);
+         case S is
+            when Ok =>
+               T := Nav.Frame_Time (F);
+               if not (P.Skip_Until.Known and then T.Known and then T.Value <= P.Skip_Until.Value) then
+                  P.Skip_Until := TS.Unknown;
+                  Item := (Kind => Frame_Item, Frame => F, Status => Ok, Restart => P.New_Loop, others => <>);
+                  P.New_Loop := False;
+                  return;
+               end if;
+               S := Ok;
+            when Need_Input =>
+               Produce_Decoded (P, Options, Info, Bounds, Token, Item);
+               case Item.Kind is
+                  when Frame_Item =>
+                     if Item.Restart then
+                        --  A repetition begins: what the filters hold of the last one comes first.
+                        P.Parked := Item.Frame;
+                        Videolib.Filters.Finish (P.Chain, S);
+                     else
+                        Videolib.Filters.Push (P.Chain, Item.Frame, S);
+                     end if;
+                  when End_Item =>
+                     Videolib.Filters.Finish (P.Chain, S);
+                  when Failure_Item | Blocked_Item =>
+                     return;
+               end case;
+            when End_Of_Stream =>
+               if not Frames.Is_Null (P.Parked) then
+                  F := P.Parked;
+                  Restart_Filters (P);
+                  P.New_Loop := True;
+                  Videolib.Filters.Push (P.Chain, F, S);
+               elsif P.Cut then
+                  Restart_Filters (P);
+                  S := Ok;
+               else
+                  Item := (Kind => End_Item, Status => End_Of_Stream, others => <>);
+                  return;
+               end if;
+            when others =>
+               null;
+         end case;
+         if S /= Ok then
+            Item := (Kind => Failure_Item, Status => S, others => <>);
+            return;
+         end if;
+      end loop;
    end Produce;
+
+   --  Start the filters anew with a frame, the first at a new position, and take their first result for it.
+   procedure Refilter
+     (P       : in out Producer;
+      Options : Session_Options;
+      Info    : Videolib.Metadata.Media_Info;
+      Bounds  : Videolib.Limits.Limit_Set;
+      Token   : Videolib.Limits.Cancellation_Token;
+      Frame   : in out Frames.Frame;
+      Status  : in out Status_Code)
+   is
+      Item : Queue_Item;
+   begin
+      Restart_Filters (P);
+      Videolib.Filters.Push (P.Chain, Frame, Status);
+      if Status = Ok then
+         Produce (P, Options, Info, Bounds, Token, Item);
+         if Item.Kind = Blocked_Item then
+            --  No frame can be read before audio is taken: do without the ones after.
+            Videolib.Filters.Finish (P.Chain, Status);
+            P.Cut := True;
+            if Status = Ok then
+               Produce (P, Options, Info, Bounds, Token, Item);
+            end if;
+         end if;
+      end if;
+      if Status = Ok then
+         Status := (if Item.Kind = Blocked_Item then Need_Output else Item.Status);
+         Frame := Item.Frame;
+      end if;
+      if Status /= Ok then
+         Frame := Frames.Null_Frame;
+      end if;
+   end Refilter;
 
    --  Carry out a command.
    procedure Execute
-     (P      : in out Producer;
-      Cmd    : Command;
-      Bounds : Videolib.Limits.Limit_Set;
+     (P       : in out Producer;
+      Options : Session_Options;
+      Info    : Videolib.Metadata.Media_Info;
+      Cmd     : Command;
+      Bounds  : Videolib.Limits.Limit_Set;
       Token  : Videolib.Limits.Cancellation_Token;
       Result : out Reply)
    is
@@ -564,9 +679,13 @@ package body Videolib.Playback is
       then
          --  The position moved: what Open produced is of the old one.
          Drop_First (P);
+         Restart_Filters (P);
       end if;
       if S = Ok and then not Frames.Is_Null (F) then
          Note (P, F);
+         if P.Filtering then
+            Refilter (P, Options, Info, Bounds, Token, F, S);
+         end if;
       elsif S = Ok then
          null;
       elsif Cmd.Kind not in Select_Command | Audio_Command and then Cmd.Resume
@@ -581,6 +700,12 @@ package body Videolib.Playback is
             begin
                Nav.Seek_Frame (P.Navigator, P.Reader, P.Decoder, Cmd.Resume_To.Value,
                                    Videolib.Readers.Exact_At_Or_After, G, Placed, R, Bounds, Token);
+               if R = Ok and then P.Filtering then
+                  --  Go on after the picture presented, which may not be the last one made of its frame.
+                  Restart_Filters (P);
+                  P.Skip_Until := Cmd.Resume_To;
+                  Videolib.Filters.Push (P.Chain, G, R);
+               end if;
                if R /= Ok then
                   S := R;
                end if;
@@ -604,6 +729,9 @@ package body Videolib.Playback is
       P.Produced := 0;
       P.Restart := False;
       Drop_First (P);
+      Restart_Filters (P);
+      Videolib.Filters.Close (P.Chain);
+      P.Filtering := False;
    end Close_Producer;
 
    ------------------------------------------------------------------------------------------------------------
@@ -661,7 +789,7 @@ package body Videolib.Playback is
                --  Side packets read before the command are of the old position.
                Videolib.Packets.Release (Carry);
                Made := Work.Gen;
-               Execute (S.Make, Work, S.Bounds, S.Token, Result);
+               Execute (S.Make, S.Options, S.Info, Work, S.Bounds, S.Token, Result);
                S.Shared.Answer (Result);
                Result := (others => <>);
             end if;
@@ -980,7 +1108,7 @@ package body Videolib.Playback is
          Item.Shared.Check_Crash;
       else
          Work.Resume := False;
-         Execute (Item.Make, Work, Item.Bounds, Item.Token, Result);
+         Execute (Item.Make, Item.Options, Item.Info, Work, Item.Bounds, Item.Token, Result);
          if Result.Status not in Not_Seekable | Invalid_Argument | Timestamp_Unavailable | Invalid_State then
             --  The position moved: what was decoded ahead is of the old position.
             Item.Gen := Item.Gen + 1;
@@ -1055,6 +1183,17 @@ package body Videolib.Playback is
       Item.Options := Options;
       Item.Bounds := Bounds;
       Item.Token := Videolib.Limits.New_Token;
+      if not Options.Filters.Is_Empty then
+         Videolib.Filters.Configure
+           (Item.Make.Chain, Options.Filters, Status, Bounds, Item.Token,
+            Workers => 1 + Integer'Max (0, Bounds.Max_Workers - (if Options.Mode = Asynchronous then 1 else 0)
+                                           - (Options.Decode_Workers - 1)));
+         if Status /= Ok then
+            Close_Producer (Item.Make);
+            return;
+         end if;
+         Item.Make.Filtering := True;
+      end if;
       Item.Time := (if Time = null then Item.Own_Clock'Unchecked_Access else Time);
       Item.Failed_With := Ok;
       Item.Resume_To := Paused;

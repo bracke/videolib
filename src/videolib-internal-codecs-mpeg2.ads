@@ -60,6 +60,7 @@ private
    type Frame_Notes is record
       Key              : Boolean := False;
       Interlaced       : Boolean := False;
+      Top_First        : Boolean := True;
       Aspect_Width     : Natural := 0;
       Aspect_Height    : Natural := 0;
       Colour           : Videolib.Colour.Colour_Description;

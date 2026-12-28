@@ -68,7 +68,8 @@ pictures side by side, so up to `Workers - 1` frames come only with later packet
 width, height, row bytes, stride and offset), visible size, sample aspect, colour description, timestamps,
 generation and sequence. `Read_Plane` passes a read-only view of one plane; `Copy_Plane` copies into caller
 storage with a caller stride; `Sample` reads one sample (16-bit formats little-endian). `Interlaced` says
-the picture holds two interleaved fields, as signalled; videolib never deinterlaces.
+the picture holds two interleaved fields, as signalled, and `Top_First` which of them is the earlier one;
+`Videolib.Filters` deinterlaces.
 
 ## Rendering
 
@@ -86,7 +87,30 @@ channel (`RGBA_64`) in the picture's own transfer and primaries, without a tone 
 HDR output; `Frame_Info.Light` and `Video_Description.Light` carry the mastering display and the content light
 levels. Interlaced pictures are rendered with both fields
 interleaved and a `Render_Interlaced` warning (moving edges look combed); `Refuse_Interlaced` refuses them, for
-callers that deinterlace themselves. Primaries are reported, and converted only by tone mapping.
+callers that want to deinterlace first (`Videolib.Filters`). Primaries are reported, and converted only by tone mapping.
+
+## Filters
+
+`Videolib.Filters.Chain` changes frames between decoding and rendering. `Configure` gives it a `Filter_List` of up to
+16 filters, applied in order; then `Push` a frame, `Pull` results until `Need_Input`, and `Finish` after the last
+frame until `Pull` answers `End_Of_Stream`. `Reset` starts anew, after a seek for example. Frames keep their pixel
+format, and their times unless a filter is there to change them.
+
+| Filter | What it does |
+|---|---|
+| `Deinterlace` | `One_Field`, `Blend` or `Adaptive` (moving parts only), one picture a frame or, at `Field_Rate`, one a field; progressive frames pass |
+| `Restore_Film` | takes back the 2:3 pulldown of film in 60-field video; other video passes |
+| `Crop`, `Scale` | a rectangle; a new size, bilinear, bicubic or Lanczos |
+| `Rotate`, `Mirror` | quarter turns, left-right or top-bottom |
+| `Adjust` | brightness, contrast, saturation, gamma |
+| `Sharpen`, `Blur`, `Denoise` | the neighbourhood of each sample, or the frames before |
+| `Overlay`, `Fade` | a picture with alpha on top; from or to black |
+| `Change_Rate` | a steady frame rate, by repeating and leaving out frames |
+
+`Session_Options.Filters` applies a list in a playback session, `Players.Play_File` and `Thumbnail_Request` take one
+too. Players and thumbnails deinterlace by default (`Filters.Deinterlaced`); sessions do nothing unless asked. In a
+session a step back goes to the first picture made of the frame before, and `Change_Rate` counts anew after a seek.
+A thumbnail's filters see that one frame only.
 
 ## Seeking and stepping
 

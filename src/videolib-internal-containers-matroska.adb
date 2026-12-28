@@ -665,6 +665,7 @@ package body Videolib.Internal.Containers.Matroska is
       Colour_Space : Unbounded_String;
       Space_Given : Boolean := False;
       Interlace  : U64 := 0;
+      Order      : U64 := 2;
       Alpha_Mode : U64 := 0;
       Matrix, Primaries, Transfer : U64 := 2;
       Range_Code : U64 := 0;
@@ -765,6 +766,8 @@ package body Videolib.Internal.Containers.Matroska is
                   Unsigned_Of (Env, C, Crop_R, Status);
                when 16#9A# =>
                   Unsigned_Of (Env, C, Interlace, Status);
+               when 16#9D# =>
+                  Unsigned_Of (Env, C, Order, Status);
                when 16#2EB524# =>
                   Space_Given := True;
                   if C.Size = 4 then
@@ -977,6 +980,8 @@ package body Videolib.Internal.Containers.Matroska is
                                 when 1 => Videolib.Tracks.Interlaced,
                                 when 2 => Videolib.Tracks.Progressive,
                                 when others => Videolib.Tracks.Unknown_Scan);
+                  --  FieldOrder: 6 and 14 for the lower field displayed first.
+                  V.Top_First := Order not in 6 | 14;
                   V.Alpha := Alpha_Mode = 1;
                   if Bits in 1 .. 16 then
                      V.Bit_Depth := Natural (Bits);

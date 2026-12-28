@@ -59,6 +59,8 @@ private
    Max_Times : constant := 32;
    type Time_List is array (1 .. Max_Times) of Time_Entry;
 
+   type Flag_List is array (MPEG4_Pictures.Slot) of Boolean;
+
    type MPEG4_Decoder is new Codec_Decoder with record
       Track          : Videolib.Tracks.Track_Info;
       --  The pictures are H.263's, and in which form.
@@ -84,6 +86,8 @@ private
       --  The newer reference was not shown yet.
       Waiting        : Boolean := False;
       Newer_Key      : Boolean := False;
+      --  Whether the upper field of a decoded picture is the earlier one.
+      Tops           : Flag_List := [others => True];
       --  No B pictures follow: references are shown at once.
       At_Once        : Boolean := False;
 

@@ -7,6 +7,7 @@ with Videolib.Testing.Test_Audio;
 with Videolib.Testing.Test_Matroska;
 with Videolib.Testing.Test_MP4;
 with Videolib.Testing.Test_Rendering;
+with Videolib.Testing.Test_Filters;
 with Videolib.Testing.Test_Seeking;
 with Videolib.Testing.Test_Playback;
 with Videolib.Testing.Test_Players;
@@ -44,6 +45,7 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_MP4.Test);
       Add (Result, new Videolib.Testing.Test_Rendering.Test);
       Add (Result, new Videolib.Testing.Test_Seeking.Test);
+      Add (Result, new Videolib.Testing.Test_Filters.Test);
       Add (Result, new Videolib.Testing.Test_Playback.Test);
       Add (Result, new Videolib.Testing.Test_Players.Test);
       Add (Result, new Videolib.Testing.Test_Subtitles.Test);

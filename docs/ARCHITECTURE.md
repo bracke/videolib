@@ -66,6 +66,7 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Readers` | the demultiplexing facade |
 | `Videolib.Decoders` | the decoding facade |
 | `Videolib.Rendering` | frames to RGBA: conversion, orientation, scaling |
+| `Videolib.Filters` | chains of filters over frames: deinterlacing, film, geometry, tones, neighbourhoods, frame rate |
 | `Videolib.Seeking` | frame-exact seeks and steps over a reader and a decoder |
 | `Videolib.Thumbnails` | one rendered frame by time or fraction |
 | `Videolib.Subtitles` | SRT and WebVTT cues, Matroska and WebM text tracks |

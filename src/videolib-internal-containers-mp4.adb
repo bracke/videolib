@@ -1475,6 +1475,8 @@ package body Videolib.Internal.Containers.MP4 is
             elsif Kind = "fiel" and then Last >= First then
                V.Scan := (if Data (First) = 2 then Videolib.Tracks.Interlaced
                           elsif Data (First) = 1 then Videolib.Tracks.Progressive else V.Scan);
+               --  The second byte: 6 and 9 for the lower field displayed first (QuickTime File Format).
+               V.Top_First := Data (First) /= 2 or else Last = First or else Data (First + 1) not in 6 | 9;
             elsif Kind = "sinf" then
                Track.Encrypted := True;
             elsif Kind = "wave" and then Depth = 0 then

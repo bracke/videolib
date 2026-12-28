@@ -53,6 +53,7 @@ package body Videolib.Players is
       Name   : Ada.Strings.Unbounded.Unbounded_String;
       Sound  : Boolean := True;
       Bounds : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Filters : Videolib.Filters.Filter_List;
    end record;
 
    task type Runner (Link : not null access Control) is
@@ -396,9 +397,11 @@ package body Videolib.Players is
       end select;
       if Mine.Data = null then
          Videolib.Playback.Open_File
-           (Session, To_String (Mine.Path), Status, Bounds => Mine.Bounds, Time => Time'Unchecked_Access);
+           (Session, To_String (Mine.Path), Status, Options => (Filters => Mine.Filters, others => <>),
+            Bounds => Mine.Bounds, Time => Time'Unchecked_Access);
       else
-         Videolib.Playback.Open_Memory (Session, Mine.Data.all, Status, Bounds => Mine.Bounds,
+         Videolib.Playback.Open_Memory (Session, Mine.Data.all, Status,
+                                        Options => (Filters => Mine.Filters, others => <>), Bounds => Mine.Bounds,
                                         Time => Time'Unchecked_Access);
       end if;
       Free (Mine.Data);
@@ -492,11 +495,13 @@ package body Videolib.Players is
       Status     : out Status_Code;
       Sound      : Boolean := True;
       Name_Shown : String := "videolib";
-      Bounds     : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits)
+      Bounds     : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced)
    is
    begin
       Start (Item, (Data => new Byte_Array'(Data), Path => Null_Unbounded_String,
-                    Name => To_Unbounded_String (Name_Shown), Sound => Sound, Bounds => Bounds), Status);
+                    Name => To_Unbounded_String (Name_Shown), Sound => Sound, Bounds => Bounds,
+                    Filters => Filters), Status);
    end Play_Memory;
 
    procedure Play_File
@@ -505,11 +510,13 @@ package body Videolib.Players is
       Status     : out Status_Code;
       Sound      : Boolean := True;
       Name_Shown : String := "videolib";
-      Bounds     : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits)
+      Bounds     : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced)
    is
    begin
       Start (Item, (Data => null, Path => To_Unbounded_String (Path), Name => To_Unbounded_String (Name_Shown),
-                    Sound => Sound, Bounds => Bounds), Status);
+                    Sound => Sound, Bounds => Bounds,
+                    Filters => Filters), Status);
    end Play_File;
 
    procedure Pause (Item : in out Player) is

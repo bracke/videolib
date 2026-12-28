@@ -353,7 +353,17 @@ through `Videolib.Packets.Create`.
   of H.264 (mastering display, content light level, preferred transfer).
 - Not converted: the transfer and primaries of standard range pictures; HDR10+ and Dolby Vision metadata is ignored;
   interlaced pictures are rendered with
-  their fields interleaved and a warning, or refused on request.
+  their fields interleaved and a warning, or refused on request, unless a filter deinterlaced them.
+
+### Filters (M26)
+
+- `Videolib.Filters` works on every planar and packed frame format the decoders give, at 8 to 16 bits: deinterlacing by
+  one field, blending or adaptively, at the frame or field rate; film from 2:3 pulldown; crop, scale (bilinear, bicubic,
+  Lanczos), rotate, mirror; brightness, contrast, saturation, gamma; sharpen, blur, denoise; overlay, fade; frame rate.
+- Players and thumbnails deinterlace by default. The field order comes from H.264, MPEG-2 and MPEG-4 pictures, else from
+  the `fiel` box of MP4 and QuickTime or Matroska's `FieldOrder`, else the upper field is taken as first.
+- Not done: motion-compensated deinterlacing or frame rates (new pictures repeat old ones), and 2:2 or other patterns
+  than 2:3.
 
 ### Frame seeking and thumbnails (M9)
 
@@ -415,8 +425,8 @@ through `Videolib.Packets.Create`.
 - RGB video is 4:4:4 with the identity matrix (planes G, B, R), which rendering and thumbnails draw as RGB.
 - Lossless coding (transform bypass), in every chroma format and depth.
 - Progressive and interlaced: field pictures, frame pictures and macroblock-adaptive frames, also mixed. Both fields of a
-  frame leave as one frame with alternating rows, and `Interlaced` says that a part of it was coded as fields. videolib
-  does not deinterlace.
+  frame leave as one frame with alternating rows, and `Interlaced` says that a part of it was coded as fields. `Videolib.Filters`
+  deinterlaces.
 - In MP4 and QuickTime (`avc1`, `avc3`), Matroska and AVI, with length prefixes or start codes. Frames leave in
   presentation order.
 - Slice groups of all seven map types (flexible macroblock ordering), and in the Baseline and Extended profiles slices

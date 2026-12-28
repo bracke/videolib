@@ -26,7 +26,7 @@ package Videolib.Tracks is
    --  Whether a video is interlaced.
    --  @enum Unknown_Scan Not signalled.
    --  @enum Progressive Progressive frames.
-   --  @enum Interlaced Interlaced fields. AVC decodes them; the other codecs refuse interlaced streams.
+   --  @enum Interlaced Interlaced fields. Which field is first is in Top_First.
    type Scan_Type is (Unknown_Scan, Progressive, Interlaced);
 
    --  Bytes (codec private data).
@@ -51,6 +51,7 @@ package Videolib.Tracks is
    --  @field Light The container's mastering display and content light levels.
    --  @field Display The display orientation.
    --  @field Scan Interlacing.
+   --  @field Top_First For interlaced video: whether the upper field is the earlier one; True when not signalled.
    --  @field Alpha Whether the container declares alpha.
    --  @field Raw_Row_Alignment For raw tracks: source rows are padded to a multiple of this many bytes
    --  (4 for DIB, 1 otherwise).
@@ -74,6 +75,7 @@ package Videolib.Tracks is
       Light          : Videolib.Colour.Light_Metadata;
       Display        : Videolib.Frames.Orientation := Videolib.Frames.Upright;
       Scan           : Scan_Type := Unknown_Scan;
+      Top_First      : Boolean := True;
       Alpha          : Boolean := False;
       Raw_Row_Alignment : Positive := 1;
       Raw_Bottom_Up     : Boolean := False;

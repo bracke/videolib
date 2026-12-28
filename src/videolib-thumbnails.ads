@@ -1,5 +1,6 @@
 with Imagelib;
 with Videolib.Decoders;
+with Videolib.Filters;
 with Videolib.Limits;
 with Videolib.Readers;
 with Videolib.Rendering;
@@ -35,6 +36,8 @@ package Videolib.Thumbnails is
    --  @field Denominator The fraction's denominator, for At_Fraction.
    --  @field Mode The seek mode for At_Time and At_Fraction.
    --  @field Render How the frame is rendered (by default fitted within 256 x 256, never enlarged).
+   --  @field Filters What is done to the frame before (Videolib.Filters): by default an interlaced picture is
+   --  deinterlaced. They see this one frame, so those that need its neighbours do without.
    type Thumbnail_Request is record
       Policy      : Thumbnail_Policy := First_Frame;
       Time        : Tick := 0;
@@ -44,6 +47,7 @@ package Videolib.Thumbnails is
       Render      : Videolib.Rendering.Render_Options :=
         (Videolib.Rendering.Default_Options with delta
            Mode => Videolib.Rendering.Fit_Within, Width => 256, Height => 256);
+      Filters     : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced;
    end record;
 
    --  The default request: the first frame, fitted within 256 x 256.

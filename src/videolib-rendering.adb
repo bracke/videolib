@@ -816,7 +816,7 @@ package body Videolib.Rendering is
       Written := False;
       if Info.Interlaced then
          if Options.Interlace = Refuse_Interlaced then
-            Fail (Report, Render_Interlaced, "interlaced picture: videolib does not deinterlace");
+            Fail (Report, Render_Interlaced, "interlaced picture: deinterlace it first (Videolib.Filters)");
             Status := Unsupported_Feature;
             return;
          end if;

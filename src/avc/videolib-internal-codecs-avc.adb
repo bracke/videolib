@@ -469,6 +469,7 @@ package body Videolib.Internal.Codecs.AVC is
          Info.Time_Base := Pic.Info.Time_Base;
          Info.Keyframe := Pic.Key;
          Info.Interlaced := Pic.Interlaced;
+         Info.Top_First := not (Pic.Present (0) and then Pic.Present (1)) or else Pic.Orders (0) <= Pic.Orders (1);
          Sink.Emit (Frame_Bridge.Make (Info, Storage));
       end;
       Status := Ok;

@@ -1,3 +1,4 @@
+with Videolib.Internal.Matrix_Weights;
 with Videolib.Internal.Row_Kernels;
 
 package body Videolib.Colour is
@@ -139,37 +140,6 @@ package body Videolib.Colour is
      (if Numerator >= 0 then (2 * Numerator + Denominator) / (2 * Denominator)
       else -((2 * (-Numerator) + Denominator - 1) / (2 * Denominator)));
 
-   --  Kr and Kb of a matrix over a common denominator N.
-   procedure Weights (Matrix : Matrix_Coefficients; Kr, Kb, N : out Long_Long_Integer) is
-   begin
-      case Matrix is
-         when BT601_Matrix | BT470BG_Matrix =>
-            Kr := 299;
-            Kb := 114;
-            N := 1_000;
-         when BT709_Matrix =>
-            Kr := 2_126;
-            Kb := 722;
-            N := 10_000;
-         when BT2020_NCL_Matrix =>
-            Kr := 2_627;
-            Kb := 593;
-            N := 10_000;
-         when FCC_Matrix =>
-            Kr := 30;
-            Kb := 11;
-            N := 100;
-         when SMPTE240M_Matrix =>
-            Kr := 212;
-            Kb := 87;
-            N := 1_000;
-         when others =>
-            Kr := 0;
-            Kb := 0;
-            N := 1;
-      end case;
-   end Weights;
-
    One : constant Long_Long_Integer := 65_536;
 
    procedure Prepare
@@ -216,7 +186,7 @@ package body Videolib.Colour is
             Status := Ok;
          when BT601_Matrix | BT470BG_Matrix | BT709_Matrix | BT2020_NCL_Matrix | FCC_Matrix
             | SMPTE240M_Matrix =>
-            Weights (Item.Matrix, Kr, Kb, N);
+            Videolib.Internal.Matrix_Weights.Weights (Item.Matrix, Kr, Kb, N);
             declare
                Kg : constant Long_Long_Integer := N - Kr - Kb;
             begin

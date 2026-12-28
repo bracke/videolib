@@ -158,6 +158,7 @@ package body Videolib.Internal.Codecs.MPEG4 is
       Info.Time_Base := Codec.Time_Base;
       Info.Keyframe := Key;
       Info.Interlaced := Codec.Current.Interlaced;
+      Info.Top_First := not Codec.Current.Interlaced or else Codec.Tops (Source);
       Sink.Emit (Frame_Bridge.Make (Info, Storage));
    end Show_At;
 
@@ -588,6 +589,7 @@ package body Videolib.Internal.Codecs.MPEG4 is
          Codec.Has_Newer := False;
          return;
       end if;
+      Codec.Tops (Codec.F.Target) := Header.Top_First;
       if Header.Kind = Bidirectional then
          Show (Codec, Env, Codec.F.Target, False, Sink, Status);
       else

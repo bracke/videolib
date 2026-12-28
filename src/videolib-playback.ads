@@ -1,6 +1,7 @@
 with Audiolib.Buffers;
 with Audiolib.Descriptions;
 with Audiolib.Diagnostics;
+with Videolib.Filters;
 with Videolib.Frames;
 with Videolib.Limits;
 with Videolib.Metadata;
@@ -178,6 +179,10 @@ package Videolib.Playback is
    --  1 is the serial reference path. The session's tasks, the asynchronous worker and the decoder's
    --  Decode_Workers - 1 helpers, may not exceed Bounds.Max_Workers (Over_Limit at Open): with Max_Workers below
    --  its default, lower Decode_Workers too.
+   --  @field Filters What is done to the frames before they are presented (Videolib.Filters); nothing by default.
+   --  Frames they add are presented like others. After a seek the filters start anew with the frame found, and a
+   --  step backward goes to the first picture made of the frame before. They have a memory limit of their own,
+   --  Bounds.Max_Session_Memory once more, and work on the tasks Bounds.Max_Workers has left.
    type Session_Options is record
       Mode                      : Execution_Mode := Synchronous;
       Video                     : Track_Id := No_Track;
@@ -191,6 +196,7 @@ package Videolib.Playback is
       Audio_Clock               : Audio_Clock_Policy := Video_Clock;
       Audio_Stall               : Tick := 250_000_000;
       Decode_Workers            : Positive := 4;
+      Filters                   : Videolib.Filters.Filter_List := Videolib.Filters.No_Filters;
    end record;
 
    --  The default options: synchronous, default track, no loop, every frame shown.
@@ -590,6 +596,15 @@ private
       Restart     : Boolean := False;
       First_Item  : Queue_Item;
       Has_First   : Boolean := False;
+      --  Filtering: whether there are filters; the frame after a loop that waits until they gave everything; that
+      --  the next result is the first of a loop; that they were emptied early and start anew; and the time up to
+      --  which results were presented already.
+      Filtering   : Boolean := False;
+      Chain       : Videolib.Filters.Chain;
+      Parked      : Videolib.Frames.Frame;
+      New_Loop    : Boolean := False;
+      Cut         : Boolean := False;
+      Skip_Until  : Videolib.Timestamps.Timestamp;
    end record;
 
    type Session is new Ada.Finalization.Limited_Controlled with record

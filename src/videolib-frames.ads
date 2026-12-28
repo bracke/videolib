@@ -51,7 +51,10 @@ package Videolib.Frames is
    --  @field Aspect_Known Whether Sample_Aspect was signalled.
    --  @field Sample_Aspect The width of one sample relative to its height.
    --  @field Display Orientation to apply for display.
-   --  @field Interlaced Whether the picture holds two interleaved fields (as signalled; never deinterlaced).
+   --  @field Interlaced Whether the picture holds two interleaved fields, as signalled (Videolib.Filters
+   --  deinterlaces it).
+   --  @field Top_First For an interlaced picture: whether its upper field, rows 0, 2, 4 and so on, is the earlier
+   --  one; True when that is not signalled.
    --  @field Colour The colour metadata as signalled (not resolved).
    --  @field Light The mastering display and content light levels as signalled.
    --  @field PTS The presentation time in Time_Base; may be unknown.
@@ -71,6 +74,7 @@ package Videolib.Frames is
       Sample_Aspect  : Ratio := (1, 1);
       Display        : Orientation := Upright;
       Interlaced     : Boolean := False;
+      Top_First      : Boolean := True;
       Colour         : Videolib.Colour.Colour_Description;
       Light          : Videolib.Colour.Light_Metadata;
       PTS            : Videolib.Timestamps.Timestamp;
