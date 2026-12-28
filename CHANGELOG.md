@@ -8,6 +8,8 @@
   sound output (`Audiolib.Playback`), the pictures timed by the frames heard: pause, resume, seek, the end and the
   picture to show. Without a sound output, or with `Sound => False`, it plays silently on elapsed time. hostkit
   comes in through audiolib; tested with PipeWire on Linux, compile-checked only on Windows and macOS.
+- The first picture no longer waits for the sound output to open, which can take a while on macOS, and the pictures wait
+  for the first sound to be heard, so that they do not run ahead of it.
 
 ### AVC / H.264: every sample format, interlaced and lossless video
 

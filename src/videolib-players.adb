@@ -122,6 +122,10 @@ package body Videolib.Players is
 
    procedure Free is new Ada.Unchecked_Deallocation (Byte_Array, Data_Access);
 
+   --  How long the clock waits for sound that is queued but not heard: once some was heard, and before.
+   Most_Standstill : constant Ada.Real_Time.Time_Span := Ada.Real_Time.Milliseconds (50);
+   Most_Start      : constant Ada.Real_Time.Time_Span := Ada.Real_Time.Milliseconds (1_000);
+
    task body Runner is
       Time    : aliased Task_Clock;
       Session : Videolib.Playback.Session;
@@ -193,7 +197,8 @@ package body Videolib.Players is
 
       --  Move the clock on: by the sound heard while it is heard, else by elapsed time; only while playing. A host
       --  may count its own delay as not yet heard once nothing is left to play, so hearing that has stood still
-      --  for a twentieth of a second hands over to elapsed time.
+      --  for a twentieth of a second hands over to elapsed time. Until the first of a run is heard the pictures wait
+      --  for it, a second at most: a host may take that long to start, and they would be ahead of the sound for good.
       procedure Step_Clock is
          Now : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
          Heard : constant Audiolib.Frame_Count := (if Sound.Is_Open then Sound.Heard else 0);
@@ -204,7 +209,8 @@ package body Videolib.Players is
          if Current = Playing then
             if Hearing and then Heard > Last_Heard then
                Time.Value := Time.Value + Span (Heard - Last_Heard);
-            elsif Hearing and then Sound.Written > Heard and then Now - Heard_Moved < Ada.Real_Time.Milliseconds (50)
+            elsif Hearing and then Sound.Written > Heard
+              and then Now - Heard_Moved < (if Heard > Run_Base then Most_Standstill else Most_Start)
             then
                null;
             elsif Now > Last_Time then
@@ -219,6 +225,7 @@ package body Videolib.Players is
       procedure Queue (Start : Tick) is
          Format : constant Audiolib.Descriptions.Description := Videolib.Playback.Audio_Format (Session);
          Result : Audiolib.Status_Code := Audiolib.Ok;
+         Begins : constant Boolean := Fresh;
       begin
          if not Sound.Is_Open then
             Sound.Open (Format.Sample_Rate, Format.Channels, To_String (Mine.Name), Result);
@@ -231,6 +238,11 @@ package body Videolib.Players is
                Fresh := False;
             end if;
             Sound.Write (Samples, Result);
+            if Begins then
+               --  Opening the output and handing it the first samples is no time played.
+               Last_Time := Ada.Real_Time.Clock;
+               Heard_Moved := Last_Time;
+            end if;
          end if;
          if Result /= Audiolib.Ok then
             --  No sound output, or it failed: the video goes on silently.
@@ -346,7 +358,7 @@ package body Videolib.Players is
       procedure Play_Step is
          Got : Status_Code;
       begin
-         Feed;
+         --  The picture first: opening the sound output may take a while.
          if not Video_Done then
             Videolib.Playback.Poll (Session, Frame, Got);
             case Got is
@@ -360,6 +372,7 @@ package body Videolib.Players is
                   Change (Failed, Got);
             end case;
          end if;
+         Feed;
          Read_Events;
          if Video_Done and then (not Hearing or else Sound_Done) then
             if Hearing then

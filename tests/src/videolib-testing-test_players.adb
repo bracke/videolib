@@ -68,7 +68,11 @@ package body Videolib.Testing.Test_Players is
       Item.Play_Memory (Silent_Video, Status, Sound => Sound, Name_Shown => "videolib_tests");
       Check (Status = Ok and then Item.State = Videolib.Players.Playing, "the video plays");
       Begun := Ada.Real_Time.Clock;
-      delay 0.15;
+      --  A sound output may take a while to open, so what is to come is waited for.
+      for Step in 1 .. 500 loop
+         exit when Item.Serial > 0 and then Item.Position > 0 and then Item.Sound_Heard = Sound;
+         delay 0.01;
+      end loop;
       Check (Item.Serial > 0, "pictures are published while it plays");
       Item.Current_Frame (Frame);
       Check (Videolib.Frames.Info (Frame).Visible_Width = 32, "the picture to show is a frame of the video");
@@ -89,7 +93,10 @@ package body Videolib.Testing.Test_Players is
       Wait_For (Item, Videolib.Players.Playing, "after the end, resuming starts again");
       Check (Item.Position < 200_000_000, "from the beginning");
       Item.Seek (250_000_000);
-      delay 0.05;
+      for Step in 1 .. 500 loop
+         exit when Item.Position >= 200_000_000;
+         delay 0.005;
+      end loop;
       Check (Item.Position >= 200_000_000, "a seek moves on");
       Item.Stop;
       Item.Stop;
