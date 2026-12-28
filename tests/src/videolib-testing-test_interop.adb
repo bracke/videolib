@@ -337,14 +337,15 @@ package body Videolib.Testing.Test_Interop is
       return
         ((case Item.Box is
              when A.Matroska_File => Matroska, when A.WebM_File => WebM, when A.AVI_File => AVI,
-             when A.MP4_File => MP4, when A.MOV_File => QuickTime,
+             when A.MP4_File | A.GP3_File => MP4, when A.MOV_File => QuickTime,
              when A.TS_File .. A.M2TS_File => MPEG_TS, when A.VOB_File => MPEG_PS),
          (case Item.Audio is
              when A.PCM_U8 .. A.PCM_Mu_Law => PCM_Audio,
              when A.FLAC_Codec => FLAC, when A.Opus_Codec => Opus, when A.Vorbis_Codec => Vorbis,
              when A.AAC_Encoding => AAC, when A.AC3_Codec => AC3, when A.EAC3_Codec => EAC3, when A.DTS_Codec => DTS,
              when A.ALAC_Codec => ALAC, when A.TTA_Codec => TTA, when A.WavPack_Codec => WavPack,
-             when A.Speex_Codec => Speex, when A.MP3_Codec => MP3, when A.MP2_Codec => MP2,
+             when A.Speex_Codec => Speex, when A.AMR_Codec => AMR_NB, when A.AMR_WB_Codec => AMR_WB,
+             when A.MP3_Codec => MP3, when A.MP2_Codec => MP2,
              when A.ADPCM_Encoding => ADPCM));
    end Audio_Binding;
 

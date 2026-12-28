@@ -93,6 +93,8 @@ procedure Make_Audio_Samples is
             Add ("-c:v"); Add ("rawvideo"); Add ("-pix_fmt"); Add ("rgb24");
          when Audio.MP4_File =>
             Add ("-c:v"); Add ("mjpeg"); Add ("-pix_fmt"); Add ("yuvj420p"); Add ("-q:v"); Add ("2");
+         when Audio.GP3_File =>
+            Add ("-c:v"); Add ("mpeg4"); Add ("-q:v"); Add ("3");
          when Audio.MPEG_File =>
             --  MPEG-2 knows no 10 pictures a second.
             Add ("-r"); Add ("25"); Add ("-c:v"); Add ("mpeg2video"); Add ("-q:v"); Add ("3");
@@ -140,6 +142,10 @@ procedure Make_Audio_Samples is
             Add ("-b:a"); Add (if Item.Rate < 32_000 then "48k" elsif Item.Channels = 1 then "96k" else "128k");
          when Audio.Speex_Codec =>
             Add ("-cbr_quality"); Add ("8");
+         when Audio.AMR_Codec =>
+            Add ("-b:a"); Add ("12.2k");
+         when Audio.AMR_WB_Codec =>
+            Add ("-b:a"); Add ("23.85k");
          when Audio.FLAC_Codec =>
             Add ("-compression_level"); Add ("8");
             Add ("-strict"); Add ("experimental");
@@ -154,6 +160,7 @@ procedure Make_Audio_Samples is
       Add (case Item.Box is
               when Audio.Matroska_File => "matroska", when Audio.WebM_File => "webm",
               when Audio.AVI_File => "avi", when Audio.MP4_File => "mp4", when Audio.MOV_File => "mov",
+              when Audio.GP3_File => "3gp",
               when Audio.TS_File .. Audio.M2TS_File => "mpegts", when Audio.VOB_File => "vob");
       Add (Output);
       Run ("write " & Item.Name.all, Args);
@@ -172,6 +179,8 @@ procedure Make_Audio_Samples is
                            elsif Item.Audio = Audio.EAC3_Codec then "eac3"
                            elsif Item.Audio = Audio.DTS_Codec then "dca"
                            elsif Item.Audio = Audio.Speex_Codec then "libspeex"
+                           elsif Item.Audio = Audio.AMR_Codec then "libopencore_amrnb"
+                           elsif Item.Audio = Audio.AMR_WB_Codec then "libopencore_amrwb"
                            elsif Item.Audio = Audio.MP3_Codec then "mp3float"
                            elsif Item.Audio = Audio.MP2_Codec then "mp2float" else "libvorbis");
          if Item.Audio in Audio.HE_AAC_Encoding and then Item.Box in Audio.MP4_File | Audio.MOV_File then
@@ -203,6 +212,9 @@ procedure Make_Audio_Samples is
          if Item.Audio = Audio.Speex_Codec then
             --  The delay of the decoder, and in Matroska, which tells it, that of the encoder.
             Add ("-af"); Add ("atrim=start_sample=" & (if Item.Box = Audio.Matroska_File then "223" else "160"));
+         end if;
+         if Item.Audio in Audio.AMR_Codec | Audio.AMR_WB_Codec and then Item.Box = Audio.Matroska_File then
+            Add ("-af"); Add ("atrim=start_sample=" & (if Item.Audio = Audio.AMR_Codec then "50" else "80"));
          end if;
          Add ("-f"); Add ("f32le"); Add (Target & "/" & Audio.Oracle_Name (Item));
          Run ("decode " & Item.Name.all, Args);

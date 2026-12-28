@@ -52,6 +52,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | adpcm | ADPCM with 4-bit codes via audiolib: Microsoft (format tag 0x0002, mono and stereo) and IMA (0x0011) |
 | avi | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; format tag 0x2001 |
 | avi | speex | Speex via audiolib: narrow, wide and ultra-wide band, mono and stereo, variable bit rate and silence; format tag 0xA109 |
+| avi | amr_nb | AMR via audiolib: every bit rate, comfort noise, one channel; format tag 0x0057 or 0x0038 |
+| avi | amr_wb | AMR-WB via audiolib: every bit rate, comfort noise, one channel; format tag 0x0058 |
 | gif | gif_animation | GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3, composed to straight RGBA_32 with centisecond timing and repetition metadata |
 | matroska | raw_video | V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY |
 | matroska | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
@@ -82,6 +84,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | tta | TTA via audiolib: 8, 16 and 24 bits, 1 to 8 channels, lossless; A_TTA1 |
 | matroska | wavpack | WavPack via audiolib: 8 to 32-bit integers and 32-bit float, 1 to 8 channels, lossless, and lossy without its correction; A_WAVPACK4 |
 | matroska | speex | Speex via audiolib: narrow, wide and ultra-wide band, mono and stereo, variable bit rate and silence; format tag 0xA109 in A_MS/ACM |
+| matroska | amr_nb | AMR via audiolib: every bit rate, comfort noise, one channel; format tag 0x0057 or 0x0038 in A_MS/ACM |
+| matroska | amr_wb | AMR-WB via audiolib: every bit rate, comfort noise, one channel; format tag 0x0058 in A_MS/ACM |
 | webm | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | webm | vp9 | profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; 8 or 16-bit samples cropped to the frame size, one picture per packet |
 | webm | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS with CodecDelay and DiscardPadding applied |
@@ -103,6 +107,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | eac3 | Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; ec-3 with its dec3 |
 | mp4 | alac | ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; alac with its magic cookie |
 | mp4 | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; dtsc, dtsh and dtsl, or mp4a with a DTS object type |
+| mp4 | amr_nb | AMR via audiolib: every bit rate, comfort noise, one channel; samr |
+| mp4 | amr_wb | AMR-WB via audiolib: every bit rate, comfort noise, one channel; sawb |
 | quicktime | raw_video | 'raw ' 24-bit RGB, rows padded to an even length |
 | quicktime | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | quicktime | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
@@ -123,6 +129,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | quicktime | alac | ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; alac with its magic cookie |
 | quicktime | adpcm | ADPCM with 4-bit codes via audiolib: ima4 (IMA), and Microsoft and IMA ADPCM in 'ms' entries with a WAVEFORMATEX |
 | quicktime | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; dtsc |
+| quicktime | amr_nb | AMR via audiolib: every bit rate, comfort noise, one channel; samr |
+| quicktime | amr_wb | AMR-WB via audiolib: every bit rate, comfort noise, one channel; sawb |
 | mpeg_ts | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | mpeg_ts | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | mpeg_ts | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
@@ -576,9 +584,9 @@ through `Videolib.Packets.Create`.
 - A Matroska `A_MS/ACM` track holds a WAVEFORMATEX, as AVI does, and decodes with every format tag that AVI has: PCM, IEEE
   float, A-law, mu-law, ADPCM, MP3, MP2, AC-3, DTS and AAC (M22-01).
 - Codecs, as audiolib verifies them: PCM with A-law and mu-law (ITU-T G.711), FLAC (RFC 9639), Vorbis I, Opus (RFC 6716 SILK, CELT and hybrid,
-  channel mapping families 0, 1 and 255), AAC-LC, AC-3, Enhanced AC-3, DTS (the core), ALAC, TTA, WavPack, Speex, MP3, MP2 and ADPCM (Microsoft, IMA in WAVE blocks and
+  channel mapping families 0, 1 and 255), AAC-LC, AC-3, Enhanced AC-3, DTS (the core), ALAC, TTA, WavPack, Speex, AMR, MP3, MP2 and ADPCM (Microsoft, IMA in WAVE blocks and
   `ima4`). Bindings: the `pcm_audio`, `flac`, `opus`,
-  `vorbis`, `aac`, `ac3`, `eac3`, `dts`, `alac`, `tta`, `wavpack`, `speex`, `mp3`, `mp2` and `adpcm` rows of the table above. Each has an independent sample written offline by FFmpeg 6.1.1, those of HE-AAC by FFmpeg 9.1 with libfdk-aac 2.0.2 (93 files in
+  `vorbis`, `aac`, `ac3`, `eac3`, `dts`, `alac`, `tta`, `wavpack`, `speex`, `amr_nb`, `amr_wb`, `mp3`, `mp2` and `adpcm` rows of the table above. Each has an independent sample written offline by FFmpeg 6.1.1, those of HE-AAC by FFmpeg 9.1 with libfdk-aac 2.0.2 (93 files in
   tests/fixtures/interop/audio/): PCM, FLAC, ALAC, TTA and WavPack decode exactly to the source signal, Opus and Vorbis within
   2**-14 of libopus 1.4 and libvorbis 1.3.7, with the same length, AAC, DTS and
   Microsoft and QuickTime ADPCM within 2**-14 of FFmpeg's decoders, and IMA ADPCM in WAVE blocks within 2**-8: FFmpeg

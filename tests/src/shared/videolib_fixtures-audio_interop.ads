@@ -24,12 +24,13 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum AVI_File RIFF AVI.
    --  @enum MP4_File ISO BMFF MP4.
    --  @enum MOV_File QuickTime.
+   --  @enum GP3_File 3GP, the MP4 of phones, with MPEG-4 video.
    --  @enum TS_File MPEG transport stream.
    --  @enum LATM_File The same, its AAC in the LATM multiplex instead of ADTS.
    --  @enum M2TS_File Blu-ray's transport stream.
    --  @enum VOB_File MPEG program stream as on a DVD.
    type Container is
-     (Matroska_File, WebM_File, AVI_File, MP4_File, MOV_File, TS_File, LATM_File, M2TS_File, VOB_File);
+     (Matroska_File, WebM_File, AVI_File, MP4_File, MOV_File, GP3_File, TS_File, LATM_File, M2TS_File, VOB_File);
 
    subtype MPEG_File is Container range TS_File .. VOB_File;
 
@@ -53,6 +54,8 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum TTA_Codec TTA, 16-bit.
    --  @enum WavPack_Codec WavPack, 16-bit.
    --  @enum Speex_Codec Speex (libspeex).
+   --  @enum AMR_Codec AMR (OpenCORE).
+   --  @enum AMR_WB_Codec AMR-WB (VisualOn's encoder, OpenCORE's decoder).
    --  @enum MP3_Codec MPEG audio Layer III (LAME).
    --  @enum MP2_Codec MPEG audio Layer II (FFmpeg's encoder).
    --  @enum ADPCM_MS Microsoft ADPCM.
@@ -67,7 +70,7 @@ package Videolib_Fixtures.Audio_Interop is
      (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_BD, PCM_DVD, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE,
       PCM_A_Law, PCM_Mu_Law, FLAC_Codec, Opus_Codec,
       Vorbis_Codec, AAC_Codec, AAC_Main_Codec, AAC_LTP_Codec, HE_AAC_Codec, HE_AAC_V2_Codec, AC3_Codec, EAC3_Codec,
-      DTS_Codec, ALAC_Codec, TTA_Codec, WavPack_Codec, Speex_Codec, MP3_Codec, MP2_Codec,
+      DTS_Codec, ALAC_Codec, TTA_Codec, WavPack_Codec, Speex_Codec, AMR_Codec, AMR_WB_Codec, MP3_Codec, MP2_Codec,
       ADPCM_MS, ADPCM_DVI, ADPCM_QT);
 
    subtype Companded is Encoding range PCM_A_Law .. PCM_Mu_Law;

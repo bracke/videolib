@@ -28,6 +28,8 @@ package body Videolib.Capabilities is
       (QuickTime, EAC3, Verified), (Matroska, EAC3, Verified), (MP4, Opus, Verified),
       (MP4, ALAC, Verified), (QuickTime, ALAC, Verified), (Matroska, ALAC, Verified),
       (Matroska, TTA, Verified), (Matroska, WavPack, Verified), (Matroska, Speex, Verified), (AVI, Speex, Verified),
+      (MP4, AMR_NB, Verified), (MP4, AMR_WB, Verified), (QuickTime, AMR_NB, Verified), (QuickTime, AMR_WB, Verified),
+      (Matroska, AMR_NB, Verified), (Matroska, AMR_WB, Verified), (AVI, AMR_NB, Verified), (AVI, AMR_WB, Verified),
       (MP4, MP3, Verified), (QuickTime, MP3, Verified), (Matroska, MP3, Verified), (QuickTime, MP2, Verified),
       (Matroska, MP2, Verified), (Matroska, MP1, Verified), (AVI, MP3, Verified),
       (AVI, MP2, Verified), (AVI, AC3, Verified), (AVI, AAC, Verified),
@@ -200,6 +202,14 @@ package body Videolib.Capabilities is
             when Speex =>
               "Speex via audiolib: narrow, wide and ultra-wide band, mono and stereo, variable bit rate and silence;"
               & " format tag 0xA109" & (if Kind = Matroska then " in A_MS/ACM" else ""),
+            when AMR_NB | AMR_WB =>
+              "AMR" & (if Codec = AMR_WB then "-WB" else "")
+              & " via audiolib: every bit rate, comfort noise, one channel; "
+              & (case Kind is
+                    when Matroska => "format tag " & (if Codec = AMR_WB then "0x0058" else "0x0057 or 0x0038")
+                                     & " in A_MS/ACM",
+                    when AVI      => "format tag " & (if Codec = AMR_WB then "0x0058" else "0x0057 or 0x0038"),
+                    when others   => (if Codec = AMR_WB then "sawb" else "samr")),
             when ADPCM =>
               "ADPCM with 4-bit codes via audiolib: "
               & (if Kind = QuickTime then "ima4 (IMA), and Microsoft and IMA ADPCM in 'ms' entries with a WAVEFORMATEX"

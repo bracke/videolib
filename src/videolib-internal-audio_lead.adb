@@ -130,7 +130,7 @@ package body Videolib.Internal.Audio_Lead is
    begin
       if Track.Codec = DTS then
          return 512;
-      elsif Track.Codec in Speex | TTA | WavPack then
+      elsif Track.Codec in Speex | AMR_NB | AMR_WB | TTA | WavPack then
          declare
             Rate : constant Positive :=
               (if Track.Audio.Rate_Known and then Track.Audio.Sample_Rate in 50 .. 768_000
@@ -138,6 +138,7 @@ package body Videolib.Internal.Audio_Lead is
          begin
             return (case Track.Codec is
                        when Speex  => Rate / 50 * Speex_Frames (Track),
+                       when AMR_NB | AMR_WB => Rate / 50,
                        when TTA    => Rate * 256 / 245,
                        when others => 131_072);
          end;
@@ -160,11 +161,14 @@ package body Videolib.Internal.Audio_Lead is
       DTS_Lead   : constant := 32;
       Replicated : constant := 32;
       Speex_Lead : constant := 25;
+      AMR_Lead   : constant := 100;
    begin
       if Track.Codec = DTS then
          return DTS_Lead;
       elsif Track.Codec = Speex then
          return Speex_Lead;
+      elsif Track.Codec in AMR_NB | AMR_WB then
+         return AMR_Lead;
       elsif Track.Codec in TTA | WavPack then
          return 2;
       elsif Track.Codec /= AAC then

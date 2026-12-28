@@ -15,6 +15,8 @@ package Videolib.Internal.Wave_Formats is
          when 16#0002# | 16#0011# => ADPCM,
          when 16#0050# => MP2,
          when 16#0055# => MP3,
+         when 16#0038# | 16#0057# => AMR_NB,
+         when 16#0058# => AMR_WB,
          when 16#00FF# | 16#1600# | 16#1610# | 16#706D# | 16#4143# => AAC,
          when 16#2000# => AC3,
          when 16#2001# => DTS,

@@ -1690,6 +1690,12 @@ package body Videolib.Internal.Containers.MP4 is
                   Track.Codec := MP3;
                elsif Format = ".mp2" then
                   Track.Codec := MP2;
+               elsif Format in "samr" | "sawb" then
+                  --  One channel, although the entry says two (3GPP TS 26.244 section 6.5).
+                  Track.Codec := (if Format = "samr" then AMR_NB else AMR_WB);
+                  A.Channels := 1;
+                  A.Rate_Known := True;
+                  A.Sample_Rate := (if Format = "samr" then 8_000 else 16_000);
                elsif Format in "lpcm" | "sowt" | "twos" | "raw " | "in24" | "in32" | "fl32" | "fl64" | "ipcm" | "fpcm"
                              | "alaw" | "ulaw"
                then
@@ -2220,7 +2226,7 @@ package body Videolib.Internal.Containers.MP4 is
             end if;
          end if;
 
-         if Track.Codec in AAC | AC3 | EAC3 | DTS | MP2 | MP3 and then P.Scale > 0 then
+         if Track.Codec in AAC | AC3 | EAC3 | DTS | MP2 | MP3 | AMR_NB | AMR_WB and then P.Scale > 0 then
             declare
                --  The 16 bits of a sample entry leave out rates from 65536 Hz on; the time scale of such a track is its
                --  rate.
@@ -2229,7 +2235,7 @@ package body Videolib.Internal.Containers.MP4 is
                   else P.Scale);
                Frames : constant Natural_64 :=
                  (case Track.Codec is
-                     when AAC | DTS =>
+                     when AAC | DTS | AMR_NB | AMR_WB =>
                        Natural_64 (Audio_Lead.Packet_Samples (Track)) * Natural_64 (Audio_Lead.History (Track)),
                      when MP2 => 1_152,
                      when MP3 => 3 * 1_152,

@@ -218,6 +218,9 @@ package body Videolib.Testing.Test_Recognition is
       Video ("ZZZZ", Other_Video);
       Audio (16#0050#, MP2);
       Audio (16#0055#, MP3);
+      Audio (16#0038#, AMR_NB);
+      Audio (16#0057#, AMR_NB);
+      Audio (16#0058#, AMR_WB);
       Audio (16#00FF#, AAC);
       Audio (16#2000#, AC3);
       Audio (16#2001#, DTS);

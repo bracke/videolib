@@ -88,7 +88,7 @@ package body Videolib.Testing.Test_Audio is
          when Audio.Matroska_File => Matroska,
          when Audio.WebM_File => WebM,
          when Audio.AVI_File => AVI,
-         when Audio.MP4_File => MP4,
+         when Audio.MP4_File | Audio.GP3_File => MP4,
          when Audio.MOV_File => QuickTime,
          when Audio.TS_File .. Audio.M2TS_File => MPEG_TS,
          when Audio.VOB_File => MPEG_PS);
@@ -107,6 +107,8 @@ package body Videolib.Testing.Test_Audio is
          when Audio.TTA_Codec => TTA,
          when Audio.WavPack_Codec => WavPack,
          when Audio.Speex_Codec => Speex,
+         when Audio.AMR_Codec => AMR_NB,
+         when Audio.AMR_WB_Codec => AMR_WB,
          when Audio.MP3_Codec => MP3,
          when Audio.MP2_Codec => MP2,
          when Audio.ADPCM_Encoding => ADPCM);
@@ -117,7 +119,7 @@ package body Videolib.Testing.Test_Audio is
    --  Whether each packet of the encoding overlaps the next one, so that a seek starts one packet earlier.
    function Overlaps (Item : Audio.Case_Info) return Boolean is
      (Item.Audio in Audio.AAC_Encoding | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.DTS_Codec | Audio.MP3_Codec
-        | Audio.MP2_Codec | Audio.Speex_Codec);
+        | Audio.MP2_Codec | Audio.Speex_Codec | Audio.AMR_Codec | Audio.AMR_WB_Codec);
 
    --  Decoded samples, channel-major, with the timeline of the packets that gave them.
    package Sample_Vectors is new Ada.Containers.Vectors (Natural, Long_Float);
@@ -1389,6 +1391,7 @@ package body Videolib.Testing.Test_Audio is
       Verify ("A_AAC/MPEG4/LTP", [1 => 0], 128);
       Verify ("A_AAC", [16#1A#, 16#10#], 2);
       Verify ("A_AAC/MPEG4/SSR", [1 => 0], 2);
+      Verify ("A_MS/ACM", [16#57#, 0, 1, 0, 16#40#, 16#1F#, 0, 0, 0, 0, 0, 0, 1, 0, 16, 0, 0, 0], 100);
    end Long_Lead_In;
 
    ------------------------------------------------------------------------------------------------------------
