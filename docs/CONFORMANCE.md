@@ -22,5 +22,5 @@ evidence is. TESTING.md names the tests.
 ## Codecs without support
 
 HEVC (M20) and AV1 (M21) are not implemented; each needs a corpus before its milestone can complete. MPEG-1/2 video
-(M14) was dropped by the owner on 2026-12-25. A milestone whose corpus cannot be obtained is blocked and recorded in
+(M14) is planned after 0.1. A milestone whose corpus cannot be obtained is blocked and recorded in
 ROADMAP.md; a decoder is never approximated to pass an incomplete corpus.

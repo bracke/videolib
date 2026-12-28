@@ -1,7 +1,7 @@
 # Release report
 
 **No release has been made.** The crate is 0.1.0-dev. Every feature milestone of the first release is complete
-(M0 to M13, M15 to M18 and M22; M14 was dropped by the owner); release qualification, M19, is open. See ROADMAP.md.
+(M0 to M13, M15 to M18 and M22; M14 is planned after it); release qualification, M19, is open. See ROADMAP.md.
 `check_all --release` fails while M19 is open, by design.
 
 ## Gate state (2026-12-27, revision 2b7d4f4)

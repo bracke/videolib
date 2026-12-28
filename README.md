@@ -12,7 +12,7 @@ Motion JPEG and AVC (H.264); GIF animations; Matroska with raw video, Motion JPE
 with VP8 and VP9; MP4 with Motion JPEG, VP8, VP9 and AVC; QuickTime with raw RGB, Motion JPEG and AVC. Audio tracks
 (PCM, A-law, mu-law, ADPCM, FLAC, ALAC, Vorbis, Opus, AAC (LC, Main, SSR and LTP), AC-3, E-AC-3, DTS (the core), MP3, MP2, MP1) are decoded too, and there are RGBA rendering, frame-exact seeking and stepping,
 thumbnails, headless playback, subtitles and fragmented MP4. Read the patent notes below before you ship AVC, AAC, AC-3 or DTS.
-HEVC and AV1 are not decoded yet; MPEG-1/2 video will not be.
+HEVC, AV1 and MPEG-1/2 video are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
 ## What it does now
 

@@ -93,9 +93,10 @@ A definitive conformance corpus and authorized access to necessary specification
 
 - M0–M3: foundation with raw video decode.
 - M4–M10: internally usable alpha: independent intra-frame video, file inspection, thumbnail extraction, seeking and playback. No claim of general MP4 playback.
-- M11–M16: compressed video expansion and subtitle/audio synchronization interfaces.
+- M11–M13, M15, M16: compressed video expansion and subtitle/audio synchronization interfaces.
 - M17–M19: compatibility, optimization and quality closure; first broad public release candidate (0.1.0). All required profiles below and all release evidence must pass. If distribution rights or conformance cannot be established, the release is blocked; owner approval is required to reduce the promised scope.
 - M20–M21: separately versioned HEVC and AV1 extensions; not blockers for 0.1.0.
+- M14 and M23–M39: extensions after 0.1.0 by owner decision 2026-12-28 (§9, after M22).
 
 ### 3.2 Required container coverage by M19
 
@@ -114,7 +115,7 @@ The columns are specific contractual subsets, not statements of present implemen
 
 MP4 tail moov requires a seekable input, or bounded explicitly authorized spooling by caller outside library. M17 supports fragmented MP4 with self-contained offsets, per-sample timing and random access only where an index or safe bounded scan exists; no DASH/HLS manifest handling. Unknown, unsupported and protected tracks are reported distinctly. Arbitrary external dref, external URLs, complex edit rates, alpha layering, multiple sample descriptions with unimplemented switches, encrypted samples, Matroska content encryption, ordered chapters, complex menus and linked segments are excluded. AVI ambiguous indexes are rejected or verified through bounded scan, never guessed.
 
-Ogg, Theora, MPEG transport/program streams, ASF/WMV, RealMedia and other QuickTime-specific codecs are deferred beyond the defined milestone plan. Detecting these as known-but-unsupported is optional and must not advertise playback. Animated APNG/WebP and MJ2/JPEG 2000 video are deferred pending validated upstream animation/sample APIs.
+Ogg, Theora, MPEG transport/program streams, ASF/WMV, RealMedia and other QuickTime-specific codecs are not part of the first release; M24, M28, M29 and M30 add most of them. Detecting these as known-but-unsupported is optional and must not advertise playback. Animated APNG/WebP and MJ2/JPEG 2000 video are deferred pending validated upstream animation/sample APIs.
 
 ### 3.3 Codec subset and binding matrix
 
@@ -126,8 +127,8 @@ Ogg, Theora, MPEG transport/program streams, ASF/WMV, RealMedia and other QuickT
 | FFV1 | Version 3, 8-bit YCbCr 4:2:0/4:2:2/4:4:4, gray, RGB without alpha; Golomb-Rice and both specified range-coder modes, slices and CRC when signaled | v0/v1, v2, >8-bit, alpha, other unsupported parameter sets; reject before decode |
 | VP8 | Version 0 bitstream, key/inter frames, 8-bit 4:2:0 progressive, all mandatory frame reconstruction tools | Other bitstream versions until conformance established; alpha side streams |
 | AVC/H.264 | Constrained Baseline, Main and High **restricted subset**, and by owner decision 2026-12-27 interlaced coding, 9 and 10 bits, gray and 4:2:2 (High 10, High 4:2:2), FMO/ASO, redundant and SP slices, and by owner decision 2026-12-28 4:4:4 with common or separate planes, up to 14 bits, lossless coding, data partitioning and SI slices, level up to 4.1 subject to resource limits; I/P/B, CAVLC/CABAC, multiple slices, 4x4/8x8, IDR, DPB, POC, weighted prediction and deblock | SVC/MVC, unsupported extensions; report precise restrictions rather than full-profile conformance |
-| MPEG-1 video | Progressive I/P/B, 8-bit 4:2:0, common sequence and picture headers, matrices, slices, motion and VLC | Other stream types, unsupported extensions |
-| MPEG-2 video | Main Profile/Main Level, progressive 8-bit 4:2:0 I/P/B subset; frame pictures, supported progressive repetition/timing | Field pictures, interlaced sequences, scalable profiles, unsupported chroma and extension tools |
+| MPEG-1 video (M14, after 0.1) | Progressive I/P/B, 8-bit 4:2:0, common sequence and picture headers, matrices, slices, motion and VLC | Other stream types, unsupported extensions |
+| MPEG-2 video (M14, after 0.1) | Main and 4:2:2 Profile, progressive and interlaced, I/P/B, field and frame pictures, repetition/timing | Scalable profiles, unsupported extension tools |
 | VP9 | Profile 0 8-bit 4:2:0, key/inter/intra-only, reference refresh, hidden/visible frames, show_existing_frame, tile parsing, segmentation, transforms, loop filter, superframes | Profiles 1–3, high depth, alpha and unsupported bindings |
 
 All syntax that can affect reconstruction must either be implemented and tested or rejected before any affected frame is marked decoded. A recognized 8-bit profile with unsupported tools is still unsupported. Interlace metadata can be inspected but interlaced compressed streams are initially refused. Support for 10/12-bit sample buffers and high-depth conversion is foundational, not proof of high-depth codec support. HDR transfer metadata is preserved; requesting SDR conversion of unsupported HDR transfer returns Unsupported_Feature, not a falsely correct image.
@@ -136,7 +137,9 @@ Codec/container combinations not expressly validated in docs/FORMAT_SUPPORT.md a
 
 ### 3.4 Non-goals
 
-Encoding, muxing, transcoding, video editing, capture, network protocols, DRM, hardware decoding, platform window/device output, general image editing, complex subtitle styling, audio codec implementation, dynamic plugins, streaming servers, live broadcast error concealment and AI inference.
+Of the first release: encoding, muxing, transcoding, network protocols, hardware decoding, complex subtitle styling, and audio codecs beyond audiolib's. Owner decision 2026-12-28 plans these afterwards: M31 to M38, in crates of their own where they need a network, a driver or write access, so that the core stays read-only and pure Ada.
+
+Permanently: DRM, interactive video editing, capture, platform window output, general image editing, dynamic plugins, streaming servers, live broadcast error concealment and AI inference.
 
 ## 4. Architecture and repository layout
 
@@ -623,18 +626,19 @@ Acceptance:
 
 ### M14 — MPEG-1 and MPEG-2 video
 
-**Depends:** M2, M6, M8–M10. **Entry:** codecs.mpeg1/mpeg2, shared syntax only where standard behavior identical.
+**Depends:** M2, M6, M8–M10. **Entry:** codecs.mpeg1/mpeg2, shared syntax only where standard behavior identical. Dropped by owner decision 2026-12-25, planned again by owner decision 2026-12-28, now with interlaced video and 4:2:2, because DVDs and television recordings need them.
 
 Tasks:
-1. Implement start-code scanning, sequence/GOP/picture/slice headers, extension handling, progressive subset detection, frame-rate and aspect rules, matrices and VLC decoding.
+1. Implement start-code scanning, sequence/GOP/picture/slice headers, extension handling, frame-rate and aspect rules, matrices and VLC decoding.
 2. Implement reconstructed I/P/B pictures, inverse quantization, IDCT with specified error criteria, motion prediction/half-sample interpolation, mismatch control per standard, skipped macroblocks and clipping.
-3. Implement sequence/picture timing and display reorder, reference frame lifetime, MPEG-2 progressive frame options and repetition mapping.
-4. Bind verified Matroska mapping and elementary packet interface; do not add MPEG-TS/program stream support here.
+3. Implement field pictures and frame pictures of interlaced sequences (field and dual-prime prediction, field DCT, alternate scan) and the 4:2:2 Profile. Frames are delivered like interlaced AVC.
+4. Implement sequence/picture timing and display reorder, reference frame lifetime, repetition mapping.
+5. Bind Matroska, AVI and QuickTime mappings and the elementary packet interface; transport and program streams come with M24.
 
 Acceptance:
 - M14-01: MPEG-1 independent I/P/B bitstreams, exact/tolerance-documented samples and reorder.
-- M14-02: MPEG-2 Main/Main progressive subset, matrices, extensions, repetition and motion, supported reference tolerance.
-- M14-03: Matroska binding/timestamp and reset/drain/seek, unsupported interlace/scalable tools explicit.
+- M14-02: MPEG-2 Main and 4:2:2 Profile, progressive and interlaced: matrices, extensions, repetition and motion, supported reference tolerance.
+- M14-03: bindings, timestamps and reset/drain/seek; scalable tools refused explicitly.
 - M14-04: truncated VLC/start code, invalid address/motion, resource/fuzz tests.
 
 ### M15 — VP9 profile 0
@@ -705,7 +709,7 @@ Acceptance:
 
 ### M19 — Release qualification
 
-**Depends:** M0–M18, M22. **Entry:** tools/check_all, docs/release/quality, CI, packaging.
+**Depends:** M0–M13, M15–M18, M22. **Entry:** tools/check_all, docs/release/quality, CI, packaging.
 
 Tasks:
 1. Reconcile all acceptance IDs, tests and matrix; validate clean checkout without sibling-path assumptions using immutable dependencies. Prepare Alire metadata, published dependency plan, README examples, license and data notices.
@@ -716,7 +720,7 @@ Tasks:
 
 Acceptance:
 - M19-01: Linux/Windows/macOS clean checkout build/test evidence, release/validation and consumer smoke.
-- M19-02: all M0–M18 and M22 required IDs green, fixture provenance and matrix/capabilities exact, no unsupported claim.
+- M19-02: all M0–M13, M15–M18 and M22 required IDs green, fixture provenance and matrix/capabilities exact, no unsupported claim.
 - M19-03: coverage >=90%, proof and hygiene gates, actual ada_quality measurement and blocking findings closed.
 - M19-04: extended fuzz/stress, independent vectors, benchmark record and no unexplained regression.
 - M19-05: dependency/codec/data distribution blockers closed and owner approval; otherwise explicitly not release-ready.
@@ -767,9 +771,261 @@ Acceptance:
 - M22-03: playback gives the reader path's samples in both execution modes; a seek flushes, the decoder restarts and the following samples lie at their media time.
 - M22-04: unsupported codecs and non-audio tracks refused; the capability table lists exactly the bindings with samples; the audio path fuzzed without failures.
 
+### Extension milestones M23 to M39 (after 0.1)
+
+**Owner decision 2026-12-28:** plan what FFmpeg, GStreamer and libVLC offer and videolib lacks, as compared feature by feature that day, except HEVC and AV1, and decode on the graphics card with Vulkan. HEVC and AV1 stay the separate milestones M20 and M21. M14 and the milestones below follow the first release and do not block it. Each is released on its own, with the rules of §1.1, the security model of §6 and the acceptance form of §12, and adds its fuzz lane, capability rows, conformance record and, for a codec, its distribution review.
+
+Entry condition of every codec milestone: the specification and independent streams are at hand and recorded in STANDARDS.md and CONFORMANCE.md. Where a format has no complete public specification, the milestone names it, and the owner decides before the work starts whether the source of an existing decoder may be read. Nothing is approximated.
+
+Suggested order, the most useful for people's own files first: M23, M14, M24, M25, M26, M33, M31, M32, M27, M28, M29, M30, M34, M35, M36, M37, M38, M39. M38 needs M37; M29 needs M23's shared tools; the others are independent once their dependencies are complete.
+
+### M23 — MPEG-4 Part 2 (Xvid, DivX) and H.263
+
+**Depends:** M4, M6, M7, M9. **Entry:** codecs.mpeg4, bindings in AVI, Matroska, MP4 and QuickTime.
+
+Tasks:
+1. Simple and Advanced Simple Profile: I, P, B and S(GMC) pictures, quarter-sample motion, both quantization methods, AC/DC prediction, data partitioning and reversible VLC, resync markers, interlaced tools.
+2. H.263 baseline and the annexes that files use, Sorenson H.263 for FLV (M28) included.
+3. AVI practice: packed B pictures and their placeholder frames, FourCC variants (`XVID`, `DIVX`, `DX50`, `FMP4`), the user-data marks of encoders whose known errors change the reconstruction.
+4. DivX 3 (`DIV3`, Microsoft MPEG-4 v3) has no public specification: owner's decision on a source, otherwise refused.
+
+Acceptance:
+- M23-01: Simple and Advanced Simple conformance streams exact within the standard's IDCT tolerance.
+- M23-02: Xvid- and DivX-made AVI files with packed B pictures: every picture once, in order, at its time.
+- M23-03: H.263 streams; bindings, seeks, thumbnails and playback.
+- M23-04: damaged headers and VLC, resource bounds, fuzz.
+
+### M24 — MPEG transport and program streams
+
+**Depends:** M9, M14; decodes M13 and audio tracks. **Entry:** containers.mpeg_ts, containers.mpeg_ps.
+
+Tasks:
+1. Transport streams of 188, 192 (M2TS) and 204 bytes: synchronization, PAT/PMT and their changes, PES, continuity, PCR and 33-bit timestamp wrap, discontinuities.
+2. Program streams and VOB files: packs, system headers, PES, private streams (AC-3, DTS, LPCM, subpictures).
+3. Streams of AVC, MPEG-1/2, MPEG audio, AAC in ADTS and LATM, AC-3 and DTS; the choice of a program where there are several.
+4. Seeking without an index by a bounded search over timestamps; duration from both ends of the file.
+5. Raw elementary streams of AVC and MPEG-1/2 video as files. Scrambled packets are reported, never decoded.
+
+Acceptance:
+- M24-01: independent recordings and disc files: tracks, times across a wrap, pictures and sound exact.
+- M24-02: seek and duration without an index, bounded reads proved by counters.
+- M24-03: lost packets, broken continuity, changing tables: status and recovery at the next access point.
+- M24-04: fuzz, budgets, scrambled streams refused.
+
+### M25 — VP9 profiles 1 to 3 and HDR rendering
+
+**Depends:** M8, M15. **Entry:** codecs.vp9, colour, rendering.
+
+Tasks:
+1. VP9 at 10 and 12 bits (profiles 2 and 3) and in 4:2:2, 4:4:0, 4:4:4 and RGB (profiles 1 and 3), with a 4:4:0 pixel format.
+2. PQ (SMPTE ST 2084) and HLG (BT.2100) transfer, mastering and content light metadata of MP4, Matroska and AVC SEI.
+3. Rendering of HDR to SDR by a documented tone curve with stated precision, and to 16-bit RGBA without one.
+
+Acceptance:
+- M25-01: libvpx's vp91, vp92 and vp93 vectors decode to their digests, on every worker count.
+- M25-02: tone mapping equals an independently computed reference within the stated error; no HDR frame is rendered as SDR silently.
+- M25-03: bindings, metadata, thumbnails and playback of 10-bit files.
+
+### M26 — Deinterlacing and picture filters
+
+**Depends:** M8, M10. **Entry:** new public package Videolib.Filters.
+
+Tasks:
+1. Deinterlacers: one field with interpolation, blending, and one that adapts to motion using neighbouring frames; at frame rate or field rate, with times for the added pictures. Playback, rendering and thumbnails can choose one; interlaced video is deinterlaced by default in `Players` and thumbnails.
+2. Filters over native frames: crop, scale (bilinear, bicubic, Lanczos), rotate and mirror, brightness, contrast, saturation, gamma, sharpen, blur, denoise, overlay of an image, fade, frame-rate change.
+3. A bounded chain of filters with budgets, cancellation and results independent of the worker count.
+4. Inverse telecine for film in 60-field video.
+
+Acceptance:
+- M26-01: every filter equals its closed-form definition on generated pictures.
+- M26-02: deinterlaced motion shows no combing on generated moving pictures; still pictures stay unchanged with the adaptive one.
+- M26-03: chains keep times, budgets and cancellation, on every worker count; playback and thumbnails use them.
+
+### M27 — FFV1 completed
+
+**Depends:** M11. **Entry:** codecs.ffv1.
+
+Tasks: versions 0 and 1, 9 to 16 bits, alpha, every chroma subsampling, bindings in AVI, MP4 and QuickTime; version 4 when it is published as a standard. Alpha is delivered and rendered.
+
+Acceptance:
+- M27-01: independent streams of versions 0, 1 and 3 at each depth, subsampling and with alpha exact.
+- M27-02: bindings, seeks, damaged slices and headers, fuzz.
+
+### M28 — Ogg, Theora and FLV
+
+**Depends:** M9, M23 (Sorenson H.263), audiolib's Ogg reader as the model. **Entry:** containers.ogg, containers.flv, codecs.theora.
+
+Tasks:
+1. Ogg for video: pages, multiplexed and chained streams, granule positions, Skeleton, seeking by bisection.
+2. Theora I: all frame types, 4:2:0, 4:2:2 and 4:4:4, setup header tables, loop filter.
+3. FLV: tags, script data as inert metadata, AVC, Sorenson H.263, and its audio codecs. VP6 and Screen Video have no complete public specification: owner's decision on a source, otherwise refused.
+
+Acceptance:
+- M28-01: Xiph's Theora test vectors exact, with Vorbis and Opus sound in Ogg.
+- M28-02: FLV files with AVC and H.263: pictures, sound, times, seeks.
+- M28-03: damaged pages and tags, budgets, fuzz.
+
+### M29 — ASF (WMV, WMA) and VC-1
+
+**Depends:** M9, M23 (shared transform and motion tools only where the standard's behaviour is identical). **Entry:** containers.asf, codecs.vc1.
+
+Tasks:
+1. ASF: header objects, data packets, payload parsing, index objects, extended stream properties. Protected files are refused.
+2. VC-1 (SMPTE ST 421) Simple, Main and Advanced Profile, interlaced included, which is WMV 9; also in Matroska, AVI and transport streams.
+3. WMV 7 and 8 and Windows Media Audio have no public specification: owner's decision on a source, otherwise refused.
+
+Acceptance:
+- M29-01: VC-1 conformance streams of every claimed profile exact.
+- M29-02: ASF files: tracks, times, seeks, thumbnails; protected and undecodable ones refused with the reason.
+- M29-03: damaged packets and headers, budgets, fuzz.
+
+### M30 — ProRes and other production codecs
+
+**Depends:** M7, M8. **Entry:** codecs.prores, QuickTime, MP4 and Matroska bindings.
+
+Tasks: Apple ProRes 422 (Proxy, LT, 422, HQ), 4444 and 4444 XQ from SMPTE RDD 36: 10 and 12 bits, interlaced, alpha, slices in parallel. Then DNxHD and DNxHR (SMPTE ST 2019-1), and MXF as their container.
+
+Acceptance:
+- M30-01: ProRes streams of every profile within the tolerance of RDD 36, alpha exact.
+- M30-02: DNxHD and DNxHR streams within the standard's tolerance; MXF tracks, times and seeks.
+- M30-03: bindings, damage, budgets, fuzz.
+
+### M31 — Styled and picture subtitles
+
+**Depends:** M16, M24 (DVD and broadcast sources); textrender for text. **Entry:** Videolib.Subtitles, new package Videolib.Subtitles.Drawing.
+
+Tasks:
+1. ASS and SSA: styles, positions, margins, layers, karaoke, animation, fonts attached to Matroska files (parsed under limits); the documented tags drawn through textrender.
+2. MP4 timed text (`tx3g`, `wvtt`), WebVTT with its settings drawn, TTML's text profile, CEA-608/708 captions carried in video.
+3. Picture subtitles: PGS (Blu-ray), VobSub (DVD), DVB (ETSI EN 300 743).
+4. Drawing of the cues at a time onto an RGBA picture, off by default in thumbnails and selectable in playback.
+
+Acceptance:
+- M31-01: each format's cues, times, positions and styles from independent files.
+- M31-02: picture subtitles exact to their coded pixels and palette; drawn text placed within a stated tolerance.
+- M31-03: hostile fonts, sizes and palettes bounded; fuzz.
+
+### M32 — The remaining audio formats
+
+**Depends:** M22; the decoders are milestones of audiolib. **Entry:** audiolib, Videolib.Audio, the containers' audio configuration.
+
+Tasks:
+1. HE-AAC and HE-AAC v2: spectral band replication and parametric stereo, signalled explicitly or not. (Left out of audiolib by the owner's request of 2026-12-27, planned by the decision of 2026-12-28.) xHE-AAC after them.
+2. DTS-HD High Resolution and Master Audio, DTS Express, DTS-ES and DTS 96/24 beyond the core (ETSI TS 102 114).
+3. Dolby TrueHD and MLP. Dolby publishes the bitstream syntax but not a complete decoder description: owner's decision on a source.
+4. Speex, WavPack, TTA, AIFF, RF64 and other uncompressed layouts, AMR; Windows Media Audio with M29.
+5. More than one audio track mixed is not planned; channel layouts and downmix to stereo are.
+
+Acceptance:
+- M32-01: each codec's independent streams exact or within its standard's tolerance, in every binding.
+- M32-02: lossless codecs bit-exact; streams with a core play the full quality.
+- M32-03: seeks, trims, damage, fuzz; downmix equals its published matrix.
+
+### M33 — Decoding on the graphics card with Vulkan
+
+**Depends:** M10, M13, M15, M18. **Entry:** a new optional crate `videolib_vulkan`; in videolib only the interface that a decoder on a device implements.
+
+The core stays pure Ada without a driver. An application that adds the crate gets the card; without it, or without a suitable card, everything decodes as today. This needs an exception by the owner to the rules on platform decoders and foreign bindings (§1.1), limited to that crate. The driver is loaded by name at run time, as model_runner's Vulkan device already does from Ada, with no C code and no link dependency; the shared loading code moves to a crate both use.
+
+Tasks:
+1. Load Vulkan, choose a device and a video decode queue; ask for the profiles, sizes, depths and reference counts of `VK_KHR_video_queue` and `VK_KHR_video_decode_queue`. Never set or require a driver's debugging switch.
+2. H.264 with `VK_KHR_video_decode_h264`: parameter sets, slices, references and output order come from videolib's own AVC parser. Then VP9 with `VK_KHR_video_decode_vp9` where the driver has it. HEVC and AV1 only when M20 and M21 provide their parsers.
+3. Fall back to the software decoder for anything the card refuses (4:4:4, high depths, interlaced streams, sizes) and when the device is lost, at the next picture that can start a decode, with a diagnostic.
+4. Frames either copied to memory as ordinary frames or kept on the card as a Vulkan image with its semaphore, so that guikit can draw them without a copy.
+5. Conversion, scaling and the tone mapping of M25 in compute shaders. The SPIR-V is written by an Ada generator and committed with it.
+6. Selection by the application: `Off` (default), `Prefer`, `Require`. `Capabilities` reports the card's formats apart from the software ones.
+7. Input checked by videolib's parser before the driver sees it; memory on the card counted against the session's limits.
+
+Platforms: Linux and Windows with AMD, Intel and NVIDIA drivers. macOS has no Vulkan video decoding; there the software decoder is used.
+
+Known at planning (2026-12-28): the development machine's Radeon 780M (RADV, Mesa 26.1.6) offers decoding of H.264, H.265 and AV1 only when started with `RADV_PERFTEST=video_decode`, and no VP9. CI has no graphics card, so M33-01 runs on machines that have one and is recorded with card and driver; CI tests loading, refusal and fallback.
+
+Acceptance:
+- M33-01: the ITU-T conformance streams the card accepts decode to the same pictures as the software decoder, bit for bit; card and driver recorded.
+- M33-02: without a driver, a card, a queue or a profile, and after a lost device, the video plays by the software decoder; `Require` refuses with the reason.
+- M33-03: seeks, resets, parameter set changes, several sessions at once and limits on card memory; validation layers report nothing.
+- M33-04: images shared with a drawing consumer are never reused while in use; shaders equal the software conversion within a stated error.
+- M33-05: measured speed and processor load against the software decoder at 1080p and 2160p.
+
+### M34 — Video over the network
+
+**Depends:** M7, M17, M24. **Entry:** a new crate `videolib_net` on the owner's httpclient and ssllib; videolib gets no network code and never opens a connection.
+
+Tasks:
+1. A source for HTTP and HTTPS files with range requests, a bounded cache, time limits and resumption.
+2. HLS (RFC 8216): playlists, live and recorded, variants, fragmented MP4 and transport segments, discontinuities, AES-128 of whole segments. DASH (ISO/IEC 23009-1): static and dynamic manifests, templates, timelines.
+3. Choice of quality by measured throughput and buffer, switching at segment starts; buffering state and events for playback.
+4. RTSP and RTP: AVC, MPEG video and audio payloads, over UDP and TCP, with reordering and loss.
+5. Every address comes from the caller or from a manifest the caller opened, within the caller's rules on hosts and protocols. DRM stays excluded.
+
+Acceptance:
+- M34-01: files, HLS and DASH from a local test server written in Ada: pictures and sound as from the file, seeks included.
+- M34-02: slow, broken and hostile servers, endless playlists, redirects to forbidden hosts: status, limits, no hang.
+- M34-03: live streams play for an hour within fixed memory; RTSP with lost and reordered packets.
+
+### M35 — Writing files without encoding
+
+**Depends:** M7, M17, M24. **Entry:** a new crate `videolib_write`; the core stays read-only.
+
+Tasks:
+1. Writers for Matroska, WebM, MP4 (plain, movie box first, fragmented), QuickTime, AVI (OpenDML), transport streams, IVF and Y4M, from packets with their configuration.
+2. Copying tracks from one container to another, cutting at access points, joining files with the same configuration, adding and removing tracks, subtitles, chapters and tags.
+3. Output to files, memory or a caller's sink; a file is replaced only when complete.
+
+Acceptance:
+- M35-01: every written file reads back with the same packets and times in videolib and in independent readers (offline oracle).
+- M35-02: cuts and joins play without a gap in times; full disks, failing sinks and cancellation leave no half-written target.
+
+### M36 — Lossless and picture-by-picture encoders
+
+**Depends:** M35, M27. **Entry:** `videolib_write`, package Encoders.
+
+Tasks: an encoder interface with frames in and packets out; raw video, FFV1, Motion JPEG through jpeglib, GIF through giflib; PCM, FLAC and ALAC sound through encoders in audiolib.
+
+Acceptance:
+- M36-01: lossless codecs give back the source exactly, in videolib and in an independent decoder.
+- M36-02: Motion JPEG and GIF reach stated qualities; results do not depend on the worker count.
+
+### M37 — Lossy video and audio encoders
+
+**Depends:** M35, M36, M13, M15. **Entry:** `videolib_write` and audiolib.
+
+Tasks:
+1. H.264 (Baseline, Main, High): intra and inter modes, motion search, CAVLC and CABAC, B pictures, constant quality and bit rate, presets of speed.
+2. VP8 and VP9 with the same controls. MPEG-2 and MPEG-4 Part 2 only if the owner asks for them.
+3. Opus, Vorbis and AAC-LC sound.
+4. Converting a whole file: decoder, filters (M26), encoder and writer in one bounded, cancellable run with progress.
+5. A distribution review for encoders of its own, since patent terms for encoders differ from those for decoders.
+
+Acceptance:
+- M37-01: every stream decodes in independent decoders to the encoder's own reconstruction.
+- M37-02: quality at given sizes measured against x264 and libvpx and recorded, whatever the result; bit rate held within its stated bounds.
+- M37-03: conversion of long files in fixed memory; cancellation; same output for the same settings.
+
+### M38 — Encoding on the graphics card
+
+**Depends:** M33, M37. **Entry:** `videolib_vulkan`.
+
+Tasks: H.264 with `VK_KHR_video_encode_h264` behind M36's interface, frames from memory or already on the card, and the software encoder when the card cannot.
+
+Acceptance:
+- M38-01: streams decode in independent decoders; times, order and bit rate as asked.
+- M38-02: fallback, lost device, several sessions, limits on card memory.
+
+### M39 — Scalable and 3D H.264
+
+**Depends:** M13. **Entry:** codecs.avc.
+
+Tasks: Multiview High and Stereo High (Annex H) with both views delivered, then the scalable profiles (Annex G): spatial, quality and temporal layers. Until then the base view or layer is decoded, as today.
+
+Acceptance:
+- M39-01: the ITU-T conformance streams of the multiview profiles exact, both views paired and timed.
+- M39-02: the ITU-T conformance streams of the scalable profiles exact at every layer.
+- M39-03: seeks, damaged and missing layers, limits, fuzz.
+
 ## 10. Dependency graph and integration acceptance
 
-M0 -> M1 -> M2 -> M3; M4, M5 and M8 can develop after M3; M6 depends on metadata/index infrastructure from M4; M7 on M6 common time/index; M9 requires M4–M8, M10 requires M9. M11/M12/M13/M14 may be independently developed after their stated dependencies; M15 depends on M12, M16 on playback/containers. M17 joins all M11–M16; M18 -> M19; M22 follows M16 and M17 (with audiolib) and precedes M19. M20 and M21 follow M19 independently.
+M0 -> M1 -> M2 -> M3; M4, M5 and M8 can develop after M3; M6 depends on metadata/index infrastructure from M4; M7 on M6 common time/index; M9 requires M4–M8, M10 requires M9. M11/M12/M13 may be independently developed after their stated dependencies; M15 depends on M12, M16 on playback/containers. M17 joins M11–M13, M15 and M16; M18 -> M19; M22 follows M16 and M17 (with audiolib) and precedes M19. M20 and M21 follow M19 independently, and so do M14 and M23 to M39, whose own dependencies are listed with them.
 
 Consumer contract examples (pseudocode; public smoke shall replace these with actual compiling Ada examples):
 
@@ -890,10 +1146,12 @@ An implementation agent may not weaken requirements, fake test runs, replace exp
 | Audio expectation mismatch | Explicit video-only mode, audio packet/clock interface, future separate audio library. |
 | GUI/backend dependency creep | No GUI or OS codec calls in core; application-owned rendering. |
 | Platform differences | Cross-platform actual gates and no claim without evidence. |
+| Extensions that need a driver, a network or write access | Crates of their own (M33 to M38); each exception to §1.1 is decided by the owner before the work starts and is limited to that crate. |
+| Formats without a public specification (DivX 3, VP6, WMV 7/8, WMA, parts of TrueHD) | Owner decides whether an existing decoder's source may be read; otherwise refused with the reason. |
 | Later codec scope | M20 and M21 require separate concrete subtool plans, not proof of implemented functionality. |
 
 ## 14. Definition of done
 
-The initial videolib release is ready only when M0–M19 acceptance and the full release gate pass, every promised binding/profile has independent conformance evidence and all runtime dependencies are approved native Ada. The library must expose correctly timed immutable frames in native and RGBA form, reliably inspect and seek local multimedia, generate thumbnails, offer bounded deterministic playback with optional Ada tasks and report malformed/unsupported/limited/cancelled input without false success. Audio decoding, HEVC, AV1, arbitrary network protocols, external media frameworks and other deferred items are not hidden prerequisites.
+The initial videolib release is ready only when the acceptance of M0–M13, M15–M19 and M22 and the full release gate pass, every promised binding/profile has independent conformance evidence and all runtime dependencies are approved native Ada. The library must expose correctly timed immutable frames in native and RGBA form, reliably inspect and seek local multimedia, generate thumbnails, offer bounded deterministic playback with optional Ada tasks and report malformed/unsupported/limited/cancelled input without false success. Audio decoding, HEVC, AV1, arbitrary network protocols, external media frameworks and other deferred items are not hidden prerequisites.
 
 No code is supplied by this document. It is the technical specification and executable-work roadmap for a new repository. All milestone statuses begin as planned; no compile, test, conformance, performance, licensing or release evidence has yet been obtained for videolib itself.
