@@ -47,6 +47,8 @@ package Videolib.Internal.Containers.Matroska is
       Intra            : Boolean := False;
       Default_Duration : Natural_64 := 0;
       History          : Positive := 1;
+      Reach            : Natural_64 := 0;  --  how many nanoseconds before a time the packets needed for it begin
+      Counted_Rate     : Natural := 0;  --  the sampling rate of a track whose packets begin with their length
       Deflated         : Boolean := False;
       Strip            : Byte_Vectors.Vector;
    end record;

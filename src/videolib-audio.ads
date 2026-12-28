@@ -27,9 +27,10 @@ package Videolib.Audio is
    --  first of them starts, and after Reset leaves out those that lack the frames before them.
    --
    --  Identifiers: a Matroska CodecID (A_OPUS, A_VORBIS, A_FLAC, A_PCM/INT/LIT, A_PCM/INT/BIG,
-   --  A_PCM/FLOAT/IEEE, A_AAC, A_AC3, A_EAC3, A_DTS, A_MS/ACM), an ISO BMFF or QuickTime sample entry (mp4a with AAC,
-   --  ac-3, ec-3, dtsc, dtsh, dtsl, Opus, fLaC, sowt, twos, raw, in24, in32, fl32, fl64, lpcm, ipcm, fpcm) or an AVI
-   --  WAVEFORMATEX (PCM, ADPCM, MP3, MP2, AC-3, DTS, AAC), as audiolib takes them; other codecs are refused
+   --  A_PCM/FLOAT/IEEE, A_AAC, A_AC3, A_EAC3, A_DTS, A_TTA1, A_WAVPACK4, A_MS/ACM), an ISO BMFF or QuickTime
+   --  sample entry (mp4a with AAC, ac-3, ec-3, dtsc, dtsh, dtsl, Opus, fLaC, sowt, twos, raw, in24, in32, fl32,
+   --  fl64, lpcm, ipcm, fpcm) or an AVI
+   --  WAVEFORMATEX (PCM, ADPCM, MP3, MP2, AC-3, DTS, AAC, Speex), as audiolib takes them; other codecs are refused
    --  (Unsupported_Codec).
    --  Videolib.Capabilities lists the verified bindings.
    --
@@ -110,6 +111,12 @@ package Videolib.Audio is
    --  @param Item The decoder.
    procedure Reset (Item : in out Audio_Decoder);
 
+   --  Leave out the samples before a time, as after a seek: a packet may begin long before the position reached, a
+   --  WavPack packet by many seconds. It holds until samples at or after the time have been given, or until Reset.
+   --  @param Item The decoder; call this after Reset.
+   --  @param Time The media time in nanoseconds of the first samples wanted.
+   procedure Start_At (Item : in out Audio_Decoder; Time : Tick);
+
    --  The diagnostics of the last Configure or Decode.
    --  @param Item The decoder.
    --  @return audiolib's diagnostics.
@@ -139,6 +146,8 @@ private
       Lead_In       : Natural := 0;
       --  The decoder needs many packets to be exact, those marked Lead_In.
       Predicts      : Boolean := False;
+      Start_Known   : Boolean := False;
+      Start_Time    : Tick := 0;
       Diags         : Audiolib.Diagnostics.Diagnostic_List;
    end record;
 

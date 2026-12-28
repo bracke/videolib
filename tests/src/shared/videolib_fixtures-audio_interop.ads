@@ -50,6 +50,9 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum Opus_Codec Opus (libopus).
    --  @enum Vorbis_Codec Vorbis (libvorbis).
    --  @enum DTS_Codec DTS (FFmpeg's encoder).
+   --  @enum TTA_Codec TTA, 16-bit.
+   --  @enum WavPack_Codec WavPack, 16-bit.
+   --  @enum Speex_Codec Speex (libspeex).
    --  @enum MP3_Codec MPEG audio Layer III (LAME).
    --  @enum MP2_Codec MPEG audio Layer II (FFmpeg's encoder).
    --  @enum ADPCM_MS Microsoft ADPCM.
@@ -64,7 +67,7 @@ package Videolib_Fixtures.Audio_Interop is
      (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_BD, PCM_DVD, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE,
       PCM_A_Law, PCM_Mu_Law, FLAC_Codec, Opus_Codec,
       Vorbis_Codec, AAC_Codec, AAC_Main_Codec, AAC_LTP_Codec, HE_AAC_Codec, HE_AAC_V2_Codec, AC3_Codec, EAC3_Codec,
-      DTS_Codec, ALAC_Codec, MP3_Codec, MP2_Codec,
+      DTS_Codec, ALAC_Codec, TTA_Codec, WavPack_Codec, Speex_Codec, MP3_Codec, MP2_Codec,
       ADPCM_MS, ADPCM_DVI, ADPCM_QT);
 
    subtype Companded is Encoding range PCM_A_Law .. PCM_Mu_Law;
@@ -87,6 +90,9 @@ package Videolib_Fixtures.Audio_Interop is
    --  The largest difference allowed for IMA ADPCM in WAVE blocks: FFmpeg multiplies where the IMA document shifts and
    --  adds, which rounds differently.
    DVI_Tolerance : constant := 2.0 ** (-8);
+
+   --  The largest difference allowed for Speex: libspeex works in single precision and gives 16-bit samples.
+   Speex_Tolerance : constant := 2.0 ** (-12);
 
    --  The largest root mean square difference allowed for AC-3; a shift of the signal by one sample exceeds it.
    Noise_Tolerance : constant := 2.0 ** (-9);

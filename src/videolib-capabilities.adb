@@ -27,6 +27,7 @@ package body Videolib.Capabilities is
       (MP4, AC3, Verified), (QuickTime, AC3, Verified), (Matroska, AC3, Verified), (MP4, EAC3, Verified),
       (QuickTime, EAC3, Verified), (Matroska, EAC3, Verified), (MP4, Opus, Verified),
       (MP4, ALAC, Verified), (QuickTime, ALAC, Verified), (Matroska, ALAC, Verified),
+      (Matroska, TTA, Verified), (Matroska, WavPack, Verified), (Matroska, Speex, Verified), (AVI, Speex, Verified),
       (MP4, MP3, Verified), (QuickTime, MP3, Verified), (Matroska, MP3, Verified), (QuickTime, MP2, Verified),
       (Matroska, MP2, Verified), (Matroska, MP1, Verified), (AVI, MP3, Verified),
       (AVI, MP2, Verified), (AVI, AC3, Verified), (AVI, AAC, Verified),
@@ -192,6 +193,13 @@ package body Videolib.Capabilities is
             when ALAC =>
               "ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; "
               & (if Kind = Matroska then "A_ALAC" else "alac with its magic cookie"),
+            when TTA => "TTA via audiolib: 8, 16 and 24 bits, 1 to 8 channels, lossless; A_TTA1",
+            when WavPack =>
+              "WavPack via audiolib: 8 to 32-bit integers and 32-bit float, 1 to 8 channels, lossless, and lossy"
+              & " without its correction; A_WAVPACK4",
+            when Speex =>
+              "Speex via audiolib: narrow, wide and ultra-wide band, mono and stereo, variable bit rate and silence;"
+              & " format tag 0xA109" & (if Kind = Matroska then " in A_MS/ACM" else ""),
             when ADPCM =>
               "ADPCM with 4-bit codes via audiolib: "
               & (if Kind = QuickTime then "ima4 (IMA), and Microsoft and IMA ADPCM in 'ms' entries with a WAVEFORMATEX"

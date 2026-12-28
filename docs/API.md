@@ -172,11 +172,12 @@ discontinuity. `Video_Clock` (the default) ignores the consumer's clock and refu
 `Next_Audio_Samples` takes the same packets and decodes them (`Videolib.Audio`, through audiolib) into an
 `Audiolib.Buffers.Buffer`, with the media time of its first sample and the audio generation; `Audio_Format`
 describes the samples once known (rate, channels, sample kind, speaker positions). The decoder restarts at
-each `Audio_Flush` generation. A consumer uses `Next_Audio` or `Next_Audio_Samples`, not both. Outside
+each `Audio_Flush` generation, with the samples at the frame presented. A consumer uses `Next_Audio` or `Next_Audio_Samples`, not both. Outside
 playback, `Videolib.Audio.Audio_Decoder` decodes a track's packets from a `Reader`: `Configure` with the
 track's `Track_Info`, then `Decode` each packet; `Decodable` tells beforehand whether a track is accepted. The
 samples lie on the media timeline: the track's CodecDelay and the packets' `Discard_Padding` are removed and
-nothing before time 0 is returned. Sound output is the application's.
+nothing before time 0 is returned. After a seek call `Reset`, then `Start_At` with the time reached to leave out what a
+long packet holds from before it. Sound output is the application's.
 
 ## Subtitles
 

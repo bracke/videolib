@@ -364,6 +364,16 @@ package body Videolib.Audio is
             Front := Natural (Wide'Max (Wide (Front), Before));
          end;
       end if;
+      if Item.Start_Known then
+         declare
+            Early : constant Wide := Wide (Item.Start_Time) - Time_Of (Begin_Frame);
+         begin
+            if Early > 0 then
+               Front := Natural'Max (Front, Natural (Wide'Min (Early * Rate / Second, Wide (Total))));
+            end if;
+            Item.Start_Known := Front = Total;
+         end;
+      end if;
       Front := Natural'Max (Front, Unsettled);
       Back := Natural'Min (Back, Total - Front);
       Keep (Samples, Front, Total - Front - Back);
@@ -379,7 +389,14 @@ package body Videolib.Audio is
       Item.Anchor_Ns := 0;
       Item.Anchor_Frames := 0;
       Item.Continuing := False;
+      Item.Start_Known := False;
    end Reset;
+
+   procedure Start_At (Item : in out Audio_Decoder; Time : Tick) is
+   begin
+      Item.Start_Known := True;
+      Item.Start_Time := Time;
+   end Start_At;
 
    function Diagnostics (Item : Audio_Decoder) return Audiolib.Diagnostics.Diagnostic_List is (Item.Diags);
 

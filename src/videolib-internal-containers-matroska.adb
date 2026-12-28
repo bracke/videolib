@@ -620,6 +620,10 @@ package body Videolib.Internal.Containers.Matroska is
          return DTS;
       elsif Id = "A_ALAC" then
          return ALAC;
+      elsif Id = "A_TTA1" then
+         return TTA;
+      elsif Id = "A_WAVPACK4" then
+         return WavPack;
       elsif Id = "A_MS/ACM" then
          return Videolib.Internal.Wave_Formats.Codec_Of (Codec_Data);
       elsif Starts ("A_") then
@@ -1126,12 +1130,23 @@ package body Videolib.Internal.Containers.Matroska is
       end if;
       State.Usable := Track.Support = Ok;
       State.History := Audio_Lead.History (Track);
-      if State.History > 1 and then State.Default_Duration = 0 and then Track.Audio.Rate_Known
-        and then Track.Audio.Sample_Rate > 0
+      if Track.Codec = WavPack and then Track.Audio.Rate_Known and then Track.Audio.Sample_Rate in 1 .. 768_000 then
+         State.Counted_Rate := Positive (Track.Audio.Sample_Rate);
+      end if;
+      if Track.Codec /= WavPack and then State.History > 1 and then State.Default_Duration = 0
+        and then Track.Audio.Rate_Known and then Track.Audio.Sample_Rate > 0
       then
-         --  Every packet is one block of AAC, or one frame of DTS, which mostly has 512 samples.
+         --  Every packet is one block of AAC, or one frame of DTS, which mostly has 512 samples, or has a known length.
          State.Default_Duration :=
            Natural_64 (Audio_Lead.Packet_Samples (Track)) * 1_000_000_000 / Track.Audio.Sample_Rate;
+      end if;
+      if State.History > 1 and then State.Default_Duration < 2_000_000_000 then
+         State.Reach := Natural_64 (State.History) * State.Default_Duration;
+      end if;
+      if State.Counted_Rate > 0 then
+         State.Reach := Natural_64'Min
+           (20_000_000_000,
+            Natural_64 (Audio_Lead.Packet_Samples (Track)) * 1_000_000_000 / Natural_64 (State.Counted_Rate));
       end if;
       D.Tracks.Append (State);
       Info.Tracks.Append (Track);
@@ -2143,6 +2158,20 @@ package body Videolib.Internal.Containers.Matroska is
          PI.PTS := F.PTS;
          PI.DTS := (if T.Intra then F.PTS else Videolib.Timestamps.Unknown);
          PI.Duration := F.Duration;
+         if T.Counted_Rate > 0 and then F.Last - F.First >= 3 then
+            --  A WavPack packet begins with the number of its samples.
+            declare
+               Data    : constant Byte_Array := F.Storage.Data (F.First .. F.First + 3);
+               Samples : constant Tick :=
+                 Tick (Data (Data'First)) + 256 * (Tick (Data (Data'First + 1))
+                                                   + 256 * (Tick (Data (Data'First + 2))
+                                                            + 256 * Tick (Data (Data'First + 3))));
+            begin
+               if Samples in 1 .. 2 ** 24 then
+                  PI.Duration := Videolib.Timestamps.At_Tick (Samples * 1_000_000_000 / Tick (T.Counted_Rate));
+               end if;
+            end;
+         end if;
          PI.Keyframe := D.Pending_Key;
          PI.Random_Access := D.Pending_Key;
          PI.Discardable := D.Pending_Discardable;
@@ -2490,10 +2519,8 @@ package body Videolib.Internal.Containers.Matroska is
          Best  : Tick := Tick'First;
       begin
          for K in 1 .. Natural (D.Tracks.Length) loop
-            if K /= Index and then D.Tracks (K).Usable and then D.Tracks (K).History > 1
-              and then D.Tracks (K).Default_Duration < 1_000_000_000
-            then
-               Need := Natural_64'Max (Need, Natural_64 (D.Tracks (K).History) * D.Tracks (K).Default_Duration);
+            if K /= Index and then D.Tracks (K).Usable then
+               Need := Natural_64'Max (Need, D.Tracks (K).Reach);
             end if;
          end loop;
          if Need = 0 or else not Landed.Known or else Landed.Value < Tick'First + Tick (Need) then

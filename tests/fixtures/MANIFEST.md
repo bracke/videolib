@@ -115,14 +115,14 @@ decision of 2026-12-25, `tools/bin/make_audio_samples` writes the closed-form 16
 `Videolib_Fixtures.Interop.Raw_Frames` as raw video, and has FFmpeg 6.1.1 encode and multiplex them once
 (`-threads 1 -fflags +bitexact -flags:v +bitexact -flags:a +bitexact`; Opus `libopus -application audio`,
 96 kbit/s stereo or 192 kbit/s 5.1 with `-mapping_family 1`; Vorbis `libvorbis -q:a 4`; FLAC
-`-compression_level 8`; ALAC `alac`; AAC FFmpeg's `aac -aac_pns 0`, 128 kbit/s or 256 kbit/s 5.1; AC-3 and Enhanced AC-3 its `ac3` and
+`-compression_level 8`; ALAC `alac`; TTA `tta`; WavPack `wavpack`; Speex `libspeex -cbr_quality 8`, decoded by libspeex and compared within 2**-12, because that works in single precision and gives 16-bit samples; AAC FFmpeg's `aac -aac_pns 0`, 128 kbit/s or 256 kbit/s 5.1; AC-3 and Enhanced AC-3 its `ac3` and
 `eac3`, 192 kbit/s or 448 kbit/s 5.1; MP3 `libmp3lame` and MP2 FFmpeg's `mp2`, 128 kbit/s stereo, 96 kbit/s
 mono or 48 kbit/s below 32 kHz; ADPCM `adpcm_ms`, `adpcm_ima_wav` and `adpcm_ima_qt`; the exact arguments follow from each case in
 `tests/src/shared/videolib_fixtures-audio_interop.adb`). For Opus and Vorbis the tool also has libopus or
 libvorbis decode the track to 32-bit float little-endian (FFmpeg removes the codec delay and the end padding);
 that output is the oracle, within 2**-14. For AAC it is FFmpeg's own decoder: the delay is removed (in Matroska by
 the tool, as FFmpeg does it there for Opus only) and the padding of the last block stays. AC-3 is treated
-likewise, but compared by root mean square difference, within 2**-9, because decoders draw noise of their own. The oracle of PCM, FLAC and ALAC is the signal itself, exactly (for 8-bit PCM, its top 8
+likewise, but compared by root mean square difference, within 2**-9, because decoders draw noise of their own. The oracle of PCM, FLAC, ALAC, TTA and WavPack is the signal itself, exactly (for 8-bit PCM, its top 8
 bits, as FFmpeg stores them). FFmpeg is
 never run by the tests; `check_all` runs only `make_audio_samples --check`. The signal and frames are this
 project's (MIT); the files contain no FFmpeg code, only its writers' "Lavf" and encoder vendor strings.
@@ -193,6 +193,13 @@ project's (MIT); the files contain no FFmpeg code, only its writers' "Lavf" and 
 | mp4_mjpeg_alac_stereo.mp4 | 19185 | d61aba107bd39c66900b944f606a4396684eaf5bbe23e452052e0f7d50838c89 | ALAC, 2 ch, 44100 Hz, in MP4, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
 | mov_raw_alac_51.mov | 54270 | 8396b8ef15ece0dfd92a6861d8d1f213c53fb970cbf57ab752873629dc522957 | ALAC, 6 ch, 48000 Hz, in QuickTime, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
 | mkv_raw_alac_mono.mkv | 15492 | 864e89b15a718286189da3367b85cca3d5ee97c890511949f5d2c71d25cdc20a | ALAC, 1 ch, 48000 Hz, in Matroska, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_tta_stereo.mkv | 23941 | 0fd92a8b9f88f90ffb90ca70244a7880ce423761753658215d24ef596f7ae8e9 | TTA, 2 ch, 44100 Hz, in Matroska, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_wavpack_stereo.mkv | 24590 | 4c50276690fadd693bb7611c7c223a2d2fb1856fe71e1a587d936c15d8c2fb95 | WavPack, 2 ch, 48000 Hz, in Matroska, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_wavpack_51.mkv | 45332 | 6f80b7620abea49e736a1a1edf56509c575d0ddeebcb00387dcab168b8381445 | WavPack, 6 ch, 48000 Hz, in Matroska, 200 ms, oracle: exact | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_speex_mono.mkv | 6233 | 082a173c443fa88c8d9c6969711980c6ead01d16901feb8880f1c238d36e9bed | Speex, 1 ch, 16000 Hz, in Matroska, 200 ms, oracle: decoder output mkv_raw_speex_mono.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_speex_mono.f32 | 11908 | a27f946947a6125bb49e3c11128d4d7602f649c0bb1585a863baf301308f059b | libspeex decoder output of mkv_raw_speex_mono.mkv through FFmpeg 6.1.1, 32-bit float interleaved, codec delay removed | MIT (decoded offline from the videolib_fixtures signal) |
+| avi_raw_speex_stereo.avi | 17246 | e24b50c69ac41c25de34adf8e0a142bb1c0a5f9bb3b28b2b06e2463b64218715 | Speex, 2 ch, 32000 Hz, in AVI, 200 ms, oracle: decoder output avi_raw_speex_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| avi_raw_speex_stereo.f32 | 49920 | c642dfeee5b45ee2a5fe8167fa777812619227fe943d64cdc0a67cbb3427b7ff | libspeex decoder output of avi_raw_speex_stereo.avi through FFmpeg 6.1.1, 32-bit float interleaved, codec delay removed | MIT (decoded offline from the videolib_fixtures signal) |
 | mp4_mjpeg_mp3_stereo.mp4 | 6265 | ac053e889770705a5424eb75a0aa9a4af5bbdeabe29bffbcf5cec6d1c7d04cbc | MP3, 2 ch, 44100 Hz, in MP4, 200 ms, oracle: decoder output mp4_mjpeg_mp3_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
 | mp4_mjpeg_mp3_stereo.f32 | 74104 | 5946a6f2cd601dcdc4d852d5d3f4c84b762a19de4d88ddfffaa48c82799b4c9a | mp3float decoder output of mp4_mjpeg_mp3_stereo.mp4 through FFmpeg 6.1.1, 32-bit float interleaved, codec delay removed | MIT (decoded offline from the videolib_fixtures signal) |
 | mov_raw_mp3_mono.mov | 12081 | 775a24233961979ae94182775c29cdc86e25710710e8485bbdbe51f3dbe8f9cf | MP3, 1 ch, 22050 Hz, in QuickTime, 200 ms, oracle: decoder output mov_raw_mp3_mono.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |

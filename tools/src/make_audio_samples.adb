@@ -138,6 +138,8 @@ procedure Make_Audio_Samples is
             Add ("-b:a"); Add (if Item.Channels = 6 then "768k" else "384k");
          when Audio.MP3_Codec | Audio.MP2_Codec =>
             Add ("-b:a"); Add (if Item.Rate < 32_000 then "48k" elsif Item.Channels = 1 then "96k" else "128k");
+         when Audio.Speex_Codec =>
+            Add ("-cbr_quality"); Add ("8");
          when Audio.FLAC_Codec =>
             Add ("-compression_level"); Add ("8");
             Add ("-strict"); Add ("experimental");
@@ -169,6 +171,7 @@ procedure Make_Audio_Samples is
                            elsif Item.Audio = Audio.AC3_Codec then "ac3"
                            elsif Item.Audio = Audio.EAC3_Codec then "eac3"
                            elsif Item.Audio = Audio.DTS_Codec then "dca"
+                           elsif Item.Audio = Audio.Speex_Codec then "libspeex"
                            elsif Item.Audio = Audio.MP3_Codec then "mp3float"
                            elsif Item.Audio = Audio.MP2_Codec then "mp2float" else "libvorbis");
          if Item.Audio in Audio.HE_AAC_Encoding and then Item.Box in Audio.MP4_File | Audio.MOV_File then
@@ -196,6 +199,10 @@ procedure Make_Audio_Samples is
                                 --  FFmpeg makes two equal channels of one that may have parametric stereo.
                                 & (if Item.Audio in Audio.HE_AAC_Encoding and then Item.Channels = 1
                                    then ",pan=mono|c0=c0" else ""));
+         end if;
+         if Item.Audio = Audio.Speex_Codec then
+            --  The delay of the decoder, and in Matroska, which tells it, that of the encoder.
+            Add ("-af"); Add ("atrim=start_sample=" & (if Item.Box = Audio.Matroska_File then "223" else "160"));
          end if;
          Add ("-f"); Add ("f32le"); Add (Target & "/" & Audio.Oracle_Name (Item));
          Run ("decode " & Item.Name.all, Args);

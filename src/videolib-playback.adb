@@ -1046,6 +1046,7 @@ package body Videolib.Playback is
       Item.Audio_Gen := Item.Audio_Gen + 1;
       if Flush then
          Item.Audio_Flushed := Item.Audio_Gen;
+         Item.Audio_Start := TS.Unknown;
       end if;
       Item.Audio_Acked := False;
       Item.Audio_Stalled := False;
@@ -1409,6 +1410,7 @@ package body Videolib.Playback is
       Now : constant Tick := Clock_Now (Item);
    begin
       Show (Item, F, T, Now);
+      Item.Audio_Start := T;
       if T.Known then
          Item.Paused_Media := T.Value;
       end if;
@@ -1923,6 +1925,14 @@ package body Videolib.Playback is
       Status    : out Status_Code)
    is
       Packet : Videolib.Packets.Packet;
+
+      --  The first packet may begin before the frame presented; its samples from there on are wanted.
+      procedure Start_Audio is
+      begin
+         if Item.Audio_Start.Known then
+            Item.Audio_Dec.Start_At (Item.Audio_Start.Value);
+         end if;
+      end Start_Audio;
    begin
       Start := 0;
       loop
@@ -1950,6 +1960,7 @@ package body Videolib.Playback is
                --  After a seek or a track change the decoder does not start at the start of the track.
                if Item.Audio_Flushed > 0 then
                   Item.Audio_Dec.Reset;
+                  Start_Audio;
                end if;
                Item.Audio_Dec_Gen := Item.Audio_Flushed;
             end;
@@ -1957,6 +1968,7 @@ package body Videolib.Playback is
          --  A flush voids the decoding history: the first packet of the new generation starts afresh.
          if Item.Audio_Dec_Gen /= Item.Audio_Flushed then
             Item.Audio_Dec.Reset;
+            Start_Audio;
             Item.Audio_Dec_Gen := Item.Audio_Flushed;
          end if;
          Item.Audio_Dec.Decode (Packet, Samples, Start, Status);

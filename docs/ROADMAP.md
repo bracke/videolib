@@ -36,7 +36,7 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M29 ASF and VC-1 | planned, after 0.1 | WMV 9; WMV 7/8 and WMA have no public specification |
 | M30 ProRes, DNxHD, MXF | planned, after 0.1 |  |
 | M31 Styled and picture subtitles | complete | M31-01..M31-03. `Videolib.Subtitles.Scripts`, `.Pictures` and `.Drawing`; off by default in players and thumbnails. Text is compared with libass at 320x180 (docs/TESTING.md). Scripts of India and South-East Asia are drawn letter by letter, and there are no ligatures or kerning; FORMAT_SUPPORT.md lists what else is left out. |
-| M32 Remaining audio formats | in progress | Done: HE-AAC and HE-AAC v2 in every container that carries AAC, with independent samples (tests under M22-01 and M22-03). Open: xHE-AAC, DTS-HD and the other DTS extensions, TrueHD and MLP, Speex, WavPack, TTA, AIFF, RF64, AMR, downmix to stereo |
+| M32 Remaining audio formats | in progress | Done: HE-AAC and HE-AAC v2 in every container that carries AAC, with independent samples (tests under M22-01 and M22-03); TTA, WavPack and Speex in Matroska and Speex in AVI; in audiolib also AIFF, AU, RF64 and Wave64 files. Open: xHE-AAC, DTS-HD and the other DTS extensions, TrueHD and MLP, AMR, downmix to stereo |
 | M33 Decoding on the graphics card | planned, after 0.1 | Vulkan, H.264 first, then VP9; optional crate; needs an exception to §1.1 |
 | M34 Video over the network | planned, after 0.1 | HTTP, HLS, DASH, RTSP; crate of its own on httpclient |
 | M35 Writing files without encoding | planned, after 0.1 | crate of its own; the core stays read-only |

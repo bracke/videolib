@@ -372,8 +372,8 @@ package Videolib.Playback is
 
    --  The next decoded samples of the delivered audio track, instead of its packets: the session decodes
    --  them with a Videolib.Audio decoder configured for the track, resets it at every Audio_Flush (the
-   --  samples of a new generation start afresh) and keeps it across Audio_Timing. Packets that give no
-   --  samples (a Vorbis priming packet, samples before time 0) are passed over.
+   --  samples of a new generation start afresh, at the frame presented by what caused it) and keeps it across
+   --  Audio_Timing. Packets that give no samples (a Vorbis priming packet, samples before time 0) are passed over.
    --  @param Item The session.
    --  @param Samples The decoded samples when Status is Ok (at least one frame).
    --  @param Start The media time in nanoseconds of their first frame.
@@ -657,6 +657,7 @@ private
       Audio_Lost    : Boolean := False;
       Audio_Blocked : Boolean := False;
       Audio_Flushed : Generation_Number := 0;
+      Audio_Start   : Videolib.Timestamps.Timestamp;
       Audio_Dec     : Videolib.Audio.Audio_Decoder;
       Audio_Dec_Gen : Generation_Number := 0;
       Audio_Dec_On  : Boolean := False;

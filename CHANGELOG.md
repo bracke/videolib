@@ -8,6 +8,10 @@
   streams; before, they were refused or played without them.
 - `Audio_Decoder.Configure` takes the first packet as well: a track whose configuration does not announce HE-AAC is
   recognised by it. Sessions and players do this by themselves.
+- TTA, WavPack and Speex sound in Matroska, and Speex in AVI (`Codec_Id` values `TTA`, `WavPack`, `Speex`).
+- After a seek or a step, `Playback.Next_Audio_Samples` starts with the samples at the frame presented, not with the
+  start of the packet that holds them, which can lie seconds earlier. `Audio_Decoder.Start_At` does the same for
+  programs that decode sound themselves.
 
 ### Styled and picture subtitles
 

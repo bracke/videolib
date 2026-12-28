@@ -5,6 +5,9 @@ package body Videolib.Internal.Audio_Lead is
    use type Byte;
    use type Byte_Offset;
 
+   --  How a Speex header starts.
+   Speex_Mark : constant String (1 .. 8) := "Speex   ";
+
    function Specific_Configuration (Box : Byte_Array) return Byte_Array is
       None : constant Byte_Array (1 .. 0) := [others => 0];
       P    : Byte_Offset := Box'First + 4;  --  after the version and flags
@@ -108,10 +111,36 @@ package body Videolib.Internal.Audio_Lead is
                  and then Setup (At_0 + 4) >= 128);
    end Replicates;
 
+   --  The frames of 20 ms in a Speex packet, by the header in the private data; 1 when there is none.
+   function Speex_Frames (Track : Videolib.Tracks.Track_Info) return Positive is
+      Data : Videolib.Tracks.Byte_Vectors.Vector renames Track.Codec_Private;
+
+      --  Where the number stands in a header.
+      Place : constant := 64;
+   begin
+      for K in 0 .. Natural (Data.Length) - 1 - Place loop
+         if (for all N in 1 .. 8 => Data.Element (K + N - 1) = Character'Pos (Speex_Mark (N))) then
+            return Integer'Max (1, Natural (Data.Element (K + Place)));
+         end if;
+      end loop;
+      return 1;
+   end Speex_Frames;
+
    function Packet_Samples (Track : Videolib.Tracks.Track_Info) return Positive is
    begin
       if Track.Codec = DTS then
          return 512;
+      elsif Track.Codec in Speex | TTA | WavPack then
+         declare
+            Rate : constant Positive :=
+              (if Track.Audio.Rate_Known and then Track.Audio.Sample_Rate in 50 .. 768_000
+               then Positive (Track.Audio.Sample_Rate) else 8_000);
+         begin
+            return (case Track.Codec is
+                       when Speex  => Rate / 50 * Speex_Frames (Track),
+                       when TTA    => Rate * 256 / 245,
+                       when others => 131_072);
+         end;
       end if;
       declare
          Rate : constant Natural_64 := Coded_Rate (Setup_Of (Track));
@@ -130,9 +159,14 @@ package body Videolib.Internal.Audio_Lead is
       Scalable   : constant := 2;
       DTS_Lead   : constant := 32;
       Replicated : constant := 32;
+      Speex_Lead : constant := 25;
    begin
       if Track.Codec = DTS then
          return DTS_Lead;
+      elsif Track.Codec = Speex then
+         return Speex_Lead;
+      elsif Track.Codec in TTA | WavPack then
+         return 2;
       elsif Track.Codec /= AAC then
          return 1;
       elsif Tag in "A_AAC/MPEG2/MAIN" | "A_AAC/MPEG4/MAIN" then

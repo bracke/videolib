@@ -222,6 +222,7 @@ package body Videolib.Testing.Test_Recognition is
       Audio (16#2000#, AC3);
       Audio (16#2001#, DTS);
       Audio (16#F1AC#, FLAC);
+      Audio (16#A109#, Speex);
       Audio (16#674F#, Vorbis);
       Audio (16#1234#, Other_Audio);
       for Bits of Depth_List'[1, 4, 8, 16] loop
