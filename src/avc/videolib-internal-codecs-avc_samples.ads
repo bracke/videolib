@@ -41,15 +41,15 @@ package Videolib.Internal.Codecs.AVC_Samples is
    subtype Window is Sample_Array (0 .. Row * Window_Rows - 1);
 
    ---------------------------------------------------------------------------------------------------------------
-   --  Residuals. Values are kept well beyond the range that conforming streams stay in, 7 bits more than a
-   --  sample has with a sign, and such that no transform can overflow.
+   --  Residuals. Values are kept beyond the range that conforming streams stay in, 7 bits more than a sample has
+   --  with a sign, and such that no transform, which multiplies them by less than 64, can overflow.
 
    type Coefficient is new Integer_32;
    pragma Provide_Shift_Operators (Coefficient);
    type Residual is array (Natural range <>) of Coefficient;
 
    function Confined (Value : Integer_64) return Coefficient is
-     (Coefficient (Integer_64'Max (-2 ** 20, Integer_64'Min (2 ** 20 - 1, Value))));
+     (Coefficient (Integer_64'Max (-2 ** 23, Integer_64'Min (2 ** 23 - 1, Value))));
 
    --  Add the inverse transform of the 4x4 block at Blocks (From .. From + 15) to the plane and clear it.
    procedure Add_4x4
@@ -60,6 +60,11 @@ package Videolib.Internal.Codecs.AVC_Samples is
    procedure Add_8x8
      (Blocks : in out Residual; From : Natural; Plane : in out Sample_Array; At_Sample : Natural; Stride : Positive;
       Depth : Positive);
+
+   --  Add the Size x Size values at Blocks (From ..), lossless residuals in raster order, as they are.
+   procedure Add_Plain
+     (Blocks : in out Residual; From : Natural; Size : Positive; Plane : in out Sample_Array; At_Sample : Natural;
+      Stride : Positive; Depth : Positive);
 
    ---------------------------------------------------------------------------------------------------------------
    --  Intra prediction.
@@ -139,7 +144,7 @@ package Videolib.Internal.Codecs.AVC_Samples is
       Stride : Positive);
 
    subtype Weight is Integer range -1_023 .. 1_023;
-   subtype Offset is Integer range -512 .. 511;
+   subtype Offset is Integer range -8_192 .. 8_191;
    subtype Denominator is Natural range 0 .. 7;
 
    --  Explicit and implicit weighting (8.4.2.3.2) of one prediction and of two.

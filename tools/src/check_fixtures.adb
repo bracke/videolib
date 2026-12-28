@@ -3,6 +3,7 @@ with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Text_IO;
 with Videolib_Fixtures.Audio_Interop;
+with Videolib_Fixtures.AVC;
 with Videolib_Fixtures.Catalogue;
 with Videolib_Fixtures.FFV1;
 with Videolib_Fixtures.Interop;
@@ -10,8 +11,8 @@ with Videolib_Tool_Support;
 
 --  Compare tests/fixtures/MANIFEST.md with the fixture generators: every catalogue fixture must be listed
 --  with its exact size and digest, and every listed fixture must exist in the catalogue. The committed FFV1
---  oracle files (Videolib_Fixtures.FFV1) and interoperability samples (Videolib_Fixtures.Interop) are listed with
---  the size of the committed file and their pinned SHA-256.
+--  oracle files (Videolib_Fixtures.FFV1), interoperability samples (Videolib_Fixtures.Interop) and AVC streams
+--  (Videolib_Fixtures.AVC) are listed with the size of the committed file and their pinned SHA-256.
 --
 --     alr --chdir=tools exec -- ./bin/check_fixtures
 procedure Check_Fixtures is
@@ -24,6 +25,8 @@ procedure Check_Fixtures is
    Listed : array (Cases'Range) of Boolean := [others => False];
    Samples : constant Videolib_Fixtures.Interop.Case_List := Videolib_Fixtures.Interop.Cases;
    Sampled : array (Samples'Range) of Boolean := [others => False];
+   Streams : constant Videolib_Fixtures.AVC.Case_List := Videolib_Fixtures.AVC.Cases;
+   Coded   : array (Streams'Range) of Boolean := [others => False];
    Sounds  : constant Videolib_Fixtures.Audio_Interop.Case_List := Videolib_Fixtures.Audio_Interop.Cases;
    Heard   : array (Sounds'Range) of Boolean := [others => False];
    Decoded : array (Sounds'Range) of Boolean :=
@@ -73,6 +76,24 @@ procedure Check_Fixtures is
       return Videolib_Fixtures.Interop.Manifest_Row
         (Samples (I), (if Ada.Directories.Exists (Path) then Natural (Ada.Directories.Size (Path)) else 0));
    end Sample_Row;
+
+   --  The case of a committed AVC stream's file name, or 0.
+   function Stream_Case (Name : String) return Natural is
+   begin
+      for I in Streams'Range loop
+         if Streams (I).Name.all = Name then
+            return I;
+         end if;
+      end loop;
+      return 0;
+   end Stream_Case;
+
+   function Stream_Row (I : Positive) return String is
+      Path : constant String := Root & "/" & Videolib_Fixtures.AVC.Directory & "/" & Streams (I).Name.all;
+   begin
+      return Videolib_Fixtures.AVC.Manifest_Row
+        (Streams (I), (if Ada.Directories.Exists (Path) then Natural (Ada.Directories.Size (Path)) else 0));
+   end Stream_Row;
 
    --  The case of an FFV1 oracle file name, or 0.
    function Oracle_Case (Name : String) return Natural is
@@ -129,6 +150,14 @@ begin
                      Put_Line ("  expected:  " & Sample_Row (Sample_Case (Fixture)));
                      Errors := Errors + 1;
                   end if;
+               elsif Index = 0 and then Stream_Case (Fixture) > 0 then
+                  Coded (Stream_Case (Fixture)) := True;
+                  if Line /= Stream_Row (Stream_Case (Fixture)) then
+                     Put_Line ("manifest row differs from the AVC stream case:");
+                     Put_Line ("  listed:    " & Line);
+                     Put_Line ("  expected:  " & Stream_Row (Stream_Case (Fixture)));
+                     Errors := Errors + 1;
+                  end if;
                elsif Index = 0 and then (Sound_Case (Fixture, False) > 0 or else Sound_Case (Fixture, True) > 0) then
                   declare
                      Output : constant Boolean := Sound_Case (Fixture, False) = 0;
@@ -178,6 +207,12 @@ begin
    for I in Sampled'Range loop
       if not Sampled (I) then
          Put_Line ("missing from the manifest: " & Sample_Row (I));
+         Errors := Errors + 1;
+      end if;
+   end loop;
+   for I in Coded'Range loop
+      if not Coded (I) then
+         Put_Line ("missing from the manifest: " & Stream_Row (I));
          Errors := Errors + 1;
       end if;
    end loop;

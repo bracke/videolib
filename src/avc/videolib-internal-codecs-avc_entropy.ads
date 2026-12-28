@@ -45,8 +45,9 @@ package Videolib.Internal.Codecs.AVC_Entropy is
       States : Context_States := [others => 0];
    end record;
 
-   --  Initialise every context for a slice (9.3.1.1).
-   procedure Set_Contexts (D : in out Arithmetic_Decoder; Column : AVC_Tables.Init_Column; QP : Natural)
+   --  Initialise the contexts for a slice (9.3.1.1), with Full also those that only 4:4:4 video has.
+   procedure Set_Contexts
+     (D : in out Arithmetic_Decoder; Column : AVC_Tables.Init_Column; QP : Natural; Full : Boolean)
      with Pre => QP <= 51;
 
    --  Initialise the engine at the byte that Source stands on, which must be aligned.
@@ -65,13 +66,28 @@ package Videolib.Internal.Codecs.AVC_Entropy is
    function Exhausted (D : Arithmetic_Decoder) return Boolean is (8 * D.Beyond > D.Fill + 16);
 
    --  Table 9-42.
-   subtype Block_Category is Natural range 0 .. 5;
+   subtype Block_Category is Natural range 0 .. 13;
    Luma_DC : constant Block_Category := 0;
    Luma_AC : constant Block_Category := 1;
    Luma_4x4 : constant Block_Category := 2;
    Chroma_DC : constant Block_Category := 3;
    Chroma_AC : constant Block_Category := 4;
    Luma_8x8 : constant Block_Category := 5;
+
+   --  The category of a block of Cb or Cr (Plane 1 or 2) in 4:4:4 video that is coded as a luma block is.
+   function Category_In (Plane : Natural; Luma : Block_Category) return Block_Category is
+     (if Plane = 0 then Luma elsif Luma = Luma_8x8 then 5 + 4 * Plane else 2 + 4 * Plane + Luma)
+     with Pre => Plane <= 2 and then Luma in Luma_DC | Luma_AC | Luma_4x4 | Luma_8x8;
+
+   --  The first context of coded_block_flag (Tables 9-34 and 9-40).
+   function Coded_Context (Category : Block_Category) return Context_Index is
+     (case Category is
+         when 0 .. 4   => 85 + 4 * Category,
+         when 6 .. 8   => 460 + 4 * (Category - 6),
+         when 10 .. 12 => 472 + 4 * (Category - 10),
+         when 5        => 1_012,
+         when 9        => 1_016,
+         when 13       => 1_020);
 
    --  Everything of residual_block_cabac (7.3.5.3.3) after coded_block_flag. AC blocks have positions 0 .. 14.
    --  Field says that the macroblock is field coded, which has contexts of its own, Tall that a chroma DC block

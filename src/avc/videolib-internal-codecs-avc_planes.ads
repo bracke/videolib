@@ -4,7 +4,7 @@ with Videolib.Internal.Sample_Filters;
 pragma Elaborate_All (Videolib.Internal.Codecs.AVC_Samples);
 
 --  @summary
---  The sample types of the AVC decoder: bytes for 8-bit video, and 16-bit words for 9 and 10 bits.
+--  The sample types of the AVC decoder: bytes for 8-bit video, and 16-bit words for 9 to 14 bits.
 package Videolib.Internal.Codecs.AVC_Planes is
 
    use Interfaces;

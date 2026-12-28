@@ -4,17 +4,17 @@ with Videolib.Internal.Codecs.AVC_Planes;
 with Videolib.Internal.Codecs.AVC_Syntax;
 
 --  @summary
---  The AVC (Rec. ITU-T H.264) decoder: progressive and interlaced video of 8 to 10 bits, gray, 4:2:0 or
---  4:2:2, of the Baseline, Main, Extended, High, High 10 and High 4:2:2 profiles.
+--  The AVC (Rec. ITU-T H.264) decoder: progressive and interlaced video of 8 to 14 bits, gray, 4:2:0,
+--  4:2:2 or 4:4:4, with or without loss, of the Baseline, Main, Extended and High profiles up to High 4:4:4.
 --  @description
 --  Written from Rec. ITU-T H.264 (08/2024); clause numbers in the body refer to it. A packet holds one access
 --  unit, with start codes or length prefixes as its framing says; parameter sets come from the avcC record of
 --  the track or in the stream. Pictures leave in output order (clause C.4), so that a frame may follow only
 --  after later packets or Flush.
 --
---  Data partitioning, SI slices, 4:4:4 chroma and more than 10 bits are refused as unsupported; redundant slices
---  are skipped. NAL units of the scalable and multiview extensions are ignored, as the Recommendation asks of
---  decoders of these profiles: the base view or layer is decoded.
+--  A frame has one bit depth: when luma and chroma are coded with different ones, the samples of the shallower are
+--  scaled to the deeper by a shift. Redundant slices are skipped. NAL units of the scalable and multiview extensions
+--  are ignored, as the Recommendation asks of decoders of these profiles: the base view or layer is decoded.
 package Videolib.Internal.Codecs.AVC is
 
    type AVC_Decoder is new Codec_Decoder with private;
@@ -92,6 +92,8 @@ private
    end record;
    type Motion_Array is array (Natural range <>) of Motion;
    type Motion_Access is access Motion_Array;
+   --  One for each plane of a sequence with separate planes, else only the first.
+   type Motion_Set is array (Plane_Index) of Motion_Access;
 
    ---------------------------------------------------------------------------------------------------------------
    --  Pictures.
@@ -106,7 +108,7 @@ private
 
    type Picture is record
       Planes       : Plane_Set;
-      Motions      : Motion_Access;
+      Motions      : Motion_Set;
       Bytes        : Byte_Count := 0;
       Identity     : Integer_32 := No_Reference;
       Markings     : Field_Markings := [others => Unused];
@@ -163,8 +165,7 @@ private
    type Macroblock_Kind is (Intra_NxN, Intra_16x16, Intra_PCM, Inter);
 
    subtype Total_Count is Unsigned_8 range 0 .. 16;
-   type Luma_Totals is array (Block_Index) of Total_Count;
-   type Chroma_Totals is array (Positive range 1 .. 2, Natural range 0 .. 7) of Total_Count;
+   type Total_Set is array (Plane_Index, Block_Index) of Total_Count;
    type Mode_Set is array (Block_Index) of Integer_8;
 
    type Macroblock is record
@@ -172,21 +173,22 @@ private
       Slice          : Natural := 0;
       Kind           : Macroblock_Kind := Inter;
       Skipped        : Boolean := False;
-      --  Of an SP slice, whose edges are filtered as those of intra macroblocks are.
+      --  Of an SP or SI slice, whose edges are filtered as those of intra macroblocks are.
       SP             : Boolean := False;
+      --  An SI macroblock, which is an Intra_NxN one but for its residual.
+      SI             : Boolean := False;
       Field          : Boolean := False;
       --  B_Skip or B_Direct_16x16.
       Direct         : Boolean := False;
       Transform_8x8  : Boolean := False;
-      QP             : Integer range -12 .. 51 := 0;
+      QP             : Integer range -36 .. 51 := 0;
       Coded_Pattern  : Natural range 0 .. 47 := 0;
       Chroma_Mode    : Natural range 0 .. 3 := 0;
       Intra_Modes    : Mode_Set := [others => 2];
-      --  total_coeff of each 4x4 block (CAVLC).
-      Luma           : Luma_Totals := [others => 0];
-      Chroma         : Chroma_Totals := [others => [others => 0]];
-      --  coded_block_flag: luma 4x4 blocks in bits 0 .. 15, AC blocks of Cb from 16 and of Cr from 24, DC of Y,
-      --  Cb and Cr in 32 .. 34 (CABAC).
+      --  total_coeff of each 4x4 block of Y, Cb and Cr (CAVLC).
+      Totals         : Total_Set := [others => [others => 0]];
+      --  coded_block_flag: the blocks of Y in bits 0 .. 15, of Cb from 16 and of Cr from 32, DC of Y, Cb and Cr
+      --  in 48 .. 50 (CABAC).
       Coded          : Unsigned_64 := 0;
       --  The 4x4 luma blocks whose transform block has coefficients.
       Nonzero        : Unsigned_16 := 0;
@@ -214,6 +216,28 @@ private
    type Context_Array is array (Natural range <>) of Coding_Context;
    type Context_Access is access Context_Array;
 
+   --  What is kept of the macroblocks of the picture in progress, for each plane of a sequence with separate
+   --  planes, else only in the first; Next_MB is the address where the last slice ended.
+   type Macroblock_Grid is record
+      Macroblocks : Macroblock_Access;
+      Contexts    : Context_Access;
+      Next_MB     : Natural := 0;
+   end record;
+   type Grid_Set is array (Plane_Index) of Macroblock_Grid;
+
+   --  Data partitions B, with the residuals of intra macroblocks, and C, with those of the others.
+   type Partition is record
+      Present : Boolean := False;
+      Source  : Bit_Source;
+   end record;
+   subtype Partition_Id is Positive range 1 .. 2;
+   type Partition_Set is array (Partition_Id) of Partition;
+
+   --  Payloads: that of the NAL unit in work or of partition A, and of partitions B and C.
+   subtype Payload_Id is Natural range 0 .. 2;
+   type Payload_Set is array (Payload_Id) of Buffers.Byte_Array_Access;
+   type Payload_Sizes is array (Payload_Id) of Byte_Count;
+
    type SPS_Table_Access is access SPS_Table;
    type PPS_Table_Access is access PPS_Table;
    type Group_Map_Access is access Group_Map;
@@ -233,12 +257,17 @@ private
       Length_Size   : Natural range 0 .. 4 := 0;
 
       --  The NAL unit being decoded, without emulation prevention.
-      RBSP          : Buffers.Byte_Array_Access;
-      RBSP_Bytes    : Byte_Count := 0;
+      RBSP          : Payload_Set;
+      RBSP_Bytes    : Payload_Sizes := [others => 0];
+      --  A data partition A that waits for its B and C, which follow it at once.
+      Held          : Boolean := False;
+      Held_Idc      : Natural range 0 .. 3 := 0;
+      Held_Info     : Videolib.Packets.Packet_Info;
+      Held_Source   : Bit_Source;
+      Partitions    : Partition_Set;
 
       Pool          : Picture_Pool;
-      Macroblocks   : Macroblock_Access;
-      Contexts      : Context_Access;
+      Grids         : Grid_Set;
       Grid_Bytes    : Byte_Count := 0;
       Next_Identity : Integer_32 := 0;
 
@@ -248,8 +277,7 @@ private
       Pending       : Picture_Count := No_Picture;
       Header        : Slice_Header;
       Slices        : Natural := 0;
-      Next_MB       : Natural := 0;
-      --  The macroblocks decoded of the picture in progress.
+      --  The macroblocks decoded of the picture in progress, in all planes that are coded apart.
       Decoded_MBs   : Natural := 0;
       --  The slice group of each macroblock address, for the slices of a parameter set that has groups, and the
       --  explicit maps of the picture parameter sets that have one.

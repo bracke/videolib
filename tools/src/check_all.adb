@@ -278,6 +278,8 @@ procedure Check_All is
         ([Lane ("M11-01 FFV1 oracle files match their pinned SHA-256", Tool ("make_ffv1_oracle"), [A ("--check")]),
           Lane ("M17-04 interoperability samples match their pinned SHA-256", Tool ("make_interop_samples"),
                 [A ("--check")]),
+          Lane ("M13-11 committed AVC streams match their pinned SHA-256", Tool ("make_avc_samples"),
+                [A ("--check")]),
           Lane ("M22-01 audio interoperability samples and decoder outputs match their pinned SHA-256",
                 Tool ("make_audio_samples"), [A ("--check")])]);
    end Check_Tooling;

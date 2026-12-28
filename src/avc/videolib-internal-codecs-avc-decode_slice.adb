@@ -4,6 +4,7 @@ procedure Decode_Slice
    Source : in out Bit_Source;
    Header : Slice_Header;
    Lists  : Reference_Lists;
+   Parts  : in out Partition_Set;
    Result : out Outcome)
 is
    use AVC_Entropy;
@@ -11,23 +12,31 @@ is
 
    PPS       : Picture_Parameters renames Codec.Picture_Sets (Header.Picture_Set);
    Pic       : Picture renames Codec.Pool (Codec.Current);
-   MBs       : Macroblock_Array renames Codec.Macroblocks.all;
-   Contexts  : Context_Array renames Codec.Contexts.all;
-   Motions   : Motion_Array renames Pic.Motions.all;
+   --  The plane that the slice belongs to when the planes are coded apart, else 0. Within the slice, planes and
+   --  components are numbered from it.
+   Colour    : constant Plane_Index := Header.Colour_Plane;
+   MBs       : Macroblock_Array renames Codec.Grids (Colour).Macroblocks.all;
+   Contexts  : Context_Array renames Codec.Grids (Colour).Contexts.all;
+   Motions   : Motion_Array renames Pic.Motions (Colour).all;
    Width     : constant Positive := Codec.Active.Width_MBs;
    Total     : constant Positive := Width * Codec.Active.Height_MBs / (if Header.Field then 2 else 1);
    Slice     : constant Positive := Codec.Slices;
-   Luma      : Sample_Array renames Data_Of (Pic.Planes (0)).all;
    Arithmetic    : constant Boolean := PPS.Arithmetic;
-   Depth         : constant Positive := Codec.Active.Bit_Depth;
-   --  QpBdOffset of luma and chroma.
-   QP_Offset     : constant Natural := 6 * (Depth - 8);
+   --  QpBdOffset of luma.
+   QP_Offset     : constant Natural := 6 * (Codec.Active.Bit_Depth - 8);
+   --  4:4:4 video codes Cb and Cr as it does luma: planes 0 .. Last_Luma are coded so, and planes
+   --  1 .. Last_Chroma as subsampled chroma is.
+   Full          : constant Boolean := Codec.Active.Chroma_Format = 3;
+   Last_Luma     : constant Plane_Index := (if Full then 2 else 0);
    --  Rows of 4x4 blocks in the chroma of a macroblock, which are two blocks wide, and the last plane.
-   Chroma_Rows   : constant Natural := 2 * Codec.Active.Chroma_Format;
-   Last_Plane    : constant Plane_Index := (if Chroma_Rows = 0 then 0 else 2);
+   Chroma_Rows   : constant Natural := (if Full then 0 else 2 * Codec.Active.Chroma_Format);
+   Last_Chroma   : constant Plane_Index := (if Chroma_Rows = 0 then 0 else 2);
    subtype Chroma_Block is Natural range 0 .. 7;
 
    Engine    : Arithmetic_Decoder;
+
+   function Depth_Of (P : Plane_Index) return Positive is
+     (if P = 0 then Codec.Active.Bit_Depth else Codec.Active.Chroma_Depth);
 
    ---------------------------------------------------------------------------------------------------------------
    --  Block geometry.
@@ -44,7 +53,7 @@ is
    --  Scaling (8.5.9).
 
    type Scale_4x4 is array (Natural range 0 .. 5, Natural range 0 .. 5, Block_Index) of Natural;
-   type Scale_8x8 is array (Natural range 0 .. 1, Natural range 0 .. 5, Natural range 0 .. 63) of Natural;
+   type Scale_8x8 is array (Natural range 0 .. 5, Natural range 0 .. 5, Natural range 0 .. 63) of Natural;
    Level_Scale_4x4 : Scale_4x4;
    Level_Scale_8x8 : Scale_8x8;
 
@@ -79,7 +88,7 @@ is
             elsif (I mod 4 = 0 and then J mod 2 = 1) or else (I mod 2 = 1 and then J mod 4 = 0) then 3
             elsif (I mod 4 = 0 and then J mod 4 = 2) or else (I mod 4 = 2 and then J mod 4 = 0) then 4
             else 5);
-         for List in 0 .. 1 loop
+         for List in 0 .. (if Is_Full (Codec.Active) then 5 else 1) loop
             for M in 0 .. 5 loop
                Level_Scale_8x8 (List, M, Zig_Zag_8x8 (K)) := Weights (6 + List) (K) * Adjust_8x8 (M, Kind);
             end loop;
@@ -143,15 +152,16 @@ is
    type Row_Rows is array (Block_Row) of Block_Row;
    Left_MB, Corner_MB   : Row_Indices := [others => 0];
    Left_Row, Corner_Row : Row_Rows := [others => 0];
-   QP         : Integer range -12 .. 51 := Header.QP;
+   QP         : Integer range -36 .. 51 := Header.QP;
    Changed_QP : Boolean := False;
 
-   Coefficients : Residual (0 .. 255) := [others => 0];
+   --  256 values for each plane coded as luma is.
+   Coefficients : Residual (0 .. 256 * (Last_Luma + 1) - 1) := [others => 0];
    Chroma_Coefficients : Residual (0 .. 255) := [others => 0];
-   --  The blocks of Coefficients (by raster order, or 0, 4, 8, 12 for 8x8 blocks) and of
+   --  The blocks of Coefficients (16 for each plane by raster order, or 0, 4, 8, 12 for 8x8 blocks) and of
    --  Chroma_Coefficients (Cb then Cr) that hold anything.
    type Block_Flags is array (Natural range <>) of Boolean;
-   Luma_Filled   : Block_Flags (Block_Index) := [others => False];
+   Luma_Filled   : Block_Flags (0 .. 16 * (Last_Luma + 1) - 1) := [others => False];
    Chroma_Filled : Block_Flags (0 .. 15) := [others => False];
 
    Block : Coefficient_Block;
@@ -254,7 +264,7 @@ is
       Locate;
       MBs (Address) :=
         (Slice        => Slice,
-         SP           => Header.SP,
+         SP           => Header.SP or else Header.SI,
          Field        => MB_Field,
          QP           => QP,
          Filter       => Header.Deblocking,
@@ -270,7 +280,8 @@ is
 
    --  The first sample of the macroblock in a plane.
    function Place_Of (P : Plane_Index) return Natural is
-     (if P = 0 then (if MB_Field and then MB_Parity = 1 then Pic.Planes (0).Stride else 0)
+     (if P = 0 or else Full
+      then (if MB_Field and then MB_Parity = 1 then Pic.Planes (0).Stride else 0)
                     + MB_Y * 16 * Luma_Stride + MB_X * 16
       else (if MB_Field and then MB_Parity = 1 then Pic.Planes (P).Stride else 0)
            + MB_Y * 4 * Chroma_Rows * Chroma_Stride + MB_X * 8);
@@ -508,7 +519,7 @@ is
       end Mapped;
    begin
       Direct_Lost := [others => False];
-      if Col_Index = No_Picture or else Codec.Pool (Col_Index).Motions = null
+      if Col_Index = No_Picture or else Codec.Pool (Col_Index).Motions (Colour) = null
         or else Codec.Pool (Col_Index).Non_Existing
       then
          Bad ("direct prediction without its reference picture", Missing_Reference);
@@ -527,7 +538,7 @@ is
          begin
             Pair := (Row / 2) * 2 * Width + Place;
             Half := Row mod 2;
-            Col_Field := Col.Motions (Pair + (if Col_Entry.Part = Bottom_Field then Width else 0)).Field;
+            Col_Field := Col.Motions (Colour) (Pair + (if Col_Entry.Part = Bottom_Field then Width else 0)).Field;
             if MB_Field and then Col_Field then
                Col_MB := [others => Pair + Width * (if Col.Fields then (if Col_Entry.Part = Bottom_Field then 1 else 0)
                                                     elsif Header.Field then Own_Parity else MB_Parity)];
@@ -570,7 +581,7 @@ is
             Direct_References := [others => Reference];
             for B in Block_Index loop
                declare
-                  Col     : Motion renames Codec.Pool (Col_Index).Motions (Col_MB (B / 8));
+                  Col     : Motion renames Codec.Pool (Col_Index).Motions (Colour) (Col_MB (B / 8));
                   C       : constant Block_Index := Source_Block (B);
                   Quarter : constant Quarter_Index := (C / 8) * 2 + (C mod 4) / 2;
                   Used    : constant List_Id := Used_List (Col, Quarter);
@@ -589,7 +600,7 @@ is
       else
          for B in Block_Index loop
             declare
-               Col     : Motion renames Codec.Pool (Col_Index).Motions (Col_MB (B / 8));
+               Col     : Motion renames Codec.Pool (Col_Index).Motions (Colour) (Col_MB (B / 8));
                C       : constant Block_Index := Source_Block (B);
                Quarter : constant Quarter_Index := (C / 8) * 2 + (C mod 4) / 2;
                Used    : constant List_Id := Used_List (Col, Quarter);
@@ -698,7 +709,8 @@ is
         (if View = As_Listed then Ref (List) else Ref (List) / 2);
 
       procedure Combine (P : Plane_Index; Width, Height : Samples.Block_Width; At_Sample : Natural) is
-         Target : Plane renames Pic.Planes (P);
+         Target : Plane renames Pic.Planes (Colour + P);
+         Depth  : constant Positive := Depth_Of (P);
          Stride : constant Positive := (if P = 0 then Luma_Stride else Chroma_Stride);
          Log_WD : constant Natural := (if P = 0 then Header.Luma_Denominator else Header.Chroma_Denominator);
       begin
@@ -740,17 +752,18 @@ is
             Ref (List) := Natural (M.References (List, Quarter));
          end if;
       end loop;
-      for P in 0 .. Last_Plane loop
+      for P in 0 .. Integer'Max (Last_Luma, Last_Chroma) loop
          declare
+            As_Luma : constant Boolean := P <= Last_Luma;
             --  Samples of a block across and down.
-            Size  : constant Positive := (if P = 0 then 4 else 2);
-            Tall  : constant Positive := (if P = 0 then 4 else Chroma_Rows);
+            Size  : constant Positive := (if As_Luma then 4 else 2);
+            Tall  : constant Positive := (if As_Luma then 4 else Chroma_Rows);
          begin
             for List in List_Id loop
                if Used (List) then
                   declare
                      Which     : constant Reference_Picture := Entry_Of (View, List, Ref (List));
-                     Reference : Plane renames Codec.Pool (Which.Index).Planes (P);
+                     Reference : Plane renames Codec.Pool (Which.Index).Planes (Colour + P);
                      Fields    : constant Positive := (if Which.Part = Whole then 1 else 2);
                      Source    : constant Plane_View :=
                        (Data   => Data_Of (Reference),
@@ -760,18 +773,18 @@ is
                         Height => Codec.Active.Height_MBs * 4 * Tall / Fields);
                      --  Table 8-10: 4:2:0 chroma lines of fields of different parity lie a quarter of a line apart.
                      Shift  : constant Integer :=
-                       (if P = 0 or else Tall = 4 or else Which.Part = Whole
+                       (if Tall = 4 or else Which.Part = Whole
                           or else Which.Part = Part_Of (MB_Parity) then 0
                         elsif MB_Parity = 0 then -2 else 2);
                      --  Quarter samples for luma, eighths for chroma.
                      Column : constant Integer :=
-                       (MB_X * 4 + X) * Size * (if P = 0 then 4 else 8) + Integer (M.Vectors (List, B).X);
+                       (MB_X * 4 + X) * Size * (if As_Luma then 4 else 8) + Integer (M.Vectors (List, B).X);
                      Line   : constant Integer :=
-                       (MB_Y * 4 + Y) * Tall * (if P = 0 then 4 else 8)
-                       + Integer (M.Vectors (List, B).Y) * (if P > 0 and then Tall = 4 then 2 else 1) + Shift;
+                       (MB_Y * 4 + Y) * Tall * (if As_Luma then 4 else 8)
+                       + Integer (M.Vectors (List, B).Y) * (if not As_Luma and then Tall = 4 then 2 else 1) + Shift;
                   begin
-                     if P = 0 then
-                        Interpolate_Luma (Source, Column, Line, W * Size, H * Tall, Depth, Windows (List));
+                     if As_Luma then
+                        Interpolate_Luma (Source, Column, Line, W * Size, H * Tall, Depth_Of (P), Windows (List));
                      else
                         Interpolate_Chroma (Source, Column, Line, W * Size, H * Tall, Windows (List));
                      end if;
@@ -1356,7 +1369,20 @@ is
 
    --  QP'c of the macroblock for a chroma plane.
    function Plane_QP (P : Positive) return Natural is
-     (Chroma_QP (MBs (Address).QP, (if P = 1 then PPS.Cb_Offset else PPS.Cr_Offset), Depth) + QP_Offset);
+     (Chroma_QP (MBs (Address).QP, (if P = 1 then PPS.Cb_Offset else PPS.Cr_Offset), Depth_Of (P))
+      + 6 * (Depth_Of (P) - 8));
+
+   --  The quantiser of a plane that is coded as luma is.
+   function Component_QP (C : Plane_Index) return Natural is
+     (if C = 0 then MBs (Address).QP + QP_Offset else Plane_QP (C));
+
+   --  Whether the levels of the macroblock are the residual itself (TransformBypassModeFlag).
+   function Bypass_Transform return Boolean is
+     (Codec.Active.Lossless and then MBs (Address).QP + QP_Offset = 0);
+
+   --  Whether they stay as they are, for a prediction that is transformed itself (8.6).
+   function Is_Raw return Boolean is
+     (MBs (Address).SI or else (Header.SP and then MBs (Address).Kind = Inter));
 
    --  The row of 4x4 luma blocks that a chroma block lies beside, and the block of the macroblock to the left.
    function Beside (Q : Chroma_Block) return Block_Row is ((Q / 2) * (4 / Chroma_Rows));
@@ -1368,23 +1394,55 @@ is
      (if There_A and then There_B then (Natural (A) + Natural (B) + 1) / 2
       elsif There_A then Natural (A) elsif There_B then Natural (B) else 0);
 
-   function Luma_Total_Context (B : Block_Index) return Natural is
-     (Average_Total
-        (B mod 4 > 0 or else Has_A,
-         B >= 4 or else Has_B,
-         (if B mod 4 > 0 then MBs (Address).Luma (B - 1)
-          elsif Has_A then MBs (Left_MB (B / 4)).Luma (Left_Row (B / 4) * 4 + 3) else 0),
-         (if B >= 4 then MBs (Address).Luma (B - 4)
-          elsif Has_B then MBs (Index_B).Luma (B + 12) else 0)));
+   --  Whether the totals of a neighbour count: with data partitions they may be missing for inter macroblocks,
+   --  on which intra macroblocks must not depend then.
+   function Counts (There : Boolean; Other : Integer) return Boolean is
+     (There and then not (Header.Partitioned and then PPS.Constrained_Intra and then MBs (Address).Kind /= Inter
+                          and then MBs (Other).Kind = Inter));
+
+   function Luma_Total_Context (C : Plane_Index; B : Block_Index) return Natural is
+      A_There : constant Boolean := B mod 4 = 0 and then Counts (Has_A, Left_MB (B / 4));
+      B_There : constant Boolean := B < 4 and then Counts (Has_B, Index_B);
+   begin
+      return Average_Total
+        (B mod 4 > 0 or else A_There,
+         B >= 4 or else B_There,
+         (if B mod 4 > 0 then MBs (Address).Totals (C, B - 1)
+          elsif A_There then MBs (Left_MB (B / 4)).Totals (C, Left_Row (B / 4) * 4 + 3) else 0),
+         (if B >= 4 then MBs (Address).Totals (C, B - 4)
+          elsif B_There then MBs (Index_B).Totals (C, B + 12) else 0));
+   end Luma_Total_Context;
 
    function Chroma_Total_Context (P : Positive; Q : Chroma_Block) return Natural is
-     (Average_Total
-        (Q mod 2 > 0 or else Has_A,
-         Q >= 2 or else Has_B,
-         (if Q mod 2 > 0 then MBs (Address).Chroma (P, Q - 1)
-          elsif Has_A then MBs (Left_MB (Beside (Q))).Chroma (P, Left_Chroma (Q)) else 0),
-         (if Q >= 2 then MBs (Address).Chroma (P, Q - 2)
-          elsif Has_B then MBs (Index_B).Chroma (P, Q + 2 * Chroma_Rows - 2) else 0)));
+      A_There : constant Boolean := Q mod 2 = 0 and then Counts (Has_A, Left_MB (Beside (Q)));
+      B_There : constant Boolean := Q < 2 and then Counts (Has_B, Index_B);
+   begin
+      return Average_Total
+        (Q mod 2 > 0 or else A_There,
+         Q >= 2 or else B_There,
+         (if Q mod 2 > 0 then MBs (Address).Totals (P, Q - 1)
+          elsif A_There then MBs (Left_MB (Beside (Q))).Totals (P, Left_Chroma (Q)) else 0),
+         (if Q >= 2 then MBs (Address).Totals (P, Q - 2)
+          elsif B_There then MBs (Index_B).Totals (P, Q + 2 * Chroma_Rows - 2) else 0));
+   end Chroma_Total_Context;
+
+   --  Read a block of levels (CAVLC) from the slice, or from the data partition that has the residuals of the
+   --  macroblock.
+   procedure Read_Levels (Size : Positive; Context : Natural) is
+      Id : constant Partition_Id := (if MBs (Address).Kind = Inter then 2 else 1);
+   begin
+      if not Header.Partitioned then
+         Read_Block (Source, Size, Context, Block);
+      elsif Parts (Id).Present then
+         Read_Block (Parts (Id).Source, Size, Context, Block);
+         if Parts (Id).Source.Failed then
+            Bad ("invalid or truncated data partition");
+         end if;
+      else
+         Block.Count := 0;
+         Bad ("data partition is missing");
+      end if;
+   end Read_Levels;
 
    --  coded_block_flag with its context (9.3.3.1.1.9): Flag is the bit of the block in Macroblock.Coded,
    --  Left and Above the bits of its neighbours, in this macroblock when Inside_A or Inside_B.
@@ -1402,30 +1460,60 @@ is
         (if Inside_B then Bit (Here.Coded, Above)
          elsif Has_B then Bit (MBs (Index_B).Coded, Above) else Missing);
    begin
-      if Next (85 + 4 * Category + A + 2 * B) = 0 then
+      if Next (Coded_Context (Category) + A + 2 * B) = 0 then
          return False;
       end if;
       Here.Coded := Here.Coded or Shift_Left (1, Flag);
       return True;
    end Is_Coded;
 
-   --  Read a luma block of the category into Block; Block.Count is 0 when nothing is coded.
-   procedure Read_Luma (Category : Block_Category; B : Block_Index) is
+   --  The same for the 8x8 block Q of plane C in 4:4:4 video, which notes it for each of its 4x4 blocks. Blocks of
+   --  neighbours that are not 8x8 ones count as not coded.
+   function Is_Coded_8x8 (C : Plane_Index; Q : Quarter_Index) return Boolean is
+      Here  : Macroblock renames MBs (Address);
+      B     : constant Block_Index := Raster (4 * Q);
+      First : constant Natural := 16 * C;
+
+      function Seen (There : Boolean; Other : Integer; Bit_Index : Natural) return Natural is
+        (if not There then Boolean'Pos (Here.Kind /= Inter)
+         elsif MBs (Other).Kind = Intra_PCM then 1
+         elsif MBs (Other).Transform_8x8 then Bit (MBs (Other).Coded, Bit_Index) else 0);
+
+      Left  : constant Natural :=
+        (if Q mod 2 = 1 then Bit (Here.Coded, First + B - 1)
+         else Seen (Has_A, Left_MB (B / 4), First + Left_Row (B / 4) * 4 + 3));
+      Above : constant Natural :=
+        (if Q >= 2 then Bit (Here.Coded, First + B - 4) else Seen (Has_B, Index_B, First + B + 12));
+   begin
+      if Next (Coded_Context (Category_In (C, Luma_8x8)) + Left + 2 * Above) = 0 then
+         return False;
+      end if;
+      for I in 0 .. 3 loop
+         Here.Coded := Here.Coded or Shift_Left (1, First + Raster (4 * Q + I));
+      end loop;
+      return True;
+   end Is_Coded_8x8;
+
+   --  Read a luma block of the category, or the like of plane C, into Block; Block.Count is 0 when nothing is coded.
+   procedure Read_Luma (Category : Block_Category; C : Plane_Index; B : Block_Index) is
+      First : constant Natural := 16 * C;
+      DC    : constant Natural := 48 + C;
    begin
       if not Arithmetic then
-         Read_Block (Source, (if Category = Luma_AC then 15 else 16), Luma_Total_Context (B), Block);
-         MBs (Address).Luma (B) := (if Category = Luma_DC then 0 else Total_Count (Block.Count));
+         Read_Levels ((if Category = Luma_AC then 15 else 16), Luma_Total_Context (C, B));
+         MBs (Address).Totals (C, B) := (if Category = Luma_DC then 0 else Total_Count (Block.Count));
       elsif Category = Luma_DC then
          Block.Count := 0;
-         if Is_Coded (Luma_DC, 32, 32, 32, False, False) then
-            Read_Block (Engine, Luma_DC, MB_Field, Block);
+         if Is_Coded (Category_In (C, Luma_DC), DC, DC, DC, False, False) then
+            Read_Block (Engine, Category_In (C, Luma_DC), MB_Field, Block);
          end if;
       else
          Block.Count := 0;
-         if Is_Coded (Category, B, (if B mod 4 > 0 then B - 1 else Left_Row (B / 4) * 4 + 3),
-                      (if B >= 4 then B - 4 else B + 12), B mod 4 > 0, B >= 4, B / 4)
+         if Is_Coded (Category_In (C, Category), First + B,
+                      First + (if B mod 4 > 0 then B - 1 else Left_Row (B / 4) * 4 + 3),
+                      First + (if B >= 4 then B - 4 else B + 12), B mod 4 > 0, B >= 4, B / 4)
          then
-            Read_Block (Engine, Category, MB_Field, Block);
+            Read_Block (Engine, Category_In (C, Category), MB_Field, Block);
          end if;
       end if;
    end Read_Luma;
@@ -1435,8 +1523,16 @@ is
       List  : constant Natural := P + (if MBs (Address).Kind = Inter then 3 else 0);
       First : constant Natural := 128 * (P - 1);
       C     : array (Chroma_Block) of Integer := [others => 0];
+      --  Where the levels of 4:2:2 video belong (8-305).
+      Order : constant array (Chroma_Block) of Chroma_Block := [0, 2, 1, 4, 6, 3, 5, 7];
    begin
-      if Chroma_Rows = 2 then
+      if Is_Raw or else Bypass_Transform then
+         for K in 1 .. Block.Count loop
+            Chroma_Coefficients
+              (First + 16 * (if Chroma_Rows = 2 then Block.Positions (K) else Order (Block.Positions (K)))) :=
+                Confined (Integer_64 (Block.Levels (K)));
+         end loop;
+      elsif Chroma_Rows = 2 then
          declare
             QP_C  : constant Natural := Plane_QP (P);
             Scale : constant Natural := Level_Scale_4x4 (List, QP_C mod 6, 0);
@@ -1458,10 +1554,9 @@ is
          end;
       else
          declare
-            --  Equations 8-305, 8-325 and 8-327 to 8-329.
+            --  Equations 8-325 and 8-327 to 8-329.
             QP_DC : constant Natural := Plane_QP (P) + 3;
             Scale : constant Natural := Level_Scale_4x4 (List, QP_DC mod 6, 0);
-            Order : constant array (Chroma_Block) of Chroma_Block := [0, 2, 1, 4, 6, 3, 5, 7];
             S, D, S_2, D_2 : Integer;
          begin
             for K in 1 .. Block.Count loop
@@ -1486,53 +1581,67 @@ is
       Chroma_Filled (8 * (P - 1) .. 8 * (P - 1) + 2 * Chroma_Rows - 1) := [others => True];
    end Keep_Chroma_DC;
 
-   procedure Read_Residual is
+   --  The part of residual_luma (7.3.5.3.1) for plane C.
+   procedure Read_Luma_Residual (C : Plane_Index) is
       Here    : Macroblock renames MBs (Address);
-      --  Whether the levels stay as they are, for Rebuild_SP.
-      Raw     : constant Boolean := Header.SP and then Here.Kind = Inter;
       Pattern : constant Natural := Here.Coded_Pattern;
+      Plain   : constant Boolean := Is_Raw or else Bypass_Transform;
       Is_Inter : constant Natural := Boolean'Pos (Here.Kind = Inter);
-      List    : constant Natural := 3 * Is_Inter;
-      Luma_QP : constant Natural := Here.QP + QP_Offset;
-      M       : constant Natural := Luma_QP mod 6;
+      --  The scaling lists of the plane (8.5.9).
+      List    : constant Natural := Colour + C + 3 * Is_Inter;
+      Large_List : constant Natural := 2 * (Colour + C) + Is_Inter;
+      Own_QP  : constant Natural := Component_QP (C);
+      M       : constant Natural := Own_QP mod 6;
+      Start   : constant Natural := 256 * C;
       B       : Block_Index;
+
+      procedure Note (B : Block_Index) is
+      begin
+         if C = 0 then
+            Here.Nonzero := Here.Nonzero or Shift_Left (Unsigned_16 (1), B);
+         end if;
+      end Note;
    begin
       if Here.Kind = Intra_16x16 then
-         Read_Luma (Luma_DC, 0);
+         Read_Luma (Luma_DC, C, 0);
          if Block.Count > 0 then
             declare
-               C : array (Block_Index) of Integer := [others => 0];
+               D : array (Block_Index) of Integer := [others => 0];
                S : array (Block_Index) of Integer;
                P, Q : Integer;
             begin
                for K in 1 .. Block.Count loop
-                  C (Scan_4x4 (Block.Positions (K))) := Block.Levels (K);
+                  D (Scan_4x4 (Block.Positions (K))) := Block.Levels (K);
                end loop;
                --  Equation 8-320.
-               for I in 0 .. 3 loop
-                  P := C (4 * I) + C (4 * I + 1);
-                  Q := C (4 * I + 2) + C (4 * I + 3);
-                  S (4 * I) := P + Q;
-                  S (4 * I + 1) := P - Q;
-                  P := C (4 * I) - C (4 * I + 1);
-                  Q := C (4 * I + 2) - C (4 * I + 3);
-                  S (4 * I + 2) := P - Q;
-                  S (4 * I + 3) := P + Q;
-               end loop;
-               for J in 0 .. 3 loop
-                  P := S (J) + S (4 + J);
-                  Q := S (8 + J) + S (12 + J);
-                  C (J) := P + Q;
-                  C (4 + J) := P - Q;
-                  P := S (J) - S (4 + J);
-                  Q := S (8 + J) - S (12 + J);
-                  C (8 + J) := P - Q;
-                  C (12 + J) := P + Q;
-               end loop;
+               if not Plain then
+                  for I in 0 .. 3 loop
+                     P := D (4 * I) + D (4 * I + 1);
+                     Q := D (4 * I + 2) + D (4 * I + 3);
+                     S (4 * I) := P + Q;
+                     S (4 * I + 1) := P - Q;
+                     P := D (4 * I) - D (4 * I + 1);
+                     Q := D (4 * I + 2) - D (4 * I + 3);
+                     S (4 * I + 2) := P - Q;
+                     S (4 * I + 3) := P + Q;
+                  end loop;
+                  for J in 0 .. 3 loop
+                     P := S (J) + S (4 + J);
+                     Q := S (8 + J) + S (12 + J);
+                     D (J) := P + Q;
+                     D (4 + J) := P - Q;
+                     P := S (J) - S (4 + J);
+                     Q := S (8 + J) - S (12 + J);
+                     D (8 + J) := P - Q;
+                     D (12 + J) := P + Q;
+                  end loop;
+               end if;
                for K in Block_Index loop
                   --  dcY is laid out as the blocks are (6.4.3 with Figure 6-10).
-                  Coefficients (16 * K) := Scaled (C (K), Level_Scale_4x4 (0, M, 0), Luma_QP, 6);
-                  Luma_Filled (K) := Coefficients (16 * K) /= 0;
+                  Coefficients (Start + 16 * K) :=
+                    (if Plain then Confined (Integer_64 (D (K)))
+                     else Scaled (D (K), Level_Scale_4x4 (List, M, 0), Own_QP, 6));
+                  Luma_Filled (16 * C + K) := Coefficients (Start + 16 * K) /= 0;
                end loop;
             end;
          end if;
@@ -1541,28 +1650,37 @@ is
          if (Pattern / 2 ** Q) mod 2 = 1 then
             if Here.Transform_8x8 then
                declare
-                  First : constant Natural := 64 * Q;
+                  First : constant Natural := Start + 64 * Q;
 
                   procedure Keep (Position : Natural; Level : Integer) is
                      Place : constant Natural := Scan_8x8 (Position);
                   begin
-                     Coefficients (First + Place) := Scaled (Level, Level_Scale_8x8 (Is_Inter, M, Place), Luma_QP, 6);
+                     Coefficients (First + Place) :=
+                       (if Plain then Confined (Integer_64 (Level))
+                        else Scaled (Level, Level_Scale_8x8 (Large_List, M, Place), Own_QP, 6));
                   end Keep;
 
                   Any : Boolean := False;
                begin
                   if Arithmetic then
-                     Read_Block (Engine, Luma_8x8, MB_Field, Block);
-                     for K in 1 .. Block.Count loop
-                        Keep (Block.Positions (K), Block.Levels (K));
-                     end loop;
-                     Any := True;
-                     for I in 0 .. 3 loop
-                        Here.Coded := Here.Coded or Shift_Left (1, Raster (4 * Q + I));
-                     end loop;
+                     if Full then
+                        Any := Is_Coded_8x8 (C, Q);
+                     else
+                        --  coded_block_flag is not sent and counts as 1.
+                        Any := True;
+                        for I in 0 .. 3 loop
+                           Here.Coded := Here.Coded or Shift_Left (1, Raster (4 * Q + I));
+                        end loop;
+                     end if;
+                     if Any then
+                        Read_Block (Engine, Category_In (C, Luma_8x8), MB_Field, Block);
+                        for K in 1 .. Block.Count loop
+                           Keep (Block.Positions (K), Block.Levels (K));
+                        end loop;
+                     end if;
                   else
                      for I in 0 .. 3 loop
-                        Read_Luma (Luma_4x4, Raster (4 * Q + I));
+                        Read_Luma (Luma_4x4, C, Raster (4 * Q + I));
                         for K in 1 .. Block.Count loop
                            Keep (4 * Block.Positions (K) + I, Block.Levels (K));
                         end loop;
@@ -1570,27 +1688,27 @@ is
                      end loop;
                   end if;
                   if Any then
-                     Luma_Filled (4 * Q) := True;
+                     Luma_Filled (16 * C + 4 * Q) := True;
                      for I in 0 .. 3 loop
-                        Here.Nonzero := Here.Nonzero or Shift_Left (Unsigned_16 (1), Raster (4 * Q + I));
+                        Note (Raster (4 * Q + I));
                      end loop;
                   end if;
                end;
             else
                for I in 0 .. 3 loop
                   B := Raster (4 * Q + I);
-                  Read_Luma ((if Here.Kind = Intra_16x16 then Luma_AC else Luma_4x4), B);
+                  Read_Luma ((if Here.Kind = Intra_16x16 then Luma_AC else Luma_4x4), C, B);
                   if Block.Count > 0 then
-                     Luma_Filled (B) := True;
-                     Here.Nonzero := Here.Nonzero or Shift_Left (Unsigned_16 (1), B);
+                     Luma_Filled (16 * C + B) := True;
+                     Note (B);
                      for K in 1 .. Block.Count loop
                         declare
                            Place : constant Block_Index :=
                              Scan_4x4 (Block.Positions (K) + (if Here.Kind = Intra_16x16 then 1 else 0));
                         begin
-                           Coefficients (16 * B + Place) :=
-                             (if Raw then Confined (Integer_64 (Block.Levels (K)))
-                              else Scaled (Block.Levels (K), Level_Scale_4x4 (List, M, Place), Luma_QP, 4));
+                           Coefficients (Start + 16 * B + Place) :=
+                             (if Plain then Confined (Integer_64 (Block.Levels (K)))
+                              else Scaled (Block.Levels (K), Level_Scale_4x4 (List, M, Place), Own_QP, 4));
                         end;
                      end loop;
                   end if;
@@ -1598,21 +1716,27 @@ is
             end if;
          end if;
       end loop;
+   end Read_Luma_Residual;
+
+   procedure Read_Residual is
+      Here    : Macroblock renames MBs (Address);
+      Plain   : constant Boolean := Is_Raw or else Bypass_Transform;
+      Pattern : constant Natural := Here.Coded_Pattern;
+      List    : constant Natural := (if Here.Kind = Inter then 3 else 0);
+   begin
+      for C in 0 .. Last_Luma loop
+         Read_Luma_Residual (C);
+      end loop;
 
       if Pattern >= 16 and then Chroma_Rows > 0 then
          for P in 1 .. 2 loop
             Block.Count := 0;
             if not Arithmetic then
-               Read_Block (Source, 2 * Chroma_Rows, 0, Block);
-            elsif Is_Coded (Chroma_DC, 32 + P, 32 + P, 32 + P, False, False) then
+               Read_Levels (2 * Chroma_Rows, 0);
+            elsif Is_Coded (Chroma_DC, 48 + P, 48 + P, 48 + P, False, False) then
                Read_Block (Engine, Chroma_DC, MB_Field, Block, Tall => Chroma_Rows = 4);
             end if;
-            if Raw then
-               for K in 1 .. Block.Count loop
-                  Chroma_Coefficients (128 * (P - 1) + 16 * Block.Positions (K)) :=
-                    Confined (Integer_64 (Block.Levels (K)));
-               end loop;
-            elsif Block.Count > 0 then
+            if Block.Count > 0 then
                Keep_Chroma_DC (P);
             end if;
          end loop;
@@ -1622,11 +1746,11 @@ is
             for Q in 0 .. 2 * Chroma_Rows - 1 loop
                Block.Count := 0;
                if not Arithmetic then
-                  Read_Block (Source, 15, Chroma_Total_Context (P, Q), Block);
-                  Here.Chroma (P, Q) := Total_Count (Block.Count);
+                  Read_Levels (15, Chroma_Total_Context (P, Q));
+                  Here.Totals (P, Q) := Total_Count (Block.Count);
                else
                   declare
-                     First : constant Natural := 8 + 8 * P;
+                     First : constant Natural := 16 * P;
                   begin
                      if Is_Coded (Chroma_AC, First + Q,
                                   First + (if Q mod 2 = 1 then Q - 1 else Left_Chroma (Q)),
@@ -1647,7 +1771,7 @@ is
                      for K in 1 .. Block.Count loop
                         Place := Scan_4x4 (Block.Positions (K) + 1);
                         Chroma_Coefficients (First + Place) :=
-                          (if Raw then Confined (Integer_64 (Block.Levels (K)))
+                          (if Plain then Confined (Integer_64 (Block.Levels (K)))
                            else Scaled (Block.Levels (K), Level_Scale_4x4 (List + P, QP_C mod 6, Place), QP_C, 4));
                      end loop;
                   end;
@@ -1660,40 +1784,91 @@ is
    function Luma_Place (X, Y : Natural) return Natural is
      (Place_Of (0) + Y * Luma_Stride + X);
 
-   procedure Add_Luma is
+   --  Turn the residual of a lossless macroblock into the sums that vertical or horizontal prediction from sample to
+   --  sample makes of it (8.5.15): Wide x High values from First, in 4x4 blocks or, for an 8x8 block, in raster order.
+   procedure Accumulate
+     (Values : in out Residual; First : Natural; Wide, High : Positive; Across : Boolean; In_Blocks : Boolean)
+   is
+      function Place (X, Y : Natural) return Natural is
+        (First + (if In_Blocks then 16 * ((Y / 4) * (Wide / 4) + X / 4) + (Y mod 4) * 4 + X mod 4 else Y * Wide + X));
+   begin
+      for Y in 0 .. High - 1 loop
+         for X in 0 .. Wide - 1 loop
+            if Across and then X > 0 then
+               Values (Place (X, Y)) := Values (Place (X, Y)) + Values (Place (X - 1, Y));
+            elsif not Across and then Y > 0 then
+               Values (Place (X, Y)) := Values (Place (X, Y)) + Values (Place (X, Y - 1));
+            end if;
+         end loop;
+      end loop;
+   end Accumulate;
+
+   --  Add the residual of 4x4 block B, or of 8x8 block B / 4, of plane C to the prediction.
+   procedure Add_Luma_Block (C : Plane_Index; B : Block_Index; Bypass : Boolean) is
+      Target : Sample_Array renames Data_Of (Pic.Planes (Colour + C)).all;
+      First  : constant Natural := 256 * C + 16 * B;
    begin
       if MBs (Address).Transform_8x8 then
-         for Q in Quarter_Index loop
-            if Luma_Filled (4 * Q) then
-               Add_8x8 (Coefficients, 64 * Q, Luma, Luma_Place (8 * (Q mod 2), (Q / 2) * 8), Luma_Stride, Depth);
-               Luma_Filled (4 * Q) := False;
+         declare
+            Place : constant Natural := Luma_Place (8 * ((B / 4) mod 2), (B / 8) * 8);
+         begin
+            if Bypass then
+               Add_Plain (Coefficients, First, 8, Target, Place, Luma_Stride, Depth_Of (C));
+            else
+               Add_8x8 (Coefficients, First, Target, Place, Luma_Stride, Depth_Of (C));
             end if;
-         end loop;
+         end;
+      elsif Bypass then
+         Add_Plain
+           (Coefficients, First, 4, Target, Luma_Place ((B mod 4) * 4, (B / 4) * 4), Luma_Stride, Depth_Of (C));
       else
+         Add_4x4 (Coefficients, First, Target, Luma_Place ((B mod 4) * 4, (B / 4) * 4), Luma_Stride, Depth_Of (C));
+      end if;
+      Luma_Filled (16 * C + B) := False;
+   end Add_Luma_Block;
+
+   procedure Add_Luma is
+      Bypass : constant Boolean := Bypass_Transform;
+   begin
+      for C in 0 .. Last_Luma loop
          for B in Block_Index loop
-            if Luma_Filled (B) then
-               Add_4x4 (Coefficients, 16 * B, Luma, Luma_Place ((B mod 4) * 4, (B / 4) * 4), Luma_Stride, Depth);
-               Luma_Filled (B) := False;
+            if Luma_Filled (16 * C + B) then
+               Add_Luma_Block (C, B, Bypass);
             end if;
          end loop;
-      end if;
+      end loop;
    end Add_Luma;
 
    procedure Add_Chroma is
+      Bypass : constant Boolean := Bypass_Transform;
+      P      : Plane_Index;
+      Place  : Natural;
    begin
       for B in Chroma_Filled'Range loop
          if Chroma_Filled (B) then
-            Add_4x4 (Chroma_Coefficients, 16 * B, Data_Of (Pic.Planes (1 + B / 8)).all,
-                     Place_Of (1 + B / 8) + ((B mod 8) / 2) * 4 * Chroma_Stride + 4 * (B mod 2), Chroma_Stride,
-                     Depth);
+            P := 1 + B / 8;
+            Place := Place_Of (P) + ((B mod 8) / 2) * 4 * Chroma_Stride + 4 * (B mod 2);
+            if Bypass then
+               Add_Plain (Chroma_Coefficients, 16 * B, 4, Data_Of (Pic.Planes (P)).all, Place, Chroma_Stride,
+                          Depth_Of (P));
+            else
+               Add_4x4 (Chroma_Coefficients, 16 * B, Data_Of (Pic.Planes (P)).all, Place, Chroma_Stride,
+                        Depth_Of (P));
+            end if;
             Chroma_Filled (B) := False;
          end if;
       end loop;
    end Add_Chroma;
 
-   --  8.6: the residual of an inter macroblock of an SP slice, whose levels were kept unscaled, joins the transformed
-   --  prediction in the picture; the sums are quantised with QS and replace it.
-   procedure Rebuild_SP is
+   --  8.6: the residual of an SI macroblock, or of an inter macroblock of an SP slice, whose levels were kept
+   --  unscaled, joins the transformed prediction in the picture; the sums are quantised with QS and replace it.
+   package Switching is
+      --  One 4x4 luma block, and all of chroma.
+      procedure Rebuild_Luma (B : Block_Index);
+      procedure Rebuild_Chroma;
+   end Switching;
+
+   package body Switching is
       type Small_Quantiser is array (Natural range 0 .. 5, Natural range 0 .. 2) of Positive;
       --  LevelScale2 (8-419).
       Quantiser : constant Small_Quantiser :=
@@ -1748,7 +1923,7 @@ is
       is
          Kind : constant Natural := Kind_Of (Place);
       begin
-         if Header.Switching then
+         if Header.Switching or else MBs (Address).SI then
             return Quantised (Value, QS, Kind) + Integer (Level);
          end if;
          return Quantised
@@ -1757,72 +1932,86 @@ is
             QS, Kind);
       end Joined;
 
-      Values  : Block_Values;
-      Luma_QP : constant Natural := MBs (Address).QP;
-   begin
-      for B in Block_Index loop
-         Take (Luma, Luma_Place ((B mod 4) * 4, (B / 4) * 4), Luma_Stride, Values);
+      procedure Rebuild_Luma (B : Block_Index) is
+         Values : Block_Values;
+      begin
+         Take (Data_Of (Pic.Planes (0)).all, Luma_Place ((B mod 4) * 4, (B / 4) * 4), Luma_Stride, Values);
          for K in Block_Index loop
             Coefficients (16 * B + K) :=
-              Scaled (Joined (Values (K), Coefficients (16 * B + K), 3, Luma_QP, Header.QS, K),
+              Scaled (Joined (Values (K), Coefficients (16 * B + K), 3, MBs (Address).QP, Header.QS, K),
                       Level_Scale_4x4 (3, Header.QS mod 6, K), Header.QS, 4);
          end loop;
-         Luma_Filled (B) := True;
-      end loop;
-      for P in 1 .. 2 loop
-         declare
-            Offset : constant Integer := (if P = 1 then PPS.Cb_Offset else PPS.Cr_Offset);
-            QP_C   : constant Natural := Plane_QP (P);
-            QS_C   : constant Natural := Chroma_QP (Header.QS, Offset, Depth);
-            Scale  : constant Natural := Level_Scale_4x4 (3 + P, QS_C mod 6, 0);
-            First  : constant Natural := 128 * (P - 1);
-            type Quad is array (Natural range 0 .. 3) of Integer_64;
-            D      : Quad;
+         Add_Luma_Block (0, B, Bypass => False);
+      end Rebuild_Luma;
 
-            function Turned (V : Quad) return Quad is
-              [V (0) + V (1) + V (2) + V (3), V (0) - V (1) + V (2) - V (3),
-               V (0) + V (1) - V (2) - V (3), V (0) - V (1) - V (2) + V (3)];
-         begin
-            for Q in Quad'Range loop
-               Take (Data_Of (Pic.Planes (P)).all, Place_Of (P) + (Q / 2) * 4 * Chroma_Stride + 4 * (Q mod 2),
-                     Chroma_Stride, Values);
-               D (Q) := Values (0);
-               for K in 1 .. 15 loop
-                  Chroma_Coefficients (First + 16 * Q + K) :=
-                    Scaled (Joined (Values (K), Chroma_Coefficients (First + 16 * Q + K), 3 + P, QP_C, QS_C, K),
-                            Level_Scale_4x4 (3 + P, QS_C mod 6, K), QS_C, 4);
+      procedure Rebuild_Chroma is
+         Values : Block_Values;
+      begin
+         for P in 1 .. 2 loop
+            declare
+               Offset : constant Integer := (if P = 1 then PPS.Cb_Offset else PPS.Cr_Offset);
+               QP_C   : constant Natural := Plane_QP (P);
+               QS_C   : constant Natural := Chroma_QP (Header.QS, Offset, 8);
+               Scale  : constant Natural := Level_Scale_4x4 (3 + P, QS_C mod 6, 0);
+               First  : constant Natural := 128 * (P - 1);
+               type Quad is array (Natural range 0 .. 3) of Integer_64;
+               D      : Quad;
+
+               function Turned (V : Quad) return Quad is
+                 [V (0) + V (1) + V (2) + V (3), V (0) - V (1) + V (2) - V (3),
+                  V (0) + V (1) - V (2) - V (3), V (0) - V (1) - V (2) + V (3)];
+            begin
+               for Q in Quad'Range loop
+                  Take (Data_Of (Pic.Planes (P)).all, Place_Of (P) + (Q / 2) * 4 * Chroma_Stride + 4 * (Q mod 2),
+                        Chroma_Stride, Values);
+                  D (Q) := Values (0);
+                  for K in 1 .. 15 loop
+                     Chroma_Coefficients (First + 16 * Q + K) :=
+                       Scaled (Joined (Values (K), Chroma_Coefficients (First + 16 * Q + K), 3 + P, QP_C, QS_C, K),
+                               Level_Scale_4x4 (3 + P, QS_C mod 6, K), QS_C, 4);
+                  end loop;
                end loop;
-            end loop;
-            D := Turned (D);
-            for Q in Quad'Range loop
-               declare
-                  Level : constant Integer_64 := Integer_64 (Chroma_Coefficients (First + 16 * Q));
-               begin
-                  D (Q) := Integer_64
-                    (if Header.Switching then Quantised (D (Q), QS_C, 0, 1) + Integer (Level)
-                     else Quantised
-                       (D (Q) + Floor_Shift (Level * Integer_64 (Level_Scale_4x4 (3 + P, QP_C mod 6, 0)) * 16
-                                             * 2 ** (QP_C / 6), 9), QS_C, 0, 1));
-               end;
-            end loop;
-            D := Turned (D);
-            for Q in Quad'Range loop
-               --  Equation 8-431, which switching pictures need as well.
-               Chroma_Coefficients (First + 16 * Q) :=
-                 Confined (Floor_Shift (D (Q) * Integer_64 (Scale) * 2 ** (QS_C / 6), 5));
-               Chroma_Filled (8 * (P - 1) + Q) := True;
-            end loop;
-         end;
+               D := Turned (D);
+               for Q in Quad'Range loop
+                  declare
+                     Level : constant Integer_64 := Integer_64 (Chroma_Coefficients (First + 16 * Q));
+                  begin
+                     D (Q) := Integer_64
+                       (if Header.Switching or else MBs (Address).SI
+                         then Quantised (D (Q), QS_C, 0, 1) + Integer (Level)
+                        else Quantised
+                          (D (Q) + Floor_Shift (Level * Integer_64 (Level_Scale_4x4 (3 + P, QP_C mod 6, 0)) * 16
+                                                * 2 ** (QP_C / 6), 9), QS_C, 0, 1));
+                  end;
+               end loop;
+               D := Turned (D);
+               for Q in Quad'Range loop
+                  --  Equation 8-431, which switching pictures need as well.
+                  Chroma_Coefficients (First + 16 * Q) :=
+                    Confined (Floor_Shift (D (Q) * Integer_64 (Scale) * 2 ** (QS_C / 6), 5));
+                  Chroma_Filled (8 * (P - 1) + Q) := True;
+               end loop;
+            end;
+         end loop;
+         Add_Chroma;
+      end Rebuild_Chroma;
+   end Switching;
+
+   procedure Rebuild_SP is
+   begin
+      for B in Block_Index loop
+         Switching.Rebuild_Luma (B);
       end loop;
-      Add_Luma;
-      Add_Chroma;
+      Switching.Rebuild_Chroma;
    end Rebuild_SP;
 
    ---------------------------------------------------------------------------------------------------------------
    --  Intra macroblocks (8.3).
 
    function Usable (There : Boolean; Other : Integer) return Boolean is
-     (There and then not (PPS.Constrained_Intra and then MBs (Other).Kind = Inter));
+     (There and then not (PPS.Constrained_Intra
+                          and then (MBs (Other).Kind = Inter
+                                    or else (MBs (Other).SI and then not MBs (Address).SI))));
 
    --  Whether all samples to the left of the upper or the lower half may be used. Lines of a frame macroblock
    --  next to a field pair belong to both of its macroblocks by turns.
@@ -1849,7 +2038,7 @@ is
          Usable_Mode := True;
          if Inside then
             Mode := Natural (Here.Intra_Modes (Inner));
-         elsif not Usable (There, Other) then
+         elsif not There or else (PPS.Constrained_Intra and then MBs (Other).Kind = Inter) then
             Usable_Mode := False;
          else
             Mode := Natural (MBs (Other).Intra_Modes (Outer));
@@ -1882,8 +2071,10 @@ is
       end loop;
    end Read_Intra_Modes;
 
-   procedure Reconstruct_NxN is
+   procedure Reconstruct_NxN (C : Plane_Index) is
       Here  : Macroblock renames MBs (Address);
+      Luma  : Sample_Array renames Data_Of (Pic.Planes (Colour + C)).all;
+      Bypass : constant Boolean := Bypass_Transform;
       Large : constant Boolean := Here.Transform_8x8;
       Size  : constant Positive := (if Large then 8 else 4);
       Edge  : Edge_Samples := [others => 128];
@@ -1937,14 +2128,15 @@ is
             if Large then
                Smooth_Edge (Edge, Left, Above, Corner);
             end if;
-            Predict_Directional (Mode, Size, Edge, Left, Above, Luma, P, Luma_Stride, Depth);
-            if Luma_Filled (Filled) then
-               if Large then
-                  Add_8x8 (Coefficients, 64 * I, Luma, P, Luma_Stride, Depth);
-               else
-                  Add_4x4 (Coefficients, 16 * B, Luma, P, Luma_Stride, Depth);
+            Predict_Directional (Mode, Size, Edge, Left, Above, Luma, P, Luma_Stride, Depth_Of (C));
+            if Here.SI then
+               Switching.Rebuild_Luma (B);
+            elsif Luma_Filled (16 * C + Filled) then
+               if Bypass and then Mode in 0 | 1 then
+                  Accumulate (Coefficients, 256 * C + 16 * Filled, Size, Size, Across => Mode = 1,
+                              In_Blocks => not Large);
                end if;
-               Luma_Filled (Filled) := False;
+               Add_Luma_Block (C, Filled, Bypass);
             end if;
          end;
       end loop;
@@ -1976,23 +2168,44 @@ is
          Bad ("intra prediction from samples that are not available");
          return;
       end if;
+      for C in 0 .. Last_Luma loop
+         if Here.Kind = Intra_16x16 then
+            Predict_Block (Luma_Mode, 16, 16, Left, Above, Data_Of (Pic.Planes (Colour + C)).all, Luma_Place (0, 0),
+                           Luma_Stride, Has_Lower_Left => Left, Depth => Depth_Of (C));
+            if Bypass_Transform and then Luma_Mode in Vertical | Horizontal then
+               Accumulate (Coefficients, 256 * C, 16, 16, Across => Luma_Mode = Horizontal, In_Blocks => True);
+               Luma_Filled (16 * C .. 16 * C + 15) := [others => True];
+            end if;
+         else
+            Reconstruct_NxN (C);
+         end if;
+      end loop;
       if Here.Kind = Intra_16x16 then
-         Predict_Block (Luma_Mode, 16, 16, Left, Above, Luma, Luma_Place (0, 0), Luma_Stride,
-                        Has_Lower_Left => Left, Depth => Depth);
          Add_Luma;
-      else
-         Reconstruct_NxN;
       end if;
-      for P in 1 .. Last_Plane loop
+      for P in 1 .. Last_Chroma loop
          Predict_Block (Chroma_Mode, 8, 4 * Chroma_Rows, (if Chroma_Mode = DC then Upper else Left), Above,
                         Data_Of (Pic.Planes (P)).all, Place_Of (P), Chroma_Stride, Has_Lower_Left => Lower,
-                        Depth => Depth);
+                        Depth => Depth_Of (P));
+         if Bypass_Transform and then Chroma_Mode in Vertical | Horizontal then
+            Accumulate (Chroma_Coefficients, 128 * (P - 1), 8, 4 * Chroma_Rows, Across => Chroma_Mode = Horizontal,
+                        In_Blocks => True);
+            Chroma_Filled (8 * (P - 1) .. 8 * (P - 1) + 2 * Chroma_Rows - 1) := [others => True];
+         end if;
       end loop;
-      Add_Chroma;
+      if Here.SI then
+         Switching.Rebuild_Chroma;
+      else
+         Add_Chroma;
+      end if;
    end Reconstruct_Intra_Blocks;
 
-   procedure Read_PCM is
+   --  Samples come from Source, which is the slice or its data partition B.
+   procedure Read_PCM (Source : in out Bit_Source) is
       Here : Macroblock renames MBs (Address);
+      Bits : constant Natural :=
+        256 * Codec.Active.Bit_Depth
+        + (if Full then 512 else 64 * Chroma_Rows) * Codec.Active.Chroma_Depth;
    begin
       if Arithmetic then
          Source.Position := Natural_64'Min (Source.Stop, Consumed (Engine, Source));
@@ -2000,26 +2213,27 @@ is
       if Source.Position mod 8 /= 0 then
          Skip (Source, Natural (8 - Source.Position mod 8));
       end if;
-      if Source.Stop - Source.Position < Natural_64 ((256 + 64 * Chroma_Rows) * Depth) then
+      if Source.Stop - Source.Position < Natural_64 (Bits) then
          Bad ("pcm samples run past the slice");
          return;
       end if;
-      for Y in 0 .. 15 loop
-         for X in 0 .. 15 loop
-            Luma (Luma_Place (X, Y)) := Sample (Read (Source, Depth));
+      for C in 0 .. Last_Luma loop
+         for Y in 0 .. 15 loop
+            for X in 0 .. 15 loop
+               Data_Of (Pic.Planes (Colour + C)) (Luma_Place (X, Y)) := Sample (Read (Source, Depth_Of (C)));
+            end loop;
          end loop;
       end loop;
-      for P in 1 .. Last_Plane loop
+      for P in 1 .. Last_Chroma loop
          for Y in 0 .. 4 * Chroma_Rows - 1 loop
             for X in 0 .. 7 loop
-               Data_Of (Pic.Planes (P)) (Place_Of (P) + Y * Chroma_Stride + X) := Sample (Read (Source, Depth));
+               Data_Of (Pic.Planes (P)) (Place_Of (P) + Y * Chroma_Stride + X) := Sample (Read (Source, Depth_Of (P)));
             end loop;
          end loop;
       end loop;
       Here.QP := 0;
       Here.Coded_Pattern := 47;
-      Here.Luma := [others => 16];
-      Here.Chroma := [others => [others => 16]];
+      Here.Totals := [others => [others => 16]];
       Here.Coded := Unsigned_64'Last;
       Changed_QP := False;
       if Arithmetic then
@@ -2087,12 +2301,18 @@ is
          return;
       elsif Kind = 25 then
          Here.Kind := Intra_PCM;
-         Read_PCM;
+         if not Header.Partitioned then
+            Read_PCM (Source);
+         elsif Parts (1).Present then
+            Read_PCM (Parts (1).Source);
+         else
+            Bad ("data partition is missing");
+         end if;
          return;
       end if;
       Here.Kind := (if Kind = 0 then Intra_NxN else Intra_16x16);
       if Kind = 0 then
-         if PPS.Transform_8x8 then
+         if PPS.Transform_8x8 and then not Here.SI then
             Read_Transform_Flag;
          end if;
          Read_Intra_Modes (Here.Transform_8x8);
@@ -2186,6 +2406,12 @@ is
       First_Intra : constant Natural :=
         (case Header.Kind is when I_Slice => 0, when P_Slice => 5, when B_Slice => 23);
    begin
+      if Header.SI then
+         Kind := Read_UE (Source, 26);
+         MBs (Address).SI := Kind = 0;
+         Read_Intra_Macroblock (Integer'Max (0, Kind - 1));
+         return;
+      end if;
       Kind := (if Arithmetic then Macroblock_Type_CABAC else Read_UE (Source, First_Intra + 25));
       if Kind >= First_Intra then
          Read_Intra_Macroblock (Kind - First_Intra);
@@ -2387,7 +2613,7 @@ begin
       if Source.Position mod 8 /= 0 then
          Skip (Source, Natural (8 - Source.Position mod 8));
       end if;
-      AVC_Entropy.Set_Contexts (Engine, Header.Init_Column, Natural'Max (0, Header.QP));
+      AVC_Entropy.Set_Contexts (Engine, Header.Init_Column, Natural'Max (0, Header.QP), Full);
       AVC_Entropy.Start (Engine, Source);
       Decode_Arithmetic;
    else
@@ -2396,6 +2622,6 @@ begin
    if Adaptive and then Serial mod 2 = 1 then
       Bad ("slice ends inside a pair of macroblocks");
    end if;
-   Codec.Next_MB := Serial;
+   Codec.Grids (Colour).Next_MB := Serial;
    Codec.Decoded_MBs := Codec.Decoded_MBs + Decoded;
 end Decode_Slice;

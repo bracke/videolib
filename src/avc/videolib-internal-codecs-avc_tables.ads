@@ -97,9 +97,32 @@ package Videolib.Internal.Codecs.AVC_Tables is
       N : Integer range -128 .. 127 := 0;
    end record;
 
-   subtype Context_Number is Natural range 0 .. 459;
+   subtype Context_Number is Natural range 0 .. 1_023;
    subtype Init_Column is Natural range 0 .. 3;
-   type Context_Table is array (Init_Column, Context_Number) of Context_Values;
+   subtype Listed_Context is Context_Number range 0 .. 459;
+   type Context_Table is array (Init_Column, Listed_Context) of Context_Values;
+
+   --  Tables 9-25 to 9-32, for the residuals of Cb and Cr in 4:4:4 video, repeat ranges of the contexts before
+   --  them: Count contexts from First are initialised as those from Model.
+   type Repeated_Range is record
+      First, Model : Context_Number;
+      Count        : Positive;
+   end record;
+   type Repeated_List is array (Positive range <>) of Repeated_Range;
+   Repeated_Contexts : constant Repeated_List :=
+     [(460, 85, 12), (472, 85, 12), (484, 105, 44), (528, 105, 44), (572, 166, 44), (616, 166, 44), (660, 402, 15),
+      (675, 436, 15), (690, 417, 9), (699, 451, 9), (708, 426, 10), (718, 402, 15), (733, 436, 15), (748, 417, 9),
+      (757, 451, 9), (766, 426, 10), (776, 277, 44), (820, 277, 44), (864, 338, 44), (908, 338, 44), (952, 227, 30),
+      (982, 227, 30)];
+
+   --  Table 9-33: coded_block_flag of 8x8 blocks, contexts 1012 .. 1015, which 1016 .. 1023 repeat twice.
+   First_Coded_8x8 : constant Context_Number := 1_012;
+   type Coded_8x8_Table is array (Init_Column, Natural range 0 .. 3) of Context_Values;
+   Coded_8x8_Contexts : constant Coded_8x8_Table :=
+     [[(-3, 70), (-8, 93), (-10, 90), (-30, 127)],
+      [(-3, 74), (-9, 92), (-8, 87), (-23, 126)],
+      [(-2, 73), (-12, 104), (-9, 91), (-31, 127)],
+      [(-5, 79), (-11, 104), (-11, 91), (-30, 127)]];
 
    Initial_Contexts : constant Context_Table :=
       [[(20, -15), (2, 54), (3, 74), (20, -15), (2, 54), (3, 74), (-28, 127), (-23, 104), (-6, 53), (-1, 54),

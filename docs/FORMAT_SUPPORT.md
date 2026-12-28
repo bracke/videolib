@@ -34,7 +34,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | ivf | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
-| avi | avc | Baseline, Main, Extended, High, High 10 and High 4:2:2 profiles: progressive and interlaced, 8 to 10 bits, gray, 4:2:0 and 4:2:2; CAVLC and CABAC, I, P, B and SP slices, slice groups, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420 and YUV422 of 8 or 16 bits, cropped as signalled |
+| avi | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | avi | pcm_audio | WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, A-law and mu-law (ITU-T G.711), and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib |
 | avi | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like |
 | avi | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; format tag 0x0055, chunks cut anywhere |
@@ -48,7 +48,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | ffv1 | RFC 9043 version 3 (micro_version 4 and later), 8-bit: YCbCr 4:2:0, 4:2:2, 4:4:4 and gray as YUV420_8, YUV422_8, YUV444_8 and Gray_8, RGB (JPEG 2000 RCT) as GBR_8; Golomb-Rice and both range coder transition tables, coded initial states, slices with or without CRCs, key and dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' |
 | matroska | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | matroska | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
-| matroska | avc | Baseline, Main, Extended, High, High 10 and High 4:2:2 profiles: progressive and interlaced, 8 to 10 bits, gray, 4:2:0 and 4:2:2; CAVLC and CABAC, I, P, B and SP slices, slice groups, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420 and YUV422 of 8 or 16 bits, cropped as signalled |
+| matroska | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | matroska | pcm_audio | A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and float samples; A_MS/ACM with the PCM formats of AVI |
 | matroska | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; A_AAC with CodecDelay and DiscardPadding applied |
 | matroska | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; A_MPEG/L3 with CodecDelay and DiscardPadding applied |
@@ -68,7 +68,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | mp4 | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | mp4 | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
-| mp4 | avc | Baseline, Main, Extended, High, High 10 and High 4:2:2 profiles: progressive and interlaced, 8 to 10 bits, gray, 4:2:0 and 4:2:2; CAVLC and CABAC, I, P, B and SP slices, slice groups, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420 and YUV422 of 8 or 16 bits, cropped as signalled |
+| mp4 | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | mp4 | pcm_audio | ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib |
 | mp4 | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
 | mp4 | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; mp4a with an MPEG audio object type, which also covers Layer II |
@@ -80,7 +80,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; dtsc, dtsh and dtsl, or mp4a with a DTS object type |
 | quicktime | raw_video | 'raw ' 24-bit RGB, rows padded to an even length |
 | quicktime | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
-| quicktime | avc | Baseline, Main, Extended, High, High 10 and High 4:2:2 profiles: progressive and interlaced, 8 to 10 bits, gray, 4:2:0 and 4:2:2; CAVLC and CABAC, I, P, B and SP slices, slice groups, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420 and YUV422 of 8 or 16 bits, cropped as signalled |
+| quicktime | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | quicktime | pcm_audio | sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order), alaw and ulaw (ITU-T G.711) via audiolib, 1 to 8 channels |
 | quicktime | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
 | quicktime | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; .mp3, or mp4a with an MPEG audio object type |
@@ -341,12 +341,15 @@ through `Videolib.Packets.Create`.
 
 - In the default build. `VIDEOLIB_AVC=disabled` leaves the decoder out, and AVC media are then refused with
   `Unsupported_Codec`. No patent licence comes with it: see docs/CODEC_REVIEW.md.
-- Video of the Baseline, Main, Extended, High, High 10 and High 4:2:2 profiles: I, P, B and SP slices, several
-  slices per picture, CAVLC and CABAC, every intra and inter prediction mode, weighted and direct prediction, 4x4 and
+- Video of the Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 Predictive and CAVLC 4:4:4 Intra
+  profiles: I, P, B, SP and SI slices, several slices per picture, data partitions, CAVLC and CABAC, every intra and inter prediction mode, weighted and direct prediction, 4x4 and
   8x8 transforms, scaling matrices, picture order types 0 to 2, short- and long-term references, list reordering,
   frame number gaps, deblocking, cropping, colour and aspect from the VUI, parameter sets that change in the stream.
-- 8, 9 and 10 bits, luma and chroma alike, as gray (4:0:0), 4:2:0 or 4:2:2. Frames have the formats `Gray_8`,
-  `YUV420_8` and `YUV422_8`, and above 8 bits `Gray_16`, `YUV420_16` and `YUV422_16` with their `Bit_Depth`.
+- 8 to 14 bits, as gray (4:0:0), 4:2:0, 4:2:2 or 4:4:4, the last also with its three planes coded apart. Frames have
+  the formats `Gray_8`, `YUV420_8`, `YUV422_8` and `YUV444_8`, and above 8 bits the `_16` ones with their `Bit_Depth`.
+  When luma and chroma have different depths, the frame has the deeper one and the other samples are shifted up to it.
+- RGB video is 4:4:4 with the identity matrix (planes G, B, R), which rendering and thumbnails draw as RGB.
+- Lossless coding (transform bypass), in every chroma format and depth.
 - Progressive and interlaced: field pictures, frame pictures and macroblock-adaptive frames, also mixed. Both fields of a
   frame leave as one frame with alternating rows, and `Interlaced` says that a part of it was coded as fields. videolib
   does not deinterlace.
@@ -354,9 +357,10 @@ through `Videolib.Packets.Create`.
   presentation order.
 - Slice groups of all seven map types (flexible macroblock ordering), and in the Baseline and Extended profiles slices
   in any order. Redundant slices are skipped; they do not stand in for lost ones.
-- Refused: data partitioning and SI slices, for which no conformance stream was found; 4:4:4, lossless coding,
-  more than 10 bits, and luma and chroma of different depths. This is no claim of
-  conformance to a full profile.
+- A slice whose data partition B or C is missing ends the decode with `Malformed`: nothing is concealed.
+- The scalable and multiview extensions (SVC, MVC) are not decoded; their base layer or view is.
+- The ITU publishes no stream with data partitions or SI slices. These rest on streams made with its reference encoder,
+  see docs/CONFORMANCE.md. This is no claim of conformance to a full profile.
 
 ### VP9 profile 0 (M15)
 

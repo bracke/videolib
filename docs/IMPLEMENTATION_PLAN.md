@@ -125,7 +125,7 @@ Ogg, Theora, MPEG transport/program streams, ASF/WMV, RealMedia and other QuickT
 | GIF | giflib animation subset, composited straight RGBA | Scripting, external content, invalid extension execution |
 | FFV1 | Version 3, 8-bit YCbCr 4:2:0/4:2:2/4:4:4, gray, RGB without alpha; Golomb-Rice and both specified range-coder modes, slices and CRC when signaled | v0/v1, v2, >8-bit, alpha, other unsupported parameter sets; reject before decode |
 | VP8 | Version 0 bitstream, key/inter frames, 8-bit 4:2:0 progressive, all mandatory frame reconstruction tools | Other bitstream versions until conformance established; alpha side streams |
-| AVC/H.264 | Constrained Baseline, Main and High **restricted subset**, and by owner decision 2026-12-27 interlaced coding, 9 and 10 bits, gray and 4:2:2 (High 10, High 4:2:2), FMO/ASO, redundant and SP slices, level up to 4.1 subject to resource limits; I/P/B, CAVLC/CABAC, multiple slices, 4x4/8x8, IDR, DPB, POC, weighted prediction and deblock | Data partitioning, SI slices, separate color planes, >10-bit, 4:4:4, SVC/MVC, unsupported extensions; report precise restrictions rather than full-profile conformance |
+| AVC/H.264 | Constrained Baseline, Main and High **restricted subset**, and by owner decision 2026-12-27 interlaced coding, 9 and 10 bits, gray and 4:2:2 (High 10, High 4:2:2), FMO/ASO, redundant and SP slices, and by owner decision 2026-12-28 4:4:4 with common or separate planes, up to 14 bits, lossless coding, data partitioning and SI slices, level up to 4.1 subject to resource limits; I/P/B, CAVLC/CABAC, multiple slices, 4x4/8x8, IDR, DPB, POC, weighted prediction and deblock | SVC/MVC, unsupported extensions; report precise restrictions rather than full-profile conformance |
 | MPEG-1 video | Progressive I/P/B, 8-bit 4:2:0, common sequence and picture headers, matrices, slices, motion and VLC | Other stream types, unsupported extensions |
 | MPEG-2 video | Main Profile/Main Level, progressive 8-bit 4:2:0 I/P/B subset; frame pictures, supported progressive repetition/timing | Field pictures, interlaced sequences, scalable profiles, unsupported chroma and extension tools |
 | VP9 | Profile 0 8-bit 4:2:0, key/inter/intra-only, reference refresh, hidden/visible frames, show_existing_frame, tile parsing, segmentation, transforms, loop filter, superframes | Profiles 1–3, high depth, alpha and unsupported bindings |
@@ -616,8 +616,10 @@ Acceptance:
 - M13-06: MP4/MOV and Matroska AVC, both framing forms, config changes, signed ctts, seek across GOP and exact timestamps.
 - M13-07: independent conformance streams for every claimed category, malformed CABAC/CAVLC and DPB bombs, deterministic fuzz, cancellation and memory bounds. No claim of full H.264 profile compliance.
 - M13-08: field pictures, frame and field pictures mixed, and macroblock-adaptive frames: independent conformance streams exact; field pairs in one packet or two; files, seeks and thumbnails.
-- M13-09: 9 and 10 bits, 4:2:2 and gray: independent conformance streams exact; files, seeks and thumbnails; other depths and 4:4:4 refused.
-- M13-10: slice groups of every map type, slices in any order and SP slices: independent conformance streams exact; redundant slices skipped; data partitions and SI slices refused.
+- M13-09: 9 and 10 bits, 4:2:2 and gray: independent conformance streams exact; files, seeks and thumbnails.
+- M13-10: slice groups of every map type, slices in any order and SP slices: independent conformance streams exact; redundant slices skipped.
+- M13-11: 4:4:4 with common and separate planes, RGB, 11 to 14 bits, luma and chroma of different depths, lossless coding: committed streams of independent encoders exact; files, seeks, thumbnails and drawing.
+- M13-12: data partitions, SI and switching SP slices: committed streams of the ITU's encoder exact; a lost partition is reported.
 
 ### M14 — MPEG-1 and MPEG-2 video
 

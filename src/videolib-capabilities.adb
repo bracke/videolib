@@ -87,12 +87,13 @@ package body Videolib.Capabilities is
               & " range coder transition tables, coded initial states, slices with or without CRCs, key and"
               & " dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1'",
             when AVC =>
-              "Baseline, Main, Extended, High, High 10 and High 4:2:2 profiles: progressive and interlaced, 8 to 10"
-              & " bits, gray, 4:2:0 and 4:2:2; CAVLC and CABAC, I, P, B and SP slices,"
-              & " slice groups, weighted and direct prediction, 8x8 transform and scaling matrices,"
+              "Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive"
+              & " and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded"
+              & " apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices,"
+              & " slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices,"
               & " long-term references,"
-              & " frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420"
-              & " and YUV422 of 8 or 16 bits, cropped as signalled",
+              & " frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420,"
+              & " YUV422 and YUV444 of 8 or 16 bits, cropped as signalled",
             when PCM_Audio =>
               (case Kind is
                   when Matroska =>

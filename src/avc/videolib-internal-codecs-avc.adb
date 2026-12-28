@@ -47,9 +47,14 @@ package body Videolib.Internal.Codecs.AVC is
    function Pixels_Of (P : Plane) return Pixel_Access is (P.Data);
    function Deep_Of (P : Plane) return Deep_Access is (P.Deep);
 
+   --  The planes that are coded apart.
+   function Last_Apart (Sequence : Sequence_Parameters) return Plane_Index is
+     (if Sequence.Separate_Planes then 2 else 0);
+
    type Reference_Lists is array (List_Id, Reference_Index) of Reference_Picture;
 
-   --  Decode the macroblocks of one slice into the current picture; Codec.Next_MB is where it ends.
+   --  Decode the macroblocks of one slice into the current picture; Next_MB of its grid is where it ends.
+   --  Parts are the other partitions of a slice in data partitions.
    generic
       with package Samples is new AVC_Samples (<>);
       type Sample_Access is access all Samples.Sample_Array;
@@ -59,6 +64,7 @@ package body Videolib.Internal.Codecs.AVC is
       Source : in out Bit_Source;
       Header : Slice_Header;
       Lists  : Reference_Lists;
+      Parts  : in out Partition_Set;
       Result : out Outcome);
 
    procedure Decode_Slice
@@ -66,36 +72,39 @@ package body Videolib.Internal.Codecs.AVC is
       Source : in out Bit_Source;
       Header : Slice_Header;
       Lists  : Reference_Lists;
+      Parts  : in out Partition_Set;
       Result : out Outcome) is separate;
 
    procedure Decode_Pixel_Slice is new Decode_Slice (AVC_Planes.Pixel_Samples, Pixel_Access, Pixels_Of);
    procedure Decode_Deep_Slice is new Decode_Slice (AVC_Planes.Deep_Samples, Deep_Access, Deep_Of);
 
-   --  Filter the edges of macroblocks First .. Last of a row of the current picture (8.7). Those before First
+   --  Filter the edges of macroblocks First .. Last of a row of the current picture (8.7), or of its plane Colour
+   --  when the planes are coded apart. Those before First
    --  must be done, and in the row above those up to Last + 1.
    generic
       with package Samples is new AVC_Samples (<>);
       type Sample_Access is access all Samples.Sample_Array;
       with function Data_Of (P : Plane) return Sample_Access;
-   procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural);
+   procedure Deblock_Row_Of (Codec : AVC_Decoder; Colour : Plane_Index; Row, First, Last : Natural);
 
-   procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural) is separate;
+   procedure Deblock_Row_Of
+     (Codec : AVC_Decoder; Colour : Plane_Index; Row, First, Last : Natural) is separate;
 
    procedure Deblock_Pixels is new Deblock_Row_Of (AVC_Planes.Pixel_Samples, Pixel_Access, Pixels_Of);
    procedure Deblock_Deep is new Deblock_Row_Of (AVC_Planes.Deep_Samples, Deep_Access, Deep_Of);
 
-   procedure Deblock_Row (Codec : AVC_Decoder; Row, First, Last : Natural) is
+   procedure Deblock_Row (Codec : AVC_Decoder; Colour : Plane_Index; Row, First, Last : Natural) is
    begin
-      if Codec.Active.Bit_Depth = 8 then
-         Deblock_Pixels (Codec, Row, First, Last);
+      if Is_Deep (Codec.Active) then
+         Deblock_Deep (Codec, Colour, Row, First, Last);
       else
-         Deblock_Deep (Codec, Row, First, Last);
+         Deblock_Pixels (Codec, Colour, Row, First, Last);
       end if;
    end Deblock_Row;
 
-   --  Filter the whole picture, on the worker tasks when there are any. The rows follow each other at a
-   --  distance of one macroblock, which gives the order that clause 8.7 asks for.
-   procedure Deblock_Picture (Codec : AVC_Decoder) is
+   --  Filter the whole picture, or its plane Colour, on the worker tasks when there are any. The rows follow each
+   --  other at a distance of one macroblock, which gives the order that clause 8.7 asks for.
+   procedure Deblock_Picture (Codec : AVC_Decoder; Colour : Plane_Index) is
       use type Worker_Pools.Pool_Access;
       Width : constant Positive := Codec.Active.Width_MBs;
       --  Rows of macroblocks of the field, or of pairs in an adaptive frame.
@@ -103,11 +112,11 @@ package body Videolib.Internal.Codecs.AVC is
         Codec.Active.Height_MBs / (if Codec.Header.Field or else Codec.Header.Adaptive then 2 else 1);
       Step  : constant := 8;
    begin
-      if (for all MB of Codec.Macroblocks.all => MB.Filter = 1) then
+      if (for all MB of Codec.Grids (Colour).Macroblocks.all => MB.Filter = 1) then
          return;
       elsif Codec.Workers = null or else Worker_Pools.Helpers (Codec.Workers.all) = 0 then
          for Row in 0 .. Rows - 1 loop
-            Deblock_Row (Codec, Row, 0, Width - 1);
+            Deblock_Row (Codec, Colour, Row, 0, Width - 1);
          end loop;
          return;
       end if;
@@ -128,7 +137,7 @@ package body Videolib.Internal.Codecs.AVC is
                if Part > 0 and then Above < Natural'Min (Last + 2, Width) then
                   Worker_Pools.Wait (Filtered, Part - 1, Natural'Min (Last + 2, Width), Above);
                end if;
-               Deblock_Row (Codec, Part, First, Last);
+               Deblock_Row (Codec, Colour, Part, First, Last);
                Worker_Pools.Publish (Filtered, Part, Last + 1);
                First := Last + 1;
             end loop;
@@ -183,7 +192,9 @@ package body Videolib.Internal.Codecs.AVC is
          Free (P.Data);
          Free (P.Deep);
       end loop;
-      Free (Pic.Motions);
+      for M of Pic.Motions loop
+         Free (M);
+      end loop;
       if Pic.Bytes > 0 then
          Memory_Budget.Release (Codec.Account, Pic.Bytes);
       end if;
@@ -192,8 +203,10 @@ package body Videolib.Internal.Codecs.AVC is
 
    procedure Release_Grids (Codec : in out AVC_Decoder) is
    begin
-      Free (Codec.Macroblocks);
-      Free (Codec.Contexts);
+      for Grid of Codec.Grids loop
+         Free (Grid.Macroblocks);
+         Free (Grid.Contexts);
+      end loop;
       Free (Codec.Groups);
       if Codec.Grid_Bytes > 0 then
          Memory_Budget.Release (Codec.Account, Codec.Grid_Bytes);
@@ -210,8 +223,8 @@ package body Videolib.Internal.Codecs.AVC is
       end loop;
       Codec.Current := No_Picture;
       Codec.Pending := No_Picture;
+      Codec.Held := False;
       Codec.Slices := 0;
-      Codec.Next_MB := 0;
       Codec.Decoded_MBs := 0;
       Codec.Started := False;
       Codec.Open_Start := False;
@@ -244,11 +257,13 @@ package body Videolib.Internal.Codecs.AVC is
          Memory_Budget.Release (Codec.Account, Codec.Table_Bytes);
       end if;
       Codec.Table_Bytes := 0;
-      Free (Codec.RBSP);
-      if Codec.RBSP_Bytes > 0 then
-         Memory_Budget.Release (Codec.Account, Codec.RBSP_Bytes);
-      end if;
-      Codec.RBSP_Bytes := 0;
+      for Id in Payload_Id loop
+         Free (Codec.RBSP (Id));
+         if Codec.RBSP_Bytes (Id) > 0 then
+            Memory_Budget.Release (Codec.Account, Codec.RBSP_Bytes (Id));
+         end if;
+      end loop;
+      Codec.RBSP_Bytes := [others => 0];
       Codec.Active := (others => <>);
    end Release_Storage;
 
@@ -257,15 +272,18 @@ package body Videolib.Internal.Codecs.AVC is
       Pic    : Picture renames Codec.Pool (Index);
       MBs    : constant Positive := Codec.Active.Width_MBs * Codec.Active.Height_MBs;
       Stride : constant Positive := Codec.Active.Width_MBs * 16;
-      Deep   : constant Boolean := Codec.Active.Bit_Depth > 8;
+      Deep   : constant Boolean := Is_Deep (Codec.Active);
+      Full   : constant Boolean := Is_Full (Codec.Active);
       --  Samples of a macroblock in each chroma plane.
-      Chroma : constant Natural := (case Codec.Active.Chroma_Format is when 0 => 0, when 1 => 64, when 2 => 128);
+      Chroma : constant Natural :=
+        (if Full then 256 else (case Codec.Active.Chroma_Format is when 1 => 64, when 2 => 128, when others => 0));
       Bytes  : constant Byte_Count :=
         Byte_Count (MBs) * (Byte_Count (256 + 2 * Chroma) * (if Deep then 2 else 1)
-                            + Byte_Count (Motion'Max_Size_In_Storage_Elements));
+                            + Byte_Count (Motion'Max_Size_In_Storage_Elements)
+                              * Byte_Count (Last_Apart (Codec.Active) + 1));
    begin
       Status := Ok;
-      if Pic.Motions /= null then
+      if Pic.Motions (0) /= null then
          return;
       end if;
       Memory_Budget.Reserve (Codec.Account, Bytes, Status);
@@ -277,7 +295,7 @@ package body Videolib.Internal.Codecs.AVC is
          declare
             Size : constant Natural := MBs * (if P = 0 then 256 else Chroma);
          begin
-            Pic.Planes (P).Stride := (if P = 0 then Stride else Stride / 2);
+            Pic.Planes (P).Stride := (if P = 0 or else Full then Stride else Stride / 2);
             if Size = 0 then
                null;
             elsif Deep then
@@ -291,7 +309,9 @@ package body Videolib.Internal.Codecs.AVC is
             end if;
          end;
       end loop;
-      Pic.Motions := new Motion_Array (0 .. MBs - 1);
+      for P in 0 .. Last_Apart (Codec.Active) loop
+         Pic.Motions (P) := new Motion_Array (0 .. MBs - 1);
+      end loop;
    exception
       when Storage_Error =>
          Free_Picture (Codec, Index);
@@ -315,13 +335,18 @@ package body Videolib.Internal.Codecs.AVC is
       Storage : Buffers.Shared_Buffer;
       Visible_Width  : constant Positive := SPS.Width_MBs * 16 - SPS.Crop_Left - SPS.Crop_Right;
       Visible_Height : constant Positive := SPS.Height_MBs * 16 - SPS.Crop_Top - SPS.Crop_Bottom;
+      Deep           : constant Boolean := Is_Deep (SPS);
+      --  A frame has one depth: the samples of a plane that has fewer bits are shifted up.
+      Depth          : constant Positive := Integer'Max (SPS.Bit_Depth, SPS.Chroma_Depth);
    begin
       Compute_Layout
-        ((case SPS.Chroma_Format is
-             when 0 => (if SPS.Bit_Depth = 8 then Gray_8 else Gray_16),
-             when 1 => YUV_Format (1, 1, SPS.Bit_Depth > 8),
-             when 2 => YUV_Format (1, 0, SPS.Bit_Depth > 8)),
-         Visible_Width, Visible_Height, SPS.Bit_Depth, Output_Alignment, Output, Status);
+        ((if Is_Full (SPS) then YUV_Format (0, 0, Deep)
+          else
+            (case SPS.Chroma_Format is
+                when 1      => YUV_Format (1, 1, Deep),
+                when 2      => YUV_Format (1, 0, Deep),
+                when others => (if Deep then Gray_16 else Gray_8))),
+         Visible_Width, Visible_Height, Depth, Output_Alignment, Output, Status);
       if Status /= Ok then
          return;
       end if;
@@ -336,8 +361,10 @@ package body Videolib.Internal.Codecs.AVC is
             declare
                Source : Plane renames Pic.Planes (P);
                O      : constant Plane_Layout := Output.Planes (Plane_Number (P + 1));
-               Scale  : constant Positive := (if P = 0 then 1 else 2);
-               Down   : constant Positive := (if P = 0 or else SPS.Chroma_Format = 2 then 1 else 2);
+               Scale  : constant Positive := (if P = 0 or else Is_Full (SPS) then 1 else 2);
+               Down   : constant Positive := (if P > 0 and then SPS.Chroma_Format = 1 then 2 else 1);
+               Up     : constant Natural := Depth - (if P = 0 then SPS.Bit_Depth else SPS.Chroma_Depth);
+               Value  : Unsigned_16;
             begin
                for Row in 0 .. O.Height - 1 loop
                   declare
@@ -345,15 +372,15 @@ package body Videolib.Internal.Codecs.AVC is
                      From : constant Natural :=
                        (Row + SPS.Crop_Top / Down) * Source.Stride + SPS.Crop_Left / Scale;
                   begin
-                     if SPS.Bit_Depth = 8 then
+                     if not Deep then
                         Copy_Row (Source.Data (From .. From + O.Width - 1),
                                   Target (To .. To + Byte_Offset (O.Width) - 1));
                      else
                         for X in 0 .. O.Width - 1 loop
-                           Target (To + 2 * Byte_Offset (X)) :=
-                             Ada.Streams.Stream_Element (Source.Deep (From + X) and 255);
+                           Value := Shift_Left (Source.Deep (From + X), Up);
+                           Target (To + 2 * Byte_Offset (X)) := Ada.Streams.Stream_Element (Value and 255);
                            Target (To + 2 * Byte_Offset (X) + 1) :=
-                             Ada.Streams.Stream_Element (Shift_Right (Source.Deep (From + X), 8));
+                             Ada.Streams.Stream_Element (Shift_Right (Value, 8));
                         end loop;
                      end if;
                   end;
@@ -976,9 +1003,11 @@ package body Videolib.Internal.Codecs.AVC is
          Fail (Env, Status, Codec_Bad_Bitstream, "more reference frames than the limit allows", Over_Limit);
          return;
       end if;
-      if Codec.Macroblocks = null or else Next.Width_MBs /= Codec.Active.Width_MBs
+      if Codec.Grids (0).Macroblocks = null or else Next.Width_MBs /= Codec.Active.Width_MBs
         or else Next.Height_MBs /= Codec.Active.Height_MBs or else Next.Bit_Depth /= Codec.Active.Bit_Depth
         or else Next.Chroma_Format /= Codec.Active.Chroma_Format
+        or else Next.Chroma_Depth /= Codec.Active.Chroma_Depth
+        or else Next.Separate_Planes /= Codec.Active.Separate_Planes
       then
          Output_All (Codec, Env, Sink, Status);
          if Status /= Ok then
@@ -990,17 +1019,20 @@ package body Videolib.Internal.Codecs.AVC is
          Release_Grids (Codec);
          declare
             Bytes : constant Byte_Count :=
-              Byte_Count (MBs) * Byte_Count (Macroblock'Max_Size_In_Storage_Elements
-                                             + Coding_Context'Max_Size_In_Storage_Elements
-                                             + Slice_Group'Max_Size_In_Storage_Elements);
+              Byte_Count (MBs)
+              * Byte_Count ((Macroblock'Max_Size_In_Storage_Elements + Coding_Context'Max_Size_In_Storage_Elements)
+                            * (Last_Apart (Next) + 1)
+                            + Slice_Group'Max_Size_In_Storage_Elements);
          begin
             Memory_Budget.Reserve (Codec.Account, Bytes, Status);
             if Status /= Ok then
                return;
             end if;
             Codec.Grid_Bytes := Bytes;
-            Codec.Macroblocks := new Macroblock_Array (0 .. MBs - 1);
-            Codec.Contexts := new Context_Array (0 .. MBs - 1);
+            for P in 0 .. Last_Apart (Next) loop
+               Codec.Grids (P).Macroblocks := new Macroblock_Array (0 .. MBs - 1);
+               Codec.Grids (P).Contexts := new Context_Array (0 .. MBs - 1);
+            end loop;
             Codec.Groups := new Group_Map (0 .. MBs - 1);
          exception
             when Storage_Error =>
@@ -1156,7 +1188,7 @@ package body Videolib.Internal.Codecs.AVC is
       Work_Budget.Charge
         (Env.Work,
          Natural_64 (Codec.Active.Width_MBs) * Natural_64 (Codec.Active.Height_MBs)
-         * (if Header.Field then 384 else 768),
+         * (if Header.Field then 384 else 768) * (if Is_Full (Codec.Active) then 2 else 1),
          Status);
       if Status /= Ok then
          return;
@@ -1210,15 +1242,17 @@ package body Videolib.Internal.Codecs.AVC is
       Number_Frames (Codec, Header.Frame_Num);
       Codec.Header := Header;
       Codec.Slices := 0;
-      Codec.Next_MB := 0;
       Codec.Decoded_MBs := 0;
       --  The rows of a field alternate with those of the other one in every array of macroblocks.
-      for Row in 0 .. Codec.Active.Height_MBs - 1 loop
-         if not Header.Field or else Row mod 2 = Own then
-            for Column in 0 .. Codec.Active.Width_MBs - 1 loop
-               Codec.Macroblocks (Row * Codec.Active.Width_MBs + Column).Slice := 0;
-            end loop;
-         end if;
+      for P in 0 .. Last_Apart (Codec.Active) loop
+         Codec.Grids (P).Next_MB := 0;
+         for Row in 0 .. Codec.Active.Height_MBs - 1 loop
+            if not Header.Field or else Row mod 2 = Own then
+               for Column in 0 .. Codec.Active.Width_MBs - 1 loop
+                  Codec.Grids (P).Macroblocks (Row * Codec.Active.Width_MBs + Column).Slice := 0;
+               end loop;
+            end if;
+         end loop;
       end loop;
       Codec.Started := True;
    end Start_Picture;
@@ -1251,13 +1285,16 @@ package body Videolib.Internal.Codecs.AVC is
       else
          if Codec.Decoded_MBs
            /= Codec.Active.Width_MBs * Codec.Active.Height_MBs / (if H.Field then 2 else 1)
+              * (Last_Apart (Codec.Active) + 1)
          then
             Abandon_Picture (Codec);
             Fail (Env, Status, Codec_Bad_Bitstream, "picture without all of its macroblocks");
             return;
          end if;
-         Deblock_Picture (Codec);
-         if H.Adaptive and then (for some Item of Codec.Macroblocks.all => Item.Field) then
+         for P in 0 .. Last_Apart (Codec.Active) loop
+            Deblock_Picture (Codec, P);
+         end loop;
+         if H.Adaptive and then (for some Item of Codec.Grids (0).Macroblocks.all => Item.Field) then
             Pic.Interlaced := True;
          end if;
       end if;
@@ -1346,9 +1383,33 @@ package body Videolib.Internal.Codecs.AVC is
       Header : Slice_Header;
       Result : Outcome;
       Lists  : Reference_Lists;
+
+      --  Read slice_id after the header, and find out which of the partitions held belong to it (7.3.2.9).
+      procedure Match_Partitions is
+         PPS   : Picture_Parameters renames Codec.Picture_Sets (Header.Picture_Set);
+         Slice : constant Natural := Read_UE (Source);
+      begin
+         if Source.Failed or else PPS.Arithmetic or else Codec.Sequences (PPS.Sequence).Profile /= 88 then
+            Result := Failure (Malformed, "invalid data partition");
+            return;
+         end if;
+         for P of Codec.Partitions loop
+            if P.Present then
+               P.Present := Read_UE (P.Source) = Slice;
+               if PPS.Redundant_Present and then Read_UE (P.Source, 127) > 0 then
+                  P.Present := False;
+               end if;
+               P.Present := P.Present and then not P.Source.Failed;
+            end if;
+         end loop;
+      end Match_Partitions;
    begin
       Parse_Slice_Header
         (Source, Kind = 5, Idc, Codec.Sequences.all, Codec.Picture_Sets.all, Header, Result);
+      if Result.Kind = Fine and then Kind = 2 and then not Header.Redundant then
+         Header.Partitioned := True;
+         Match_Partitions;
+      end if;
       if Result.Kind /= Fine then
          Fail (Env, Status, Result);
          return;
@@ -1373,8 +1434,9 @@ package body Videolib.Internal.Codecs.AVC is
       Status := Ok;
       if Codec.Dropping then
          return;
-      elsif Codec.Active.Profile not in 66 | 88
-        and then Header.First_MB * (if Header.Adaptive then 2 else 1) /= Codec.Next_MB
+      elsif Codec.Active.Profile not in 66 | 88 | 44 | 244
+        and then Header.First_MB * (if Header.Adaptive then 2 else 1)
+          /= Codec.Grids (Header.Colour_Plane).Next_MB
       then
          Fail (Env, Status, Codec_Bad_Bitstream, "a slice is missing or out of order");
          return;
@@ -1389,10 +1451,10 @@ package body Videolib.Internal.Codecs.AVC is
          Prepare_Groups (Codec, Header, Result);
       end if;
       if Result.Kind = Fine then
-         if Codec.Active.Bit_Depth = 8 then
-            Decode_Pixel_Slice (Codec, Source, Header, Lists, Result);
+         if Is_Deep (Codec.Active) then
+            Decode_Deep_Slice (Codec, Source, Header, Lists, Codec.Partitions, Result);
          else
-            Decode_Deep_Slice (Codec, Source, Header, Lists, Result);
+            Decode_Pixel_Slice (Codec, Source, Header, Lists, Codec.Partitions, Result);
          end if;
       end if;
       Fail (Env, Status, Result);
@@ -1401,10 +1463,11 @@ package body Videolib.Internal.Codecs.AVC is
    ---------------------------------------------------------------------------------------------------------------
    --  NAL units.
 
-   --  Copy the NAL unit payload Data (First .. Last) without emulation prevention bytes (7.3.1).
+   --  Copy the NAL unit payload Data without emulation prevention bytes (7.3.1) to the payload buffer Id.
    procedure Extract_RBSP
      (Codec       : in out AVC_Decoder;
       Data        : Byte_Array;
+      Id          : Payload_Id;
       Source      : out Bit_Source;
       Status      : out Status_Code)
    is
@@ -1413,21 +1476,21 @@ package body Videolib.Internal.Codecs.AVC is
       Size   : Byte_Offset := 0;
    begin
       Status := Ok;
-      if Codec.RBSP = null or else Codec.RBSP'Length < Byte_Offset (Needed) then
-         Free (Codec.RBSP);
-         if Codec.RBSP_Bytes > 0 then
-            Memory_Budget.Release (Codec.Account, Codec.RBSP_Bytes);
+      if Codec.RBSP (Id) = null or else Codec.RBSP (Id)'Length < Byte_Offset (Needed) then
+         Free (Codec.RBSP (Id));
+         if Codec.RBSP_Bytes (Id) > 0 then
+            Memory_Budget.Release (Codec.Account, Codec.RBSP_Bytes (Id));
          end if;
-         Codec.RBSP_Bytes := 0;
+         Codec.RBSP_Bytes (Id) := 0;
          Memory_Budget.Reserve (Codec.Account, Needed * 5 / 4, Status);
          if Status /= Ok then
             return;
          end if;
-         Codec.RBSP_Bytes := Needed * 5 / 4;
-         Codec.RBSP := new Byte_Array (1 .. Byte_Offset (Codec.RBSP_Bytes));
+         Codec.RBSP_Bytes (Id) := Needed * 5 / 4;
+         Codec.RBSP (Id) := new Byte_Array (1 .. Byte_Offset (Codec.RBSP_Bytes (Id)));
       end if;
       declare
-         Target : Byte_Array renames Codec.RBSP.all;
+         Target : Byte_Array renames Codec.RBSP (Id).all;
       begin
          for B of Data loop
             if Zeros >= 2 and then B = 3 then
@@ -1440,11 +1503,11 @@ package body Videolib.Internal.Codecs.AVC is
          end loop;
          Target (Size + 1 .. Size + AVC_Syntax.Padding) := [others => 0];
       end;
-      Source := AVC_Syntax.Open (Codec.RBSP, 1, Byte_Count (Size));
+      Source := AVC_Syntax.Open (Codec.RBSP (Id), 1, Byte_Count (Size));
    exception
       when Storage_Error =>
-         Memory_Budget.Release (Codec.Account, Codec.RBSP_Bytes);
-         Codec.RBSP_Bytes := 0;
+         Memory_Budget.Release (Codec.Account, Codec.RBSP_Bytes (Id));
+         Codec.RBSP_Bytes (Id) := 0;
          Status := Out_Of_Memory;
    end Extract_RBSP;
 
@@ -1482,6 +1545,22 @@ package body Videolib.Internal.Codecs.AVC is
          Status := Out_Of_Memory;
    end Keep_Explicit_Map;
 
+   --  Decode the slice whose partition A waits: its other partitions have arrived or are not there.
+   procedure Decode_Held
+     (Codec  : in out AVC_Decoder;
+      Env    : in out Environment;
+      Sink   : in out Frame_Sink'Class;
+      Status : out Status_Code)
+   is
+      Source : Bit_Source := Codec.Held_Source;
+   begin
+      Status := Ok;
+      if Codec.Held then
+         Codec.Held := False;
+         Decode_Slice_Unit (Codec, Env, Source, 2, Codec.Held_Idc, Codec.Held_Info, Sink, Status);
+      end if;
+   end Decode_Held;
+
    --  Handle one NAL unit with its header byte.
    procedure Decode_Unit
      (Codec  : in out AVC_Decoder;
@@ -1501,17 +1580,30 @@ package body Videolib.Internal.Codecs.AVC is
       if Head >= 128 then
          Fail (Env, Status, Codec_Bad_Bitstream, "NAL unit with its forbidden bit set");
          return;
-      elsif Kind in 2 .. 4 then
-         Fail (Env, Status, Codec_Unsupported_Tool, "data partitioning", Unsupported_Feature);
-         return;
-      elsif Kind not in 1 | 5 | 7 | 8 then
+      elsif Kind in 3 .. 4 then
+         --  Partitions of a slice whose partition A is missing are of no use.
+         if Codec.Held and then not Codec.Partitions (Kind - 2).Present then
+            Extract_RBSP
+              (Codec, Data (Data'First + 1 .. Data'Last), Kind - 2, Codec.Partitions (Kind - 2).Source, Status);
+            Codec.Partitions (Kind - 2).Present := Status = Ok;
+         end if;
          return;
       end if;
-      Extract_RBSP (Codec, Data (Data'First + 1 .. Data'Last), Source, Status);
+      Decode_Held (Codec, Env, Sink, Status);
+      if Status /= Ok or else Kind not in 1 | 2 | 5 | 7 | 8 then
+         return;
+      end if;
+      Extract_RBSP (Codec, Data (Data'First + 1 .. Data'Last), 0, Source, Status);
       if Status /= Ok then
          return;
       end if;
       case Kind is
+         when 2 =>
+            Codec.Held := True;
+            Codec.Held_Idc := Idc;
+            Codec.Held_Info := Info;
+            Codec.Held_Source := Source;
+            Codec.Partitions := [others => (others => <>)];
          when 7 =>
             declare
                Item : Sequence_Parameters;
@@ -1526,7 +1618,7 @@ package body Videolib.Internal.Codecs.AVC is
             declare
                Item : Picture_Parameters;
             begin
-               Parse_PPS (Source, Item, Result);
+               Parse_PPS (Source, Codec.Sequences.all, Item, Result);
                if Result.Kind = Fine then
                   Keep_Explicit_Map (Codec, Source, Item, Status);
                   if Status /= Ok then
@@ -1775,6 +1867,10 @@ package body Videolib.Internal.Codecs.AVC is
       else
          Decode_Prefixed (Codec, Env, Payload.Data (First .. Last), Prefix, Info, Sink, Status);
       end if;
+      if Status = Ok then
+         Decode_Held (Codec, Env, Sink, Status);
+      end if;
+      Codec.Held := False;
       if Status = Ok and then Codec.Current /= No_Picture then
          Finish_Picture (Codec, Env, Sink, Status);
       end if;

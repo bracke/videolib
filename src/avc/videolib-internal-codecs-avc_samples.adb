@@ -127,6 +127,24 @@ package body Videolib.Internal.Codecs.AVC_Samples is
       end loop;
    end Add_8x8;
 
+   procedure Add_Plain
+     (Blocks : in out Residual; From : Natural; Size : Positive; Plane : in out Sample_Array; At_Sample : Natural;
+      Stride : Positive; Depth : Positive)
+   is
+      Limit : constant Coefficient := Coefficient (Top (Depth));
+   begin
+      for Y in 0 .. Size - 1 loop
+         for X in 0 .. Size - 1 loop
+            declare
+               To : Sample renames Plane (At_Sample + Y * Stride + X);
+            begin
+               To := Clip (Coefficient (To) + Blocks (From + Y * Size + X), Limit);
+            end;
+         end loop;
+      end loop;
+      Blocks (From .. From + Size * Size - 1) := [others => 0];
+   end Add_Plain;
+
    ---------------------------------------------------------------------------------------------------------------
    --  Intra prediction.
 

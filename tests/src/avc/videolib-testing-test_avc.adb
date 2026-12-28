@@ -3,12 +3,14 @@ with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
+with Ada.Strings.Fixed;
 with Ada.Unchecked_Deallocation;
 with GNAT.MD5;
 with Imagelib;
 with Interfaces;
 with Videolib.Capabilities;
 with Videolib.Decoders;
+with Videolib.Diagnostics;
 with Videolib.Frames;
 with Videolib.Limits;
 with Videolib.Metadata;
@@ -23,6 +25,7 @@ with Videolib.Timestamps;
 with Videolib.Tracks;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
+with Videolib_Fixtures.AVC;
 with Videolib_Fixtures.AVI;
 with Videolib_Fixtures.External;
 with Videolib_Fixtures.Interop;
@@ -183,11 +186,13 @@ package body Videolib.Testing.Test_AVC is
       Value := Value - 1;
    end Read_Code;
 
-   --  What tells the pictures of a Baseline or Extended stream apart, whose slices may come in any order: the
+   --  What tells the pictures of a stream apart whose slices may come in any order (a Baseline or Extended one) or
+   --  belong to planes that are coded apart: the
    --  lengths of frame_num and pic_order_cnt_lsb, and whether a slice says that it belongs to a field, from its
    --  sequence parameter set.
    type Order_Fields is record
       Any_Order   : Boolean := False;
+      Apart       : Boolean := False;
       Number_Bits : Natural := 0;
       Count_Bits  : Natural := 0;
       Has_Fields  : Boolean := False;
@@ -201,6 +206,21 @@ package body Videolib.Testing.Test_AVC is
          Result.Any_Order := Set (Set'First + 1) in 66 | 88;
          Head.Place := 25;
          Read_Code (Head, Value);
+         if Set (Set'First + 1) in 100 | 110 | 122 | 244 | 44 then
+            Read_Code (Head, Value);
+            if Value = 3 then
+               Result.Apart := Head.Bits (Head.Place) = '1';
+               Head.Place := Head.Place + 1;
+            end if;
+            if not Result.Apart then
+               return;
+            end if;
+            --  The depths, qpprime_y_zero_transform_bypass_flag and the absent scaling matrix.
+            Read_Code (Head, Value);
+            Read_Code (Head, Value);
+            Head.Place := Head.Place + 2;
+            Result.Any_Order := True;
+         end if;
          Read_Code (Head, Value);
          Result.Number_Bits := Value + 4;
          Read_Code (Head, Value);
@@ -234,7 +254,7 @@ package body Videolib.Testing.Test_AVC is
       for I in 1 .. 3 loop
          Read_Code (Head, Value);
       end loop;
-      Head.Place := Head.Place + Fields.Number_Bits;
+      Head.Place := Head.Place + (if Fields.Apart then 2 else 0) + Fields.Number_Bits;
       if Fields.Has_Fields then
          --  field_pic_flag and bottom_field_flag.
          Head.Place := Head.Place + (if Head.Bits (Head.Place) = '1' then 2 else 1);
@@ -254,7 +274,7 @@ package body Videolib.Testing.Test_AVC is
          Read_Code (Head, Value);
       end loop;
       return Boolean'Image (Natural (Slice (Slice'First)) / 32 = 0) & Kind_Of (Slice (Slice'First))'Image & " "
-        & Head.Bits (Head.Place .. Count_Place (Slice, Fields) - 1);
+        & Head.Bits (Head.Place + (if Fields.Apart then 2 else 0) .. Count_Place (Slice, Fields) - 1);
    end Picture_Key;
 
    --  Split a byte stream of one-picture access units: after a slice, a new one starts at the first of the units
@@ -288,7 +308,7 @@ package body Videolib.Testing.Test_AVC is
          begin
             if Seen
               and then (Kind in 6 .. 9 | 14 .. 18
-                        or else (Kind in 1 | 5 and then Unit'Length > 1
+                        or else (Kind in 1 | 2 | 5 and then Unit'Length > 1
                                  and then (if Fields.Any_Order
                                            then Ada.Strings.Unbounded."/=" (Key, Picture_Key (Unit, Fields))
                                            else Unit (Unit'First + 1) >= 128)))
@@ -297,7 +317,7 @@ package body Videolib.Testing.Test_AVC is
             end if;
             if Kind = 7 then
                Fields := Fields_Of (Unit);
-            elsif Kind in 1 | 5 and then Fields.Any_Order then
+            elsif Kind in 1 | 2 | 5 and then Fields.Any_Order then
                Key := Ada.Strings.Unbounded.To_Unbounded_String (Picture_Key (Unit, Fields));
             end if;
             if Kind in 1 .. 5 then
@@ -317,12 +337,13 @@ package body Videolib.Testing.Test_AVC is
    procedure Free is new Ada.Unchecked_Deallocation (Byte_Array, Bytes_Access);
 
    --  Split a corpus stream; the largest does not fit on the stack.
-   procedure Split_File (Name : String; Units : out Data_Vectors.Vector; Infos : out Info_Vectors.Vector) is
+   procedure Split_File
+     (Name : String; Units : out Data_Vectors.Vector; Infos : out Info_Vectors.Vector; Folder : String := Corpus) is
       File : Ada.Streams.Stream_IO.File_Type;
       Data : Bytes_Access;
       Last : Byte_Offset;
    begin
-      Ada.Streams.Stream_IO.Open (File, Ada.Streams.Stream_IO.In_File, Corpus & "/" & Name);
+      Ada.Streams.Stream_IO.Open (File, Ada.Streams.Stream_IO.In_File, Folder & "/" & Name);
       Data := new Byte_Array (1 .. Byte_Offset (Ada.Streams.Stream_IO.Size (File)));
       Ada.Streams.Stream_IO.Read (File, Data.all, Last);
       Ada.Streams.Stream_IO.Close (File);
@@ -395,6 +416,8 @@ package body Videolib.Testing.Test_AVC is
       All_MD5 : String (1 .. 32) := [others => ' '];
       Live    : Byte_Count := 0;
       Peak    : Byte_Count := 0;
+      --  Frames with a part that was coded as fields.
+      Woven   : Natural := 0;
    end record;
 
    --  Decode access units From .. To; unit I has the time I. The frames a packet gives are taken at once.
@@ -415,6 +438,7 @@ package body Videolib.Testing.Test_AVC is
             exit when S /= Ok;
             R.Digests.Append (MD5_Of (Context, F));
             R.Times.Append (Frames.Info (F).PTS.Value);
+            R.Woven := R.Woven + Boolean'Pos (Frames.Info (F).Interlaced);
          end loop;
       end Take;
    begin
@@ -640,6 +664,7 @@ package body Videolib.Testing.Test_AVC is
       Chroma      : Natural := 1;
       Luma_Depth  : Natural := 0;
       Colour_Depth : Natural := 0;
+      Apart       : Boolean := False;
       Bypass      : Boolean := False;
       Num_Bits    : Natural := 0;
       POC_Type    : Natural := 0;
@@ -680,7 +705,7 @@ package body Videolib.Testing.Test_AVC is
       if Item.Profile in 100 | 110 | 122 | 244 then
          UE (W, Item.Chroma);
          if Item.Chroma = 3 then
-            Put (W, 0, 1);
+            Put (W, (if Item.Apart then 1 else 0), 1);
          end if;
          UE (W, Item.Luma_Depth);
          UE (W, Item.Colour_Depth);
@@ -795,7 +820,7 @@ package body Videolib.Testing.Test_AVC is
    end PPS;
 
    ------------------------------------------------------------------------------------------------------------
-   --  M13-10: redundant slices, and what stays refused.
+   --  M13-10: redundant slices.
 
    Baseline_Stream : constant String := "BA_MW_D.264";
 
@@ -896,40 +921,281 @@ package body Videolib.Testing.Test_AVC is
       end;
    end Redundant_Slices;
 
-   --  Data partitions and SI slices are refused at their packet, without a frame.
-   procedure Refused_Tools (T : in out AUnit.Test_Cases.Test_Case'Class) is
+   ------------------------------------------------------------------------------------------------------------
+   --  M13-11 and M13-12: the committed streams of tests/fixtures/avc/ (docs/TESTING.md).
+
+   Samples : constant String := "fixtures/avc";
+
+   function Sample_Units (Name : String) return Data_Vectors.Vector is
+      Units : Data_Vectors.Vector;
+      Infos : Info_Vectors.Vector;
+   begin
+      Split_File (Name, Units, Infos, Samples);
+      return Units;
+   end Sample_Units;
+
+   Switching_Words : constant Name_List := [new String'("partitions"), new String'("avc_si"), new String'("switching")];
+
+   --  Every stream whose name is of the kind asked for, against its oracle, on one worker and on four.
+   procedure Check_Samples (Partitions_Or_Switching : Boolean; Want : Positive) is
+      Count : Natural := 0;
+   begin
+      for Item of Videolib_Fixtures.AVC.Cases loop
+         if Partitions_Or_Switching
+           = (for some Word of Switching_Words =>
+                Ada.Strings.Fixed.Index (Item.Name.all, Word.all) > 0)
+         then
+            Count := Count + 1;
+            for Workers in 1 .. 4 loop
+               if Workers in 1 | 4 then
+                  declare
+                     Units : constant Data_Vectors.Vector := Sample_Units (Item.Name.all);
+                     R     : constant Outcome := Decode (Units, 1, Units.Last_Index, Workers);
+                  begin
+                     Check_Status (R.Status, Ok, Item.Name.all & ": decode");
+                     Check (Natural (R.Digests.Length) = Videolib_Fixtures.AVC.Frames,
+                            Item.Name.all & ": pictures" & R.Digests.Length'Image);
+                     Check (R.All_MD5 = Item.Pictures.all, Item.Name.all & ": differs from its oracle, on"
+                            & Workers'Image & " workers");
+                     Check (R.Live = 0, Item.Name.all & ": memory left");
+                     Check ((R.Woven > 0) = Item.Woven,
+                            Item.Name.all & ": frames with fields" & R.Woven'Image);
+                  end;
+               end if;
+            end loop;
+         end if;
+      end loop;
+      Check (Count = Want, "streams:" & Count'Image);
+   end Check_Samples;
+
+   procedure Full_Chroma_And_Lossless (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Samples (Partitions_Or_Switching => False, Want => 15);
+   end Full_Chroma_And_Lossless;
+
+   procedure Partitions_And_Switching (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Samples (Partitions_Or_Switching => True, Want => 5);
+   end Partitions_And_Switching;
+
+   --  A NAL unit with its payload bits From .. From + Cut - 1 (counted from 1) replaced by Bits.
+   function Edited (Data : Byte_Array; From, Cut : Natural; Bits : String) return Byte_Array is
+      Source : String (1 .. 8 * Data'Length);
+      Last   : Natural := 0;
+      Zeros  : Natural := 0;
+      Result : Bit_Writer;
+
+      procedure Copy (Text : String) is
+      begin
+         for C of Text loop
+            Put (Result, (if C = '1' then 1 else 0), 1);
+         end loop;
+      end Copy;
+   begin
+      for B of Data (Data'First + 1 .. Data'Last) loop
+         if Zeros >= 2 and then B = 3 then
+            Zeros := 0;
+         else
+            Zeros := (if B = 0 then Zeros + 1 else 0);
+            for I in reverse 0 .. 7 loop
+               Last := Last + 1;
+               Source (Last) := (if (Natural (B) / 2 ** I) mod 2 = 1 then '1' else '0');
+            end loop;
+         end if;
+      end loop;
+      --  Unit adds the stop bit again.
+      while Source (Last) = '0' loop
+         Last := Last - 1;
+      end loop;
+      Copy (Source (1 .. From - 1));
+      Copy (Bits);
+      Copy (Source (From + Cut .. Last - 1));
+      return Unit (Result, Natural (Data (Data'First)));
+   end Edited;
+
+   --  A gray stream with every slice sent for each of three planes that are coded apart: each plane is the gray one.
+   procedure Planes_Apart (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Units, Tripled : Data_Vectors.Vector;
+
+      type Plane_List is array (Videolib.Pixel_Formats.Plane_Number range <>) of Data_Vectors.Vector;
+
+      --  The planes of every picture.
+      procedure Decode_Planes (Data : Data_Vectors.Vector; Planes : out Plane_List; Label : String) is
+         D : Decoders.Decoder;
+         S : Status_Code;
+
+         procedure Take is
+            F : Frames.Frame;
+            R : Status_Code;
+         begin
+            loop
+               Decoders.Receive (D, F, R);
+               exit when R /= Ok;
+               for P in Planes'Range loop
+                  declare
+                     Layout : constant Videolib.Pixel_Formats.Plane_Layout := Frames.Info (F).Layout.Planes (P);
+                     Bytes  : Byte_Array (1 .. Byte_Offset (Layout.Width * Layout.Height));
+                  begin
+                     Frames.Copy_Plane (F, P, Bytes, Byte_Count (Layout.Width), R);
+                     Check_Status (R, Ok, Label & ": plane");
+                     Planes (P).Append (Bytes);
+                  end;
+               end loop;
+            end loop;
+         end Take;
+      begin
+         Decoders.Configure (D, AVC_Track, MP4, Defaults, S);
+         for I in 1 .. Data.Last_Index loop
+            Decoders.Submit (D, Packet_Of (Data (I), Tick (I)), S);
+            Check_Status (S, Ok, Label & ": packet" & I'Image
+                          & (if S = Ok then ""
+                             else " " & Videolib.Diagnostics.Detail_Text (Decoders.Diagnostics (D).Items (1))));
+            Take;
+         end loop;
+         Decoders.Drain (D, S);
+         Take;
+         Decoders.Close (D);
+      end Decode_Planes;
+
+      Gray   : Plane_List (1 .. 1);
+      Colour : Plane_List (1 .. 3);
+      use type Data_Vectors.Vector;
+   begin
+      Units := Sample_Units ("avc_gray_mbaff_cavlc.264");
+      for Item of Units loop
+         declare
+            B    : Videolib_Fixtures.Builder;
+            List : constant Data_Vectors.Vector := Units_Of (Item);
+
+            --  The slices of plane P, with its colour_plane_id after the first three fields.
+            procedure Add_Plane (P : Natural) is
+            begin
+               for U of List loop
+                  if Kind_Of (U (U'First)) in 1 | 5 then
+                     declare
+                        Head  : Head_Reader := Open_Head (U);
+                        Value : Natural;
+                     begin
+                        for I in 1 .. 3 loop
+                           Read_Code (Head, Value);
+                        end loop;
+                        B.Bytes (Start_Code);
+                        B.Bytes (Edited (U, Head.Place, 0,
+                                         [(if P = 2 then '1' else '0'), (if P = 1 then '1' else '0')]));
+                     end;
+                  end if;
+               end loop;
+            end Add_Plane;
+         begin
+            for U of List loop
+               if Kind_Of (U (U'First)) = 7 then
+                  --  After the level and the number 0: chroma_format_idc 0 becomes 3 with the flag.
+                  B.Bytes (Start_Code);
+                  declare
+                     Set : Byte_Array := Edited (U, 26, 1, "001001");
+                  begin
+                     Set (Set'First + 1) := 244;
+                     B.Bytes (Set);
+                  end;
+               elsif Kind_Of (U (U'First)) not in 1 | 5 then
+                  B.Bytes (Start_Code);
+                  B.Bytes (U);
+               end if;
+            end loop;
+            for P in 0 .. 2 loop
+               Add_Plane (P);
+            end loop;
+            Tripled.Append (Videolib_Fixtures.To_Array (B));
+         end;
+      end loop;
+      Decode_Planes (Units, Gray, "gray");
+      Decode_Planes (Tripled, Colour, "planes apart");
+      Check (Gray (1).Last_Index = Videolib_Fixtures.AVC.Frames, "pictures" & Gray (1).Last_Index'Image);
+      for P in Colour'Range loop
+         Check (Colour (P) = Gray (1), "plane" & P'Image & " is the gray picture");
+      end loop;
+   end Planes_Apart;
+
+   --  A stream with a data partition lost: its packet is refused, whichever partition it is.
+   procedure Lost_Partitions (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
 
-      procedure Refused (Slice : Byte_Array; Label : String) is
-         B     : Videolib_Fixtures.Builder;
-         Units : Data_Vectors.Vector;
+      procedure Lose (Name : String; Kind : Positive) is
+         Units : Data_Vectors.Vector := Sample_Units (Name);
+         Lost  : Boolean := False;
       begin
-         B.Bytes (Start_Code);
-         B.Bytes (SPS ((Profile => 88, Constraints => 0, others => <>)));
-         B.Bytes (Start_Code);
-         B.Bytes (PPS ((others => <>)));
-         B.Bytes (Start_Code);
-         B.Bytes (Slice);
-         Units.Append (Videolib_Fixtures.To_Array (B));
+         for I in 2 .. Units.Last_Index loop
+            declare
+               B : Videolib_Fixtures.Builder;
+            begin
+               for U of Units_Of (Units (I)) loop
+                  if not Lost and then Kind_Of (U (U'First)) = Kind then
+                     Lost := True;
+                  else
+                     B.Bytes (Start_Code);
+                     B.Bytes (U);
+                  end if;
+               end loop;
+               Units.Replace_Element (I, Videolib_Fixtures.To_Array (B));
+            end;
+         end loop;
+         Check (Lost, Name & ": there is a partition to lose");
          declare
-            R : constant Outcome := Decode (Units, 1, 1);
+            R : constant Outcome := Decode (Units, 1, Units.Last_Index);
          begin
-            Check_Status (R.Status, Unsupported_Feature, Label);
-            Check (R.Digests.Is_Empty and then R.Live = 0, Label & ": no frame and no memory left");
+            Check_Status (R.Status, Malformed, Name & " without a unit of type" & Kind'Image);
+            Check (R.Live = 0, "memory left");
          end;
-      end Refused;
-
-      Head : Bit_Writer;
+      end Lose;
    begin
-      UE (Head, 0);
-      UE (Head, 4);
-      UE (Head, 0);
-      Put (Head, 0, 16);
-      Refused (Unit (Head, 16#65#), "SI slice");
-      for Kind in 2 .. 4 loop
-         Refused (Unit (Head, 16#60# + Kind), "data partition of type" & Kind'Image);
+      Lose ("avc_partitions.264", 2);
+      Lose ("avc_partitions.264", 3);
+      Lose ("avc_partitions.264", 4);
+      Lose ("avc_si_partitions.264", 3);
+   end Lost_Partitions;
+
+   --  RGB video, drawn: the pixels are the source's.
+   procedure RGB_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package Source renames Videolib_Fixtures.AVC;
+      Units  : constant Data_Vectors.Vector := Sample_Units ("avc_rgb_lossless.264");
+      Raw    : constant Byte_Array := Source.Raw_Frames (Source.Green_First);
+      Size   : constant Byte_Offset := Source.Width * Source.Height;
+      D      : Decoders.Decoder;
+      F      : Frames.Frame;
+      S      : Status_Code;
+      Image  : Imagelib.Image;
+      Wrong  : Natural := 0;
+   begin
+      Decoders.Configure (D, AVC_Track, MP4, Defaults, S);
+      for I in 1 .. Units.Last_Index loop
+         Decoders.Submit (D, Packet_Of (Units (I), Tick (I)), S);
+         Decoders.Receive (D, F, S);
+         exit when S = Ok;
       end loop;
-   end Refused_Tools;
+      Check_Status (S, Ok, "the first picture");
+      declare
+         Report : Videolib.Rendering.Render_Report;
+      begin
+         Videolib.Rendering.Render (F, Image, Report, S);
+      end;
+      Check_Status (S, Ok, "drawn");
+      Check (Image.Width = Source.Width and then Image.Height = Source.Height, "size of the drawing");
+      for I in 0 .. Natural (Size) - 1 loop
+         --  The source has the planes green, blue and red.
+         if Natural (Image.Pixels.Element (4 * I)) /= Natural (Raw (Raw'First + 2 * Size + Byte_Offset (I)))
+           or else Natural (Image.Pixels.Element (4 * I + 1)) /= Natural (Raw (Raw'First + Byte_Offset (I)))
+           or else Natural (Image.Pixels.Element (4 * I + 2)) /= Natural (Raw (Raw'First + Size + Byte_Offset (I)))
+         then
+            Wrong := Wrong + 1;
+         end if;
+      end loop;
+      Check (Wrong = 0, "pixels that differ from the source:" & Wrong'Image);
+      Decoders.Close (D);
+   end RGB_Pictures;
 
    --  An AVCDecoderConfigurationRecord (ISO/IEC 14496-15, 5.3.3).
    function Configuration (Sequence, Picture : Byte_Array; Length_Size : Positive := 4) return Byte_Array is
@@ -992,14 +1258,15 @@ package body Videolib.Testing.Test_AVC is
       Sequence ((Profile => 122, Chroma => 2, others => <>), Ok, "4:2:2");
       Sequence ((Profile => 122, Chroma => 2, Luma_Depth => 2, Colour_Depth => 2, Progressive => False,
                  others => <>), Ok, "interlaced 4:2:2 of 10 bits");
-      Sequence ((Profile => 110, Luma_Depth => 3, Colour_Depth => 3, others => <>), Unsupported_Feature, "11 bits");
-      Sequence ((Profile => 110, Luma_Depth => 2, Colour_Depth => 0, others => <>), Unsupported_Feature,
-                "luma deeper than chroma");
-      Sequence ((Profile => 244, Chroma => 3, others => <>), Unsupported_Feature, "4:4:4");
+      Sequence ((Profile => 110, Luma_Depth => 3, Colour_Depth => 3, others => <>), Ok, "11 bits");
+      Sequence ((Profile => 244, Luma_Depth => 6, Colour_Depth => 6, others => <>), Ok, "14 bits");
+      Sequence ((Profile => 110, Luma_Depth => 2, Colour_Depth => 0, others => <>), Ok, "luma deeper than chroma");
+      Sequence ((Profile => 244, Chroma => 3, others => <>), Ok, "4:4:4");
+      Sequence ((Profile => 244, Chroma => 3, Apart => True, others => <>), Ok, "4:4:4 with planes coded apart");
       Sequence ((Profile => 100, Chroma => 0, others => <>), Ok, "gray");
       Sequence ((Profile => 100, Chroma => 0, Luma_Depth => 2, Colour_Depth => 0, others => <>), Ok,
                 "gray of 10 bits, whose chroma depth does not count");
-      Sequence ((Profile => 244, Bypass => True, others => <>), Unsupported_Feature, "lossless bypass");
+      Sequence ((Profile => 244, Bypass => True, others => <>), Ok, "lossless coding");
       Sequence ((Profile => 77, Constraints => 0, Progressive => False, others => <>), Ok,
                 "interlaced coding");
       Sequence ((Profile => 99, others => <>), Unsupported_Feature, "unknown profile");
@@ -1020,7 +1287,8 @@ package body Videolib.Testing.Test_AVC is
       Picture ((Sequence => 32, others => <>), Malformed, "sequence number 32 in a picture set");
       Picture ((List_0 => 32, others => <>), Malformed, "33 active references");
       Picture ((Bi_Mode => 3, others => <>), Malformed, "bi-prediction mode 3");
-      Picture ((QP => -39, others => <>), Malformed, "quantiser below that of 10-bit video");
+      Picture ((QP => -62, others => <>), Ok, "the lowest quantiser of 14-bit video");
+      Picture ((QP => -63, others => <>), Malformed, "quantiser below that of 14-bit video");
       Picture ((Chroma_QP => 13, others => <>), Malformed, "chroma quantiser offset 13");
 
       --  Every truncation of a record fails cleanly, and every single-bit error gives a status.
@@ -1108,8 +1376,8 @@ package body Videolib.Testing.Test_AVC is
          Check_Status (First_Status ([0, 0], Packets.Length_Prefixed_4), Malformed, "a length cut short");
          Check_Status (First_Status ([1, 2, 3, 4], Packets.Annex_B), Malformed, "no start code");
          Check_Status (First_Status ([0, 0, 1, 16#E5#, 1], Packets.Annex_B), Malformed, "forbidden bit");
-         Check_Status (First_Status ([0, 0, 1, 16#62#, 1], Packets.Annex_B), Unsupported_Feature,
-                       "data partitioning");
+         Check_Status (First_Status ([0, 0, 1, 16#62#, 1], Packets.Annex_B), Malformed,
+                       "a data partition without parameter sets");
          Check_Status (First_Status (Byte_Array'(0, 0, 1) & List.Last_Element, Packets.Annex_B), Malformed,
                        "a slice without parameter sets");
       end;
@@ -1285,12 +1553,14 @@ package body Videolib.Testing.Test_AVC is
    end record;
 
    --  Paired joins the two field pictures of every frame, as files hold them.
-   function Input_Of (Name : String; Repeats : Positive := 3; Paired : Boolean := False) return Movie_Input is
+   function Input_Of
+     (Name : String; Repeats : Positive := 3; Paired : Boolean := False; Folder : String := Corpus) return Movie_Input
+   is
       One     : Data_Vectors.Vector;
       One_Inf : Info_Vectors.Vector;
       Result  : Movie_Input;
    begin
-      Split_File (Name, One, One_Inf);
+      Split_File (Name, One, One_Inf, Folder);
       if Paired then
          declare
             Units : Data_Vectors.Vector;
@@ -1581,11 +1851,15 @@ package body Videolib.Testing.Test_AVC is
       end loop;
    end Containers;
 
-   --  Field pairs that share a packet, and 10-bit 4:2:2 video, from files: pictures, times, seeks, thumbnails.
+   --  Field pairs that share a packet, 10-bit 4:2:2, 4:4:4 and data-partitioned video, from files: pictures, times,
+   --  seeks, thumbnails.
    procedure Other_Formats (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
 
-      procedure Check_Movie (Item : Movie_Input; Name : String; Interlaced : Boolean) is
+      --  First_Shows: whether the first frame shows if the video is interlaced.
+      procedure Check_Movie
+        (Item : Movie_Input; Name : String; Interlaced : Boolean; First_Shows : Boolean := True)
+      is
          Files : constant array (1 .. 2) of Data_Vectors.Vector :=
            [[MP4_Of (Item, "isom", "avc1", 4, Signed => True)], [Matroska_Of (Item, 4)]];
       begin
@@ -1616,7 +1890,8 @@ package body Videolib.Testing.Test_AVC is
                Decoders.Receive (D, F, S);
                exit when S = Ok;
             end loop;
-            Check (S = Ok and then Frames.Info (F).Interlaced = Interlaced, Name & ": interlacing is reported");
+            Check (S = Ok and then (Frames.Info (F).Interlaced = Interlaced or else not First_Shows),
+                   Name & ": interlacing is reported");
             Decoders.Close (D);
          end;
       end Check_Movie;
@@ -1635,6 +1910,18 @@ package body Videolib.Testing.Test_AVC is
          Deep.Width := 352;
          Deep.Height := 288;
          Check_Movie (Deep, "10-bit 4:2:2", Interlaced => False);
+         for Name of Name_List'(new String'("avc_444_cabac.264"), new String'("avc_444_10bit_mbaff_cavlc.264"),
+                                new String'("avc_partitions.264"))
+         loop
+            declare
+               Item : Movie_Input := Input_Of (Name.all, Folder => Samples);
+            begin
+               Item.Width := Videolib_Fixtures.AVC.Width;
+               Item.Height := Videolib_Fixtures.AVC.Height;
+               Check_Movie (Item, Name.all, Interlaced => False,
+                            First_Shows => Ada.Strings.Fixed.Index (Name.all, "mbaff") = 0);
+            end;
+         end loop;
       end;
    end Other_Formats;
 
@@ -1944,11 +2231,18 @@ package body Videolib.Testing.Test_AVC is
       Register_Routine (T, Deep_2'Access, "M13-09 10-bit, 4:2:2 and gray conformance streams, part 2");
       Register_Routine (T, Extended_Streams'Access, "M13-10 slice groups, slices in any order, SP slices: exact");
       Register_Routine (T, Redundant_Slices'Access, "M13-10 redundant slices change nothing");
-      Register_Routine (T, Refused_Tools'Access, "M13-10 data partitions and SI slices are refused");
+      Register_Routine (T, Full_Chroma_And_Lossless'Access,
+                        "M13-11 4:4:4, lossless, deeper and mixed-depth streams: exact");
+      Register_Routine (T, Planes_Apart'Access, "M13-11 planes coded apart, with inter pictures");
+      Register_Routine (T, RGB_Pictures'Access, "M13-11 RGB pictures are drawn with the source's pixels");
+      Register_Routine (T, Partitions_And_Switching'Access,
+                        "M13-12 data partitions, SI slices and switching SP slices: exact");
+      Register_Routine (T, Lost_Partitions'Access, "M13-12 a lost data partition is reported");
       Register_Routine (T, Order_And_Drain'Access, "M13-05 every picture once, in order, with its packet's time");
       Register_Routine (T, Reset_And_Starts'Access, "M13-05 reset, and starts at I pictures of open groups");
       Register_Routine (T, Containers'Access, "M13-06 MP4, QuickTime, Matroska and AVI: pictures, times and seeks");
-      Register_Routine (T, Other_Formats'Access, "M13-08, M13-09 field pairs and 10-bit 4:2:2 from files");
+      Register_Routine (T, Other_Formats'Access,
+                        "M13-08, M13-09, M13-11, M13-12 field pairs, 10-bit 4:2:2, 4:4:4, partitions from files");
       Register_Routine (T, Configuration_Changes'Access, "M13-06 parameter sets that change within a stream");
       Register_Routine (T, Playback_Sessions'Access, "M13-06 playback and session seeks in both modes");
       Register_Routine (T, Thumbnail_Pictures'Access, "M13-06 thumbnails from MP4, QuickTime, Matroska and AVI");

@@ -76,11 +76,12 @@ package Videolib.Internal.Codecs.AVC_Syntax is
    function Text (Item : Outcome) return String is (Item.Detail (1 .. Item.Length));
 
    ---------------------------------------------------------------------------------------------------------------
-   --  Scaling lists (7.3.2.1.1.1), in zig-zag order. Lists 0 .. 5 are 4x4, 6 and 7 are 8x8.
+   --  Scaling lists (7.3.2.1.1.1), in zig-zag order. Lists 0 .. 5 are 4x4, the others 8x8: those of
+   --  Y, Cb and Cr, each for intra and then for inter macroblocks. Only 4:4:4 video has the last four.
 
-   subtype List_Index is Natural range 0 .. 7;
+   subtype List_Index is Natural range 0 .. 11;
    type List_Origin is (Fall_Back, Default, Explicit);
-   type Scaling_List is array (Natural range 0 .. 63) of Natural range 0 .. 255;
+   type Scaling_List is array (Natural range 0 .. 63) of Natural range 0 .. 255 with Component_Size => 8;
    type Scaling_Lists is array (List_Index) of Scaling_List;
    type List_Origins is array (List_Index) of List_Origin;
 
@@ -107,10 +108,15 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Level                 : Natural := 0;
       Id                    : SPS_Id := 0;
       Matrix                : Scaling_Matrix;
-      --  ChromaArrayType: 0 for gray pictures, 1 for 4:2:0, 2 for 4:2:2.
-      Chroma_Format         : Natural range 0 .. 2 := 1;
-      --  Of luma and of chroma.
-      Bit_Depth             : Positive range 8 .. 10 := 8;
+      --  ChromaArrayType: 0 for gray pictures and separate planes, 1 for 4:2:0, 2 for 4:2:2, 3 for 4:4:4.
+      Chroma_Format         : Natural range 0 .. 3 := 1;
+      --  4:4:4 video whose three planes are coded each as a gray picture is.
+      Separate_Planes       : Boolean := False;
+      --  Of luma and of chroma; both are the same without subsampled or 4:4:4 chroma.
+      Bit_Depth             : Positive range 8 .. 14 := 8;
+      Chroma_Depth          : Positive range 8 .. 14 := 8;
+      --  qpprime_y_zero_transform_bypass_flag.
+      Lossless              : Boolean := False;
       Frame_Num_Bits        : Natural range 0 .. 16 := 4;
       POC_Type              : Natural range 0 .. 2 := 0;
       POC_LSB_Bits          : Natural range 0 .. 16 := 4;
@@ -146,6 +152,13 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Transfer              : Natural range 0 .. 255 := 2;
       Matrix_Coefficients   : Natural range 0 .. 255 := 2;
    end record;
+
+   --  Whether samples need more than a byte.
+   function Is_Deep (Item : Sequence_Parameters) return Boolean is (Item.Bit_Depth > 8 or else Item.Chroma_Depth > 8);
+
+   --  Whether chroma has the resolution of luma.
+   function Is_Full (Item : Sequence_Parameters) return Boolean is
+     (Item.Chroma_Format = 3 or else Item.Separate_Planes);
 
    --  Parse a sequence parameter set. Result.Kind is Malformed when it cannot be used at all; a set that
    --  asks for an unsupported tool parses, and says so in Item.Verdict.
@@ -186,7 +199,7 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Active_L1             : Positive range 1 .. 32 := 1;
       Weighted_P            : Boolean := False;
       Weighted_B            : Natural range 0 .. 2 := 0;
-      Initial_QP            : Integer range -12 .. 51 := 26;
+      Initial_QP            : Integer range -36 .. 51 := 26;
       Initial_QS            : Natural range 0 .. 51 := 26;
       Cb_Offset             : Integer range -12 .. 12 := 0;
       Cr_Offset             : Integer range -12 .. 12 := 0;
@@ -198,13 +211,15 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Matrix                : Scaling_Matrix;
    end record;
 
-   procedure Parse_PPS (Source : in out Bit_Source; Item : out Picture_Parameters; Result : out Outcome);
+   type SPS_Table is array (SPS_Id) of Sequence_Parameters;
+   type PPS_Table is array (PPS_Id) of Picture_Parameters;
+
+   --  Sequences are those that arrived before: the number of scaling lists depends on the chroma format.
+   procedure Parse_PPS
+     (Source : in out Bit_Source; Sequences : SPS_Table; Item : out Picture_Parameters; Result : out Outcome);
 
    --  The scaling lists in force (7.4.2.1.1.1 and 7.4.2.2, fall-back rule sets A and B).
    function Active_Lists (Sequence : Sequence_Parameters; Picture : Picture_Parameters) return Scaling_Lists;
-
-   type SPS_Table is array (SPS_Id) of Sequence_Parameters;
-   type PPS_Table is array (PPS_Id) of Picture_Parameters;
 
    --  The slice groups of the map units of a picture Width units wide.
    type Group_Map is array (Natural range <>) of Slice_Group;
@@ -262,6 +277,10 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       First_MB          : Natural := 0;
       Kind              : Slice_Kind := I_Slice;
       Picture_Set       : PPS_Id := 0;
+      --  colour_plane_id of a sequence with separate planes.
+      Colour_Plane      : Plane_Index := 0;
+      --  In data partitions: NAL units of type 2 to 4.
+      Partitioned       : Boolean := False;
       Reference_Idc     : Natural range 0 .. 3 := 0;
       IDR               : Boolean := False;
       Frame_Num         : Natural := 0;
@@ -285,9 +304,11 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Marking_Count     : Natural range 0 .. Max_Marking_Commands := 0;
       Marking           : Marking_List;
       Init_Column       : AVC_Tables.Init_Column := 0;
-      QP                : Integer range -12 .. 51 := 26;
-      --  An SP slice, which is a P slice but for its residuals, sp_for_switch_flag, and QSY.
+      QP                : Integer range -36 .. 51 := 26;
+      --  An SP slice, which is a P slice but for its residuals, or an SI slice, which is an I slice that may have
+      --  SI macroblocks; sp_for_switch_flag, and QSY.
       SP                : Boolean := False;
+      SI                : Boolean := False;
       Switching         : Boolean := False;
       QS                : Natural range 0 .. 51 := 26;
       Deblocking        : Natural range 0 .. 2 := 0;
@@ -299,7 +320,7 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Redundant         : Boolean := False;
    end record;
 
-   --  Parse the header of a slice in a NAL unit of type 1 or, with IDR, 5; Source is left at the slice data.
+   --  Parse the header of a slice in a NAL unit of type 1 or 2 or, with IDR, 5; Source is left at the slice data.
    procedure Parse_Slice_Header
      (Source        : in out Bit_Source;
       IDR           : Boolean;

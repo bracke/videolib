@@ -257,3 +257,34 @@ file format conformance framework, <https://github.com/MPEGGroup/FileFormatConfo
 `tests/fixtures/external/mp4-conformance/` (ignored by git), and checks their MD5 digests against
 `tests/src/shared/videolib_fixtures-external.ads`. The M7-01 tests compare every delivered sample with the
 tables of the dumps; the fragmented files are checked to be refused until M17.
+
+## AVC streams (committed, tests/fixtures/avc/)
+
+M13-11 and M13-12 need streams of coding tools for which the ITU publishes none, or only ones of up to 113 MB. By the
+offline-oracle decision of 2026-12-25, `tools/bin/make_avc_samples` writes the frames of `Videolib_Fixtures.AVC.Raw_Frames`
+(closed-form formulas) as raw video and has FFmpeg 6.1.1 (libx264) or the ITU's reference encoder JM 19.1 encode them
+once, with the options of the case table in `tests/src/shared/videolib_fixtures-avc.adb`. Rerunning the tool reproduces
+the files byte for byte. The frames are this project's (MIT); the files contain no code of either program.
+
+| Fixture | Bytes | SHA-256 | Content | Licence |
+|---|---|---|---|---|
+| avc_444_cabac.264 | 5989 | 4ef87cdf9888207a22980c211178ad18e4128949336dd5fe7e0a6ed744f394f6 | AVC byte stream, 4:4:4, CABAC, B pictures, 64x64, 5 frames, oracle: FFmpeg decoder MD5 | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avc_444_mbaff_cabac.264 | 8804 | d24f0ff1557d42e8ba1e3509b055e104ecf885c5dde6840d988be31d95926040 | AVC byte stream, 4:4:4, CABAC, frame and field macroblocks, 64x64, 5 frames, oracle: FFmpeg decoder MD5 | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avc_444_10bit_mbaff_cavlc.264 | 12280 | 2163ae8d7d1ddd9dbb2e4afc6d8f762217f47adc8399dc3c82fa62fb9311f7c5 | AVC byte stream, 10-bit 4:4:4, CAVLC, frame and field macroblocks, 64x64, 5 frames, oracle: FFmpeg decoder MD5 | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avc_gray_mbaff_cavlc.264 | 5131 | 0bb0c9c65497d7259ef1d9405aad2c0a6f2c4852618e88addf70ef5304710013 | AVC byte stream, gray, CAVLC, frame and field macroblocks, 64x64, 5 frames, oracle: FFmpeg decoder MD5 | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avc_rgb.264 | 10444 | e69cc4350c6744338aa9d5cb5fc2962445479e4aecb268ee19f08a914834e444 | AVC byte stream, RGB as 4:4:4 with the identity matrix, CABAC, 64x64, 5 frames, oracle: FFmpeg decoder MD5 | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avc_rgb_lossless.264 | 21342 | 24fd8282d5918d4d041a767e426e41b67903598cac6f85ec61d12b756b7d0832 | AVC byte stream, lossless RGB, CABAC, 64x64, 5 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avc_444_lossless_mbaff_cavlc.264 | 28760 | 8610d94b17b1e648c6a4ebb6e7123f0c71aa9838eeab6c21b4895e5bbf3334d8 | AVC byte stream, lossless 4:4:4, CAVLC, frame and field macroblocks, 64x64, 5 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avc_422_lossless.264 | 17139 | ea541188793a96c88ccaf653a3fbbe70b4113b1faa2f4e68c395520615ed88c8 | AVC byte stream, lossless 4:2:2, CABAC, 64x64, 5 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avc_420_lossless_cavlc.264 | 14223 | 3bce68a2fda834a45cd36e679b8838d5b19a9734cbee3009b18944b3a8124da9 | AVC byte stream, lossless 4:2:0, CAVLC, 64x64, 5 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by FFmpeg 6.1.1) |
+| avc_444_planes_apart.264 | 21404 | 20ca3b2c941462761a878a4d82fed2e96c3b81beb96ca209ee115ec33895f9e3 | AVC byte stream, 4:4:4 with planes coded apart, intra pictures, 64x64, 5 frames, oracle: JM decoder MD5 | MIT (videolib_fixtures frames; encoded offline by JM 19.1) |
+| avc_444_14_9bit.264 | 3978 | a568836a2608ebd40de691d69c1b54d39e805729cc52156f8583b3ea5cb8c5b9 | AVC byte stream, 4:4:4, luma of 14 bits and chroma of 9, CABAC, 64x64, 5 frames, oracle: JM decoder MD5 | MIT (videolib_fixtures frames; encoded offline by JM 19.1) |
+| avc_420_12_9bit_mbaff.264 | 2923 | 0ffbfded53adffe2c9ad0c92ea70e493b042e6d44483f5204abac3c123182585 | AVC byte stream, 4:2:0, luma of 12 bits and chroma of 9, frame and field macroblocks, 64x64, 5 frames, oracle: JM decoder MD5 | MIT (videolib_fixtures frames; encoded offline by JM 19.1) |
+| avc_420_8_12bit_cavlc.264 | 17697 | bcd3333bbcf3d347bfde2046707260cc8883a1bda650a5f77c4095ee6ac93e6f | AVC byte stream, 4:2:0, luma of 8 bits and chroma of 12, CAVLC, 64x64, 5 frames, oracle: JM decoder MD5 | MIT (videolib_fixtures frames; encoded offline by JM 19.1) |
+| avc_422_9_14bit_lossless.264 | 51047 | a36606e3a227c318feb9606c14cbcb5c18a131e1a92c40b9fde7fee22d3146f3 | AVC byte stream, lossless 4:2:2, luma of 9 bits and chroma of 14, 64x64, 5 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by JM 19.1) |
+| avc_444_fields_lossless.264 | 20234 | c8fffd9428ee8be3edff5fdf473731b92572c7504a7412453495c538a6311614 | AVC byte stream, lossless 4:4:4 field pictures, CAVLC, 64x64, 5 frames, oracle: exact | MIT (videolib_fixtures frames; encoded offline by JM 19.1) |
+| avc_partitions.264 | 6346 | 02c8896d3cf64614eee24007c4b27372d85ef533b2d8240b2a3145582a4746d8 | AVC byte stream, data partitions, 4 slices a picture, intra macroblocks in P pictures, B pictures, 64x64, 5 frames, oracle: JM decoder MD5 | MIT (videolib_fixtures frames; encoded offline by JM 19.1) |
+| avc_partitions_fields.264 | 4615 | 0659977d1588ce6fb5be1527549b328ccbc56c033c8e5b32a06c7b87346d9dec | AVC byte stream, data partitions, field pictures, 64x64, 5 frames, oracle: JM decoder MD5 | MIT (videolib_fixtures frames; encoded offline by JM 19.1) |
+| avc_si.264 | 10609 | be772cebe3db3a00edb7abc87a2e50a423c96857d8fecc48f3b42d9b79f9440c | AVC byte stream, SI slices, 64x64, 5 frames, oracle: JM decoder MD5 | MIT (videolib_fixtures frames; encoded offline by JM 19.1) |
+| avc_si_partitions.264 | 7141 | f1414756e815bd55dea60224490870e23ba1f9f4c1cb201c6b753599f770488e | AVC byte stream, SI slices in data partitions, 64x64, 5 frames, oracle: JM decoder MD5 | MIT (videolib_fixtures frames; encoded offline by JM 19.1) |
+| avc_switching.264 | 5413 | 9c3af1c39a9f1a14605ad44feddaae7a10c1cfe4684c2783309195c3d27faebc | AVC byte stream, switching SP slices, 64x64, 5 frames, oracle: JM encoder reconstruction MD5 | MIT (videolib_fixtures frames; encoded offline by JM 19.1) |

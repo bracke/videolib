@@ -1,14 +1,23 @@
 separate (Videolib.Internal.Codecs.AVC)
-procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural) is
+procedure Deblock_Row_Of (Codec : AVC_Decoder; Colour : Plane_Index; Row, First, Last : Natural) is
    use Samples;
 
    Pic       : Picture renames Codec.Pool (Codec.Current);
-   MBs       : Macroblock_Array renames Codec.Macroblocks.all;
+   MBs       : Macroblock_Array renames Codec.Grids (Colour).Macroblocks.all;
    Width     : constant Positive := Codec.Active.Width_MBs;
-   Depth     : constant Positive := Codec.Active.Bit_Depth;
-   --  Planes in use, and rows of chroma for a row of luma of a macroblock: 2 for 4:2:0.
+   Motions   : Motion_Array renames Pic.Motions (Colour).all;
+   --  Planes to filter with these macroblocks, only Colour when they are coded apart, and rows of chroma for a row of
+   --  luma of a macroblock: 2 for 4:2:0.
    Last_Plane : constant Plane_Index := (if Codec.Active.Chroma_Format = 0 then 0 else 2);
    Down       : constant Positive := (if Codec.Active.Chroma_Format = 2 then 1 else 2);
+   Full       : constant Boolean := Codec.Active.Chroma_Format = 3;
+
+   function Depth_Of (P : Plane_Index) return Positive is
+     (if P = 0 then Codec.Active.Bit_Depth else Codec.Active.Chroma_Depth);
+
+   --  Whether a plane is filtered as luma is: chromaStyleFilteringFlag and the edges in use (8.7).
+   function As_Luma (P : Plane_Index) return Boolean is (P = 0 or else Full);
+
    Field     : constant Boolean := Codec.Header.Field;
    Adaptive  : constant Boolean := Codec.Header.Adaptive;
 
@@ -23,8 +32,8 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural) is
 
       function Quarter (B : Block_Index) return Quarter_Index is ((B / 8) * 2 + (B mod 4) / 2);
 
-      M_P : Motion renames Pic.Motions (Before);
-      M_Q : Motion renames Pic.Motions (Behind);
+      M_P : Motion renames Motions (Before);
+      M_Q : Motion renames Motions (Behind);
 
       --  A frame line in quarter samples; lines of a field are twice as far apart.
       Limit_Y : constant Positive := (if MBs (Behind).Field then 2 else 4);
@@ -72,6 +81,7 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural) is
      (P : Plane_Index; Q0 : Natural; Across, Along : Positive; Mean_QP : Integer; Here : Macroblock;
       S : Strengths; Count : Positive)
    is
+      Depth   : constant Positive := Depth_Of (P);
       Index_A : constant AVC_Tables.QP_Range := Bounded (Mean_QP + Here.Alpha_Offset);
       Index_B : constant AVC_Tables.QP_Range := Bounded (Mean_QP + Here.Beta_Offset);
       Alpha   : constant Natural := AVC_Tables.Alpha (Index_A) * 2 ** (Depth - 8);
@@ -82,7 +92,8 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural) is
       end if;
       for I in S'Range loop
          if S (I) > 0 then
-            Filter_Edge (Data_Of (Pic.Planes (P)).all, Q0 + I * Count * Along, Across, Along, Count, P = 0, S (I),
+            Filter_Edge (Data_Of (Pic.Planes (Colour + P)).all, Q0 + I * Count * Along, Across, Along, Count,
+                         As_Luma (P), S (I),
                          Alpha,
                          Beta, (if S (I) = 4 then 0 else AVC_Tables.Clip_Limit (S (I), Index_A) * 2 ** (Depth - 8)),
                          Depth);
@@ -90,13 +101,16 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural) is
       end loop;
    end Filter;
 
+   function Floor_Half (Value : Integer) return Integer is ((Value - Value mod 2) / 2);
+
    --  The mean quantiser of an edge between two macroblocks in a plane.
    function Mean_Quantiser (P : Plane_Index; Other : Natural; Here : Macroblock) return Integer is
       Offset : constant Integer := (if P = 1 then Here.Cb_Offset else Here.Cr_Offset);
    begin
       return
-        (if P = 0 then (MBs (Other).QP + Here.QP + 1) / 2
-         else (Chroma_QP (MBs (Other).QP, Offset, Depth) + Chroma_QP (Here.QP, Offset, Depth) + 1) / 2);
+        (if P = 0 then Floor_Half (MBs (Other).QP + Here.QP + 1)
+         else Floor_Half
+                 (Chroma_QP (MBs (Other).QP, Offset, Depth_Of (P)) + Chroma_QP (Here.QP, Offset, Depth_Of (P)) + 1));
    end Mean_Quantiser;
 
    --  The first line of a macroblock in a plane whose macroblocks have 16 / Size lines.
@@ -132,14 +146,14 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural) is
       for P in 0 .. Last_Plane loop
          --  Chroma of 4:2:0 has edges at 0 and 4, with the strengths of luma edges 0 and 2; that of 4:2:2 has
          --  horizontal edges at 0, 4, 8 and 12 with those of the luma edges there.
-         if (if P = 0 then Edge mod 2 = 0 or else not Here.Transform_8x8
+         if (if As_Luma (P) then Edge mod 2 = 0 or else not Here.Transform_8x8
              else Edge mod 2 = 0 or else (Down = 1 and then not Vertical))
          then
             declare
                Stride : constant Positive :=
                  Pic.Planes (P).Stride * (if Here.Field or else Field_Lines then 2 else 1);
-               Size   : constant Positive := (if P = 0 then 1 else 2);
-               Size_Y : constant Positive := (if P = 0 then 1 else Down);
+               Size   : constant Positive := (if As_Luma (P) then 1 else 2);
+               Size_Y : constant Positive := (if As_Luma (P) then 1 else Down);
                First  : constant Natural :=
                  (First_Line (Address, Size_Y) + First_Of_Field) * Pic.Planes (P).Stride
                  + (if Vertical then 0 else (Edge * 4 / Size_Y) * Stride)
@@ -165,11 +179,12 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural) is
    begin
       for P in 0 .. Last_Plane loop
          declare
-            Height : constant Positive := (if P = 0 then 16 else 16 / Down);
+            Depth  : constant Positive := Depth_Of (P);
+            Height : constant Positive := (if As_Luma (P) then 16 else 16 / Down);
             Across_Lines : constant Positive := (if Here.Field then 2 else 1) * Pic.Planes (P).Stride;
             Start  : constant Natural :=
               First_Line (Address, 16 / Height) * Pic.Planes (P).Stride
-              + (Address mod Width) * (if P = 0 then 16 else 8);
+              + (Address mod Width) * (if As_Luma (P) then 16 else 8);
          begin
             for Line in 0 .. Height - 1 loop
                declare
@@ -186,8 +201,8 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Row, First, Last : Natural) is
                   Beta    : constant Natural := AVC_Tables.Beta (Bounded (Mean + Here.Beta_Offset)) * 2 ** (Depth - 8);
                begin
                   if Alpha > 0 and then Beta > 0 then
-                     Filter_Edge (Data_Of (Pic.Planes (P)).all, Start + Line * Across_Lines, 1, Across_Lines, 1, P = 0,
-                                  Force, Alpha, Beta,
+                     Filter_Edge (Data_Of (Pic.Planes (Colour + P)).all, Start + Line * Across_Lines, 1,
+                                  Across_Lines, 1, As_Luma (P), Force, Alpha, Beta,
                                   (if Force = 4 then 0 else AVC_Tables.Clip_Limit (Force, Index_A) * 2 ** (Depth - 8)),
                                   Depth);
                   end if;

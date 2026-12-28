@@ -195,7 +195,9 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
    ---------------------------------------------------------------------------------------------------------------
    --  The arithmetic decoder.
 
-   procedure Set_Contexts (D : in out Arithmetic_Decoder; Column : Init_Column; QP : Natural) is
+   procedure Set_Contexts
+     (D : in out Arithmetic_Decoder; Column : Init_Column; QP : Natural; Full : Boolean)
+   is
 
       function Initial (V : Context_Values) return Context_State is
          --  Equation 9-5; the shift rounds down.
@@ -206,9 +208,17 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
          return Context_State (if Pre <= 63 then (63 - Pre) * 2 else (Pre - 64) * 2 + 1);
       end Initial;
    begin
-      for I in Context_Index loop
+      for I in Listed_Context loop
          D.States (I) := Initial (Initial_Contexts (Column, I));
       end loop;
+      if Full then
+         for R of Repeated_Contexts loop
+            D.States (R.First .. R.First + R.Count - 1) := D.States (R.Model .. R.Model + R.Count - 1);
+         end loop;
+         for I in 0 .. 11 loop
+            D.States (First_Coded_8x8 + I) := Initial (Coded_8x8_Contexts (Column, I mod 4));
+         end loop;
+      end if;
    end Set_Contexts;
 
    procedure Refill (D : in out Arithmetic_Decoder) is
@@ -319,15 +329,20 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
    type Coding_Offsets is array (Boolean) of Category_Offsets;
    --  Tables 9-34 and 9-40 together, for frame and for field coded macroblocks.
    Significant_Base : constant Coding_Offsets :=
-     [False => [105, 105 + 15, 105 + 29, 105 + 44, 105 + 47, 402],
-      True  => [277, 277 + 15, 277 + 29, 277 + 44, 277 + 47, 436]];
+     [False => [105, 105 + 15, 105 + 29, 105 + 44, 105 + 47, 402, 484, 484 + 15, 484 + 29, 660, 528, 528 + 15,
+                528 + 29, 718],
+      True  => [277, 277 + 15, 277 + 29, 277 + 44, 277 + 47, 436, 776, 776 + 15, 776 + 29, 675, 820, 820 + 15,
+                820 + 29, 733]];
    Last_Base        : constant Coding_Offsets :=
-     [False => [166, 166 + 15, 166 + 29, 166 + 44, 166 + 47, 417],
-      True  => [338, 338 + 15, 338 + 29, 338 + 44, 338 + 47, 451]];
-   Level_Base       : constant Category_Offsets := [227, 227 + 10, 227 + 20, 227 + 30, 227 + 39, 426];
+     [False => [166, 166 + 15, 166 + 29, 166 + 44, 166 + 47, 417, 572, 572 + 15, 572 + 29, 690, 616, 616 + 15,
+                616 + 29, 748],
+      True  => [338, 338 + 15, 338 + 29, 338 + 44, 338 + 47, 451, 864, 864 + 15, 864 + 29, 699, 908, 908 + 15,
+                908 + 29, 757]];
+   Level_Base       : constant Category_Offsets :=
+     [227, 227 + 10, 227 + 20, 227 + 30, 227 + 39, 426, 952, 952 + 10, 952 + 20, 708, 982, 982 + 10, 982 + 20, 766];
 
    type Category_Sizes is array (Block_Category) of Positive;
-   Sizes : constant Category_Sizes := [16, 15, 16, 4, 15, 64];
+   Sizes : constant Category_Sizes := [16, 15, 16, 4, 15, 64, 16, 15, 16, 64, 16, 15, 16, 64];
 
    procedure Read_Block
      (D : in out Arithmetic_Decoder; Category : Block_Category; Field : Boolean; Block : out Coefficient_Block;
@@ -343,7 +358,7 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
       Ended       : Boolean := False;
    begin
       --  The significance map (7.3.5.3.3).
-      if Category = Luma_8x8 then
+      if Sizes (Category) = 64 then
          for I in 0 .. Size - 2 loop
             if Decision
                  (D, Significant + (if Field then Significant_Field_8x8 (I) else Significant_8x8 (I))) = 1

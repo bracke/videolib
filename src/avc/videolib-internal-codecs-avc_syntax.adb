@@ -158,8 +158,8 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
         (case I is
             when 0 .. 2 => [for J in 0 .. 63 => (if J < 16 then Default_4x4_Intra (J) else 16)],
             when 3 .. 5 => [for J in 0 .. 63 => (if J < 16 then Default_4x4_Inter (J) else 16)],
-            when 6      => Scaling_List (Default_8x8_Intra),
-            when 7      => Scaling_List (Default_8x8_Inter));
+            when 6 | 8 | 10 => Scaling_List (Default_8x8_Intra),
+            when 7 | 9 | 11 => Scaling_List (Default_8x8_Inter));
    end Default_List;
 
    --  Table 7-2: a list that is not present takes the one before it of its kind, or, for the first of each
@@ -172,7 +172,8 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
            (case Matrix.Origins (I) is
                when Explicit  => Matrix.Lists (I),
                when Default   => Default_List (I),
-               when Fall_Back => (if I in 0 | 3 | 6 | 7 then First (I) else Result (I - 1)));
+               when Fall_Back => (if I in 0 | 3 | 6 | 7 then First (I) elsif I < 6 then Result (I - 1)
+                                 else Result (I - 2)));
       end loop;
       return Result;
    end Resolve;
@@ -341,35 +342,19 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
             Format : constant Natural := Read_UE (Source, 3);
             Luma, Chroma : Positive;
          begin
-            if Format = 3 then
-               Refuse ("4:4:4 chroma");
-            else
-               Item.Chroma_Format := Format;
-            end if;
-            if Format = 3 then
-               Skip (Source, 1);
-            end if;
+            Item.Separate_Planes := Format = 3 and then Read_Flag (Source);
+            Item.Chroma_Format := (if Item.Separate_Planes then 0 else Format);
             Luma := Read_UE (Source, 6) + 8;
             Chroma := Read_UE (Source, 6) + 8;
             if Source.Failed then
                Result := Failure (Malformed, "invalid bit depth in sequence parameter set");
                return;
-            elsif Luma > 10 or else (Format > 0 and then Chroma > 10) then
-               Refuse ("samples of more than 10 bits");
-            elsif Format > 0 and then Chroma /= Luma then
-               Refuse ("luma and chroma samples of different depths");
-            else
-               Item.Bit_Depth := Luma;
             end if;
+            Item.Bit_Depth := Luma;
+            Item.Chroma_Depth := (if Item.Chroma_Format = 0 then Luma else Chroma);
+            Item.Lossless := Read_Flag (Source);
             if Read_Flag (Source) then
-               Refuse ("lossless transform bypass");
-            end if;
-            if Read_Flag (Source) then
-               if Format = 3 then
-                  Item.Valid := True;
-                  return;
-               end if;
-               Read_Matrix (Source, List_Index'Last, Item.Matrix);
+               Read_Matrix (Source, (if Format = 3 then 11 else 7), Item.Matrix);
             end if;
          end;
       end if;
@@ -406,7 +391,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       if Read_Flag (Source) then
          declare
             --  Equations 7-19 to 7-22: a field row counts for two.
-            Unit_X : constant Positive := (if Item.Chroma_Format = 0 then 1 else 2);
+            Unit_X : constant Positive := (if Item.Chroma_Format in 0 | 3 then 1 else 2);
             Unit_Y : constant Positive :=
               (if Item.Chroma_Format = 1 then 2 else 1) * (if Item.Frames_Only then 1 else 2);
          begin
@@ -621,7 +606,8 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       return Bits;
    end Cycle_Bits;
 
-   procedure Parse_PPS (Source : in out Bit_Source; Item : out Picture_Parameters; Result : out Outcome) is
+   procedure Parse_PPS
+     (Source : in out Bit_Source; Sequences : SPS_Table; Item : out Picture_Parameters; Result : out Outcome) is
    begin
       Item := (others => <>);
       Result := (others => <>);
@@ -642,7 +628,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          end if;
          Item.Weighted_B := Mode;
       end;
-      Item.Initial_QP := 26 + Read_SE (Source, -38, 25);
+      Item.Initial_QP := 26 + Read_SE (Source, -62, 25);
       Item.Initial_QS := 26 + Read_SE (Source, -26, 25);
       Item.Cb_Offset := Read_SE (Source, -12, 12);
       Item.Cr_Offset := Item.Cb_Offset;
@@ -652,8 +638,8 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       if More_Data (Source) then
          Item.Transform_8x8 := Read_Flag (Source);
          if Read_Flag (Source) then
-            --  For 4:2:0; other formats have more 8x8 lists and are refused with their sequence.
-            Read_Matrix (Source, (if Item.Transform_8x8 then 7 else 5), Item.Matrix);
+            Read_Matrix (Source, (if not Item.Transform_8x8 then 5 elsif Is_Full (Sequences (Item.Sequence)) then 11
+                                  else 7), Item.Matrix);
          end if;
          Item.Cr_Offset := Read_SE (Source, -12, 12);
       end if;
@@ -768,15 +754,13 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       if Source.Failed then
          Result := Failure (Malformed, "invalid or truncated slice header");
          return;
-      elsif Kind = 4 then
-         Result := Failure (Unsupported, "SI slices");
-         return;
       elsif not Pictures (Item.Picture_Set).Valid then
          Result := Failure (Missing_Parameters, "slice names picture parameter set" & Item.Picture_Set'Image
                             & ", which has not arrived");
          return;
       end if;
       Item.SP := Kind = 3;
+      Item.SI := Kind = 4;
       Item.Kind := (case Kind is when 0 | 3 => P_Slice, when 1 => B_Slice, when others => I_Slice);
       declare
          PPS : Picture_Parameters renames Pictures (Item.Picture_Set);
@@ -792,6 +776,17 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          elsif PPS.Verdict.Kind /= Fine then
             Result := PPS.Verdict;
             return;
+         end if;
+         if SPS.Separate_Planes then
+            declare
+               Colour : constant Natural := Read (Source, 2);
+            begin
+               if Colour > Plane_Index'Last then
+                  Result := Failure (Malformed, "reserved colour plane");
+                  return;
+               end if;
+               Item.Colour_Plane := Colour;
+            end;
          end if;
          Item.Frame_Num := Read (Source, SPS.Frame_Num_Bits);
          if not SPS.Frames_Only then
@@ -853,18 +848,18 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          if PPS.Arithmetic and then Item.Kind /= I_Slice then
             Item.Init_Column := Read_UE (Source, 2) + 1;
          end if;
-         QP := PPS.Initial_QP + Read_SE (Source, -63, 63);
+         QP := PPS.Initial_QP + Read_SE (Source, -87, 87);
          if QP not in -6 * (SPS.Bit_Depth - 8) .. 51 then
             Result := Failure (Malformed, "slice quantiser out of range");
             return;
          end if;
          Item.QP := QP;
-         if Item.SP then
+         if Item.SP or else Item.SI then
             if SPS.Profile /= 88 or else PPS.Arithmetic or else SPS.Bit_Depth /= 8 or else SPS.Chroma_Format /= 1 then
-               Result := Failure (Malformed, "SP slice outside the Extended profile");
+               Result := Failure (Malformed, "SP or SI slice outside the Extended profile");
                return;
             end if;
-            Item.Switching := Read_Flag (Source);
+            Item.Switching := Item.SP and then Read_Flag (Source);
             QP := PPS.Initial_QS + Read_SE (Source, -51, 51);
             if QP not in 0 .. 51 then
                Result := Failure (Malformed, "slice quantiser out of range");
@@ -898,7 +893,8 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
      (Previous.Frame_Num /= Next.Frame_Num
       or else Previous.Field /= Next.Field
       or else Previous.Bottom /= Next.Bottom
-      or else (Previous.Picture_Set /= Next.Picture_Set and then Next.First_MB = 0)
+      or else (Previous.Picture_Set /= Next.Picture_Set and then Next.First_MB = 0
+               and then Next.Colour_Plane = 0)
       or else (Previous.Reference_Idc = 0) /= (Next.Reference_Idc = 0)
       or else Previous.IDR /= Next.IDR
       or else (Next.IDR and then Previous.IDR_Id /= Next.IDR_Id)

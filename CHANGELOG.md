@@ -9,12 +9,15 @@
   picture to show. Without a sound output, or with `Sound => False`, it plays silently on elapsed time. hostkit
   comes in through audiolib; tested with PipeWire on Linux, compile-checked only on Windows and macOS.
 
-### AVC / H.264: interlaced, 10-bit, 4:2:2 and gray video
+### AVC / H.264: every sample format, interlaced and lossless video
 
 - Interlaced AVC is decoded: field pictures, macroblock-adaptive frames and any mixture with frame pictures.
 - AVC of 9 and 10 bits is decoded, and gray and 4:2:2 AVC of 8 to 10 bits (High 10 and High 4:2:2 profiles).
 - AVC of the Baseline and Extended profiles with slice groups, slices in any order, redundant slices or SP slices is
   decoded.
+- AVC in 4:4:4 (YCbCr and RGB, also with planes coded apart), of up to 14 bits, with different depths for luma and
+  chroma, and lossless AVC are decoded (High 4:4:4 Predictive and CAVLC 4:4:4 Intra profiles).
+- AVC with data partitions, SI slices or switching SP slices is decoded (Extended profile).
 - Changed: `Rendering.Render_Options.Interlace` is `Interleaved_Fields` by default, so that interlaced video plays and
   gets thumbnails. It was `Refuse_Interlaced`, which is still there for callers that deinterlace themselves.
 
