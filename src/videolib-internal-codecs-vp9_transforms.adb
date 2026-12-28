@@ -474,7 +474,8 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
       First  : Natural;
       Count  : Positive;
       Values : Lanes;
-      Bits   : Positive)
+      Bits   : Positive;
+      Top    : Integer_32)
    with Inline;
 
    procedure Add_Line
@@ -482,7 +483,10 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
       First  : Natural;
       Count  : Positive;
       Values : Lanes;
-      Bits   : Positive) is
+      Bits   : Positive;
+      Top    : Integer_32)
+   is
+      pragma Unreferenced (Top);
    begin
       if Count = 8 then
          Pixels (First .. First + 7) := Added (Pixels (First .. First + 7), Values, Bits);
@@ -560,15 +564,68 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
       end loop;
    end Transform_Columns;
 
-   procedure Add_Inverse_2D
+   --  Add one line of residues to Count (4 or 8) samples of Depth bits from First on.
+   procedure Add_Line
+     (Pixels : in out Deep_Array;
+      First  : Natural;
+      Count  : Positive;
+      Values : Lanes;
+      Bits   : Positive;
+      Top    : Integer_32)
+   with Inline;
+
+   procedure Add_Line
+     (Pixels : in out Deep_Array;
+      First  : Natural;
+      Count  : Positive;
+      Values : Lanes;
+      Bits   : Positive;
+      Top    : Integer_32)
+   is
+      Half : constant Unsigned_32 := Shift_Left (1, Bits - 1);
+   begin
+      for I in 0 .. Count - 1 loop
+         Pixels (First + I) :=
+           Unsigned_16
+             (Integer_32'Min
+                (Integer_32'Max
+                   (Signed (Unsigned_32 (Pixels (First + I)) + Shift_Right_Arithmetic (Values (I) + Half, Bits)), 0),
+                 Top));
+      end loop;
+   end Add_Line;
+
+   --  The whole process for either type of sample; Top is the largest value of one.
+   generic
+      type Sample is mod <>;
+      type Sample_Array is array (Natural range <>) of Sample;
+      with procedure Add_Line
+        (Pixels : in out Sample_Array;
+         First  : Natural;
+         Count  : Positive;
+         Values : Lanes;
+         Bits   : Positive;
+         Top    : Integer_32);
+   procedure Add_Inverse_Of
      (Coefficients : in out Block;
       Log2         : Log2_Size;
       Kind         : Transform_Type;
       Lossless     : Boolean;
       Rows         : Positive;
-      Pixels       : in out Pixel_Array;
+      Pixels       : in out Sample_Array;
       First        : Natural;
-      Stride       : Positive)
+      Stride       : Positive;
+      Top          : Integer_32);
+
+   procedure Add_Inverse_Of
+     (Coefficients : in out Block;
+      Log2         : Log2_Size;
+      Kind         : Transform_Type;
+      Lossless     : Boolean;
+      Rows         : Positive;
+      Pixels       : in out Sample_Array;
+      First        : Natural;
+      Stride       : Positive;
+      Top          : Integer_32)
    is
       N0    : constant Natural := 2 ** Log2;
       Count : constant Positive := Natural'Min (8, N0);
@@ -596,14 +653,14 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
          declare
             Line  : constant Value := Round2 (Coefficients (0) * Cos64 (16), 14);
             Flat  : constant Value := Round2 (Line * Cos64 (16), 14);
-            --  A residue beyond 255 clamps every sample just as 255 does.
-            Bound : constant Value := 256 * 2 ** Bits;
+            --  A residue beyond the largest sample clamps every sample just as that one does.
+            Bound : constant Value := (Value (Top) + 1) * 2 ** Bits;
             Same  : constant Lanes :=
               [others => Unsigned (Integer_32 (Value'Max (-Bound, Value'Min (Bound, Flat))))];
          begin
             for I in 0 .. N0 - 1 loop
                for Part in 0 .. N0 / Count - 1 loop
-                  Add_Line (Pixels, First + I * Stride + Part * Count, Count, Same, Bits);
+                  Add_Line (Pixels, First + I * Stride + Part * Count, Count, Same, Bits, Top);
                end loop;
             end loop;
          end;
@@ -632,7 +689,7 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
                end loop;
                Inverse_DCT (T, Log2);
                for I in 0 .. N0 - 1 loop
-                  Add_Line (Pixels, First + I * Stride + Part * Count, Count, T (I), Bits);
+                  Add_Line (Pixels, First + I * Stride + Part * Count, Count, T (I), Bits, Top);
                end loop;
             end;
          end loop;
@@ -646,10 +703,40 @@ package body Videolib.Internal.Codecs.VP9_Transforms is
                Index : constant Natural := First + I * Stride + J;
                Sum   : constant Value := Value (Pixels (Index)) + Coefficients (I * N0 + J);
             begin
-               Pixels (Index) := Unsigned_8 (Value'Max (0, Value'Min (255, Sum)));
+               Pixels (Index) := Sample (Value'Max (0, Value'Min (Value (Top), Sum)));
             end;
          end loop;
       end loop;
+   end Add_Inverse_Of;
+
+   procedure Add_Bytes is new Add_Inverse_Of (Unsigned_8, Pixel_Array, Add_Line);
+   procedure Add_Words is new Add_Inverse_Of (Unsigned_16, Deep_Array, Add_Line);
+
+   procedure Add_Inverse_2D
+     (Coefficients : in out Block;
+      Log2         : Log2_Size;
+      Kind         : Transform_Type;
+      Lossless     : Boolean;
+      Rows         : Positive;
+      Pixels       : in out Pixel_Array;
+      First        : Natural;
+      Stride       : Positive) is
+   begin
+      Add_Bytes (Coefficients, Log2, Kind, Lossless, Rows, Pixels, First, Stride, 255);
+   end Add_Inverse_2D;
+
+   procedure Add_Inverse_2D
+     (Coefficients : in out Block;
+      Log2         : Log2_Size;
+      Kind         : Transform_Type;
+      Lossless     : Boolean;
+      Rows         : Positive;
+      Pixels       : in out Deep_Array;
+      First        : Natural;
+      Stride       : Positive;
+      Depth        : VP9_Samples.Deep_Depth) is
+   begin
+      Add_Words (Coefficients, Log2, Kind, Lossless, Rows, Pixels, First, Stride, 2 ** Depth - 1);
    end Add_Inverse_2D;
 
 end Videolib.Internal.Codecs.VP9_Transforms;

@@ -46,7 +46,7 @@ package body Videolib.Testing.Test_VP9 is
    package Diag renames Videolib.Diagnostics;
    package External renames Videolib_Fixtures.External;
 
-   function Name (T : Test) return AUnit.Message_String is (AUnit.Format ("M15 VP9 profile 0"));
+   function Name (T : Test) return AUnit.Message_String is (AUnit.Format ("M15 and M25 VP9"));
 
    Defaults : constant Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
 
@@ -144,6 +144,10 @@ package body Videolib.Testing.Test_VP9 is
      (Image (Frames.Info (F).Visible_Width) & "x" & Image (Frames.Info (F).Visible_Height));
 
    function Starts (Name, Prefix : String) return Boolean is (Ada.Strings.Fixed.Head (Name, Prefix'Length) = Prefix);
+
+   --  Profiles 1 to 3: other chroma formats, 10 and 12 bits.
+   function Is_Profiled (Name : String) return Boolean is
+     (Starts (Name, "vp91-2") or else Starts (Name, "vp92-2") or else Starts (Name, "vp93-2"));
 
    function Is_Stream (Name : String) return Boolean is
      (not Starts (Name, "invalid-")
@@ -505,11 +509,12 @@ package body Videolib.Testing.Test_VP9 is
          if Is_Stream (F.Name.all) then
             Streams := Streams + 1;
             Check (Is_Basic (F.Name.all) or else Is_Transform (F.Name.all) or else Is_Filter (F.Name.all)
-                   or else Is_Reference (F.Name.all) or else Is_Tiled (F.Name.all),
+                   or else Is_Reference (F.Name.all) or else Is_Tiled (F.Name.all)
+                   or else Is_Profiled (F.Name.all),
                    F.Name.all & " belongs to a tested group");
          end if;
       end loop;
-      Check (Streams = 304, "the corpus holds 304 streams:" & Streams'Image);
+      Check (Streams = 315, "the corpus holds 315 streams:" & Streams'Image);
       Check (Check_Vectors (Is_Basic'Access, "key, inter and intra-only") = 68, "68 basic streams");
    end Basic_Vectors;
 
@@ -528,6 +533,14 @@ package body Videolib.Testing.Test_VP9 is
          Check (Check_Vectors (Is_Filter'Access, "segmentation and filters") = 14, "14 filter streams");
       end if;
    end Filter_Vectors;
+
+   procedure Profile_Vectors (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      if Require_Corpus then
+         Check (Check_Vectors (Is_Profiled'Access, "profiles 1 to 3") = 11, "11 streams of profiles 1 to 3");
+      end if;
+   end Profile_Vectors;
 
    ------------------------------------------------------------------------------------------------------------
    --  M15-02
@@ -720,21 +733,37 @@ package body Videolib.Testing.Test_VP9 is
          end if;
       end loop;
 
-      --  Profiles 1, 2 (high bit depth) and 3 in the first byte of the key frame: frame_marker (10),
-      --  profile_low_bit, profile_high_bit.
-      for Profile in 1 .. 3 loop
-         declare
+      --  Colour configurations that no profile allows, written bit by bit: frame marker 10, the profile (low bit
+      --  first, a reserved bit after profile 3), show_existing_frame 0, key frame 0, show_frame 1,
+      --  error_resilient_mode 0, the sync code, and color_config.
+      declare
+         Sync : constant String := "010010011000001101000010";
+
+         procedure Refused (Header : String; Label : String) is
             Key   : Byte_Array := Payloads (Payloads.First_Index);
             List  : Data_Vectors.Vector;
             Found : Boolean;
          begin
-            Key (Key'First) := (Key (Key'First) and 2#1100_1111#) or Byte (32 * (Profile mod 2) + 16 * (Profile / 2));
+            for I in 0 .. Header'Length - 1 loop
+               declare
+                  At_Byte : constant Byte_Offset := Key'First + Byte_Offset (I / 8);
+                  Bit     : constant Byte := 2 ** (7 - I mod 8);
+               begin
+                  Key (At_Byte) := (Key (At_Byte) and not Bit) or (if Header (Header'First + I) = '1' then Bit else 0);
+               end;
+            end loop;
             List.Append (Key);
-            Check_Status (Outcome (List, Found, Diag.Codec_Unsupported_Tool), Unsupported_Profile,
-                          "profile" & Profile'Image);
-            Check (Found, "profile" & Profile'Image & " reported");
-         end;
-      end loop;
+            Check_Status (Outcome (List, Found, Diag.Codec_Bad_Bitstream), Malformed, Label);
+            Check (Found, Label & " reported");
+         end Refused;
+      begin
+         Refused ("10" & "111", "the reserved bit after profile 3");
+         Refused ("10" & "00" & "0010" & Sync & "111", "sRGB in profile 0");
+         Refused ("10" & "10" & "0010" & Sync & "001" & "0" & "11" & "0", "4:2:0 in profile 1");
+         Refused ("10" & "10" & "0010" & Sync & "001" & "0" & "10" & "1", "the reserved bit after 4:2:2");
+         Refused ("10" & "01" & "0010" & Sync & "0" & "111", "sRGB in profile 2");
+         Refused ("10" & "110" & "0010" & Sync & "1" & "111" & "1", "the reserved bit after RGB");
+      end;
 
       --  A wrong frame marker and a broken sync code.
       declare
@@ -802,8 +831,8 @@ package body Videolib.Testing.Test_VP9 is
       end;
    end Malformed_Profiles_And_Reset;
 
-   --  The invalid streams of the corpus (fuzzed and truncated encodings, unsupported profiles) end with a status
-   --  and diagnostics, never an exception or a hang; the profile 1 and 2 streams are refused as such.
+   --  The invalid streams of the corpus (fuzzed and truncated encodings of every profile) end with a status and
+   --  diagnostics, never an exception or a hang; none is refused for its profile.
    procedure Invalid_Streams (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Checked : Natural := 0;
@@ -856,8 +885,8 @@ package body Videolib.Testing.Test_VP9 is
             end if;
          end;
       end loop;
-      Check (Checked = 20, "20 invalid streams:" & Checked'Image);
-      Check (Refused >= 3, "the profile 1 and 2 streams are refused as unsupported");
+      Check (Checked = 21, "21 invalid streams:" & Checked'Image);
+      Check (Refused = 0, "no profile is refused");
    end Invalid_Streams;
 
    ------------------------------------------------------------------------------------------------------------
@@ -1083,6 +1112,7 @@ package body Videolib.Testing.Test_VP9 is
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine (T, Profile_Vectors'Access, "M25-01 profiles 1 to 3: 4:2:2, 4:4:0, 4:4:4, 10 and 12 bits");
       Register_Routine (T, Basic_Vectors'Access,
                         "M15-01 key, inter and intra-only frames at every quantizer, lossless and skip vectors");
       Register_Routine (T, Transform_Vectors'Access, "M15-01 every block and transform size and delta-q vector");
@@ -1092,7 +1122,7 @@ package body Videolib.Testing.Test_VP9 is
       Register_Routine (T, Ownership_And_Timing'Access, "M15-02 show_existing_frame ownership and timing");
       Register_Routine (T, Tile_And_Superframe_Vectors'Access, "M15-03 tile and superframe vectors");
       Register_Routine (T, Malformed_Profiles_And_Reset'Access,
-                        "M15-03 malformed superframe index, unsupported profiles and depth, reset");
+                        "M15-03 malformed superframe index, impossible colour formats, reset");
       Register_Routine (T, Invalid_Streams'Access, "M15-03 invalid streams end with a bounded status");
       Register_Routine (T, Playback_Sessions'Access, "M15-04 IVF, WebM and Matroska playback to the golden digests");
       Register_Routine (T, Seeking_Modes'Access, "M15-04 exact and nearest seeking to every frame");

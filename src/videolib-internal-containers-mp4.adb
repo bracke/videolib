@@ -1441,6 +1441,37 @@ package body Videolib.Internal.Containers.MP4 is
                     (if Data (First + 6) mod 2 = 1 then Videolib.Colour.Full_Range else Videolib.Colour.Limited_Range);
                   V.Colour.Range_Source := Videolib.Colour.From_Container;
                end;
+            elsif Kind = "mdcv" and then Last - First + 1 >= 24 then
+               --  Mastering display (ISO/IEC 14496-12): green, blue, red and white, then the luminances.
+               V.Light.Mastering :=
+                 (Known   => True,
+                  Green   => (Natural (BE (Data, First, 2)), Natural (BE (Data, First + 2, 2))),
+                  Blue    => (Natural (BE (Data, First + 4, 2)), Natural (BE (Data, First + 6, 2))),
+                  Red     => (Natural (BE (Data, First + 8, 2)), Natural (BE (Data, First + 10, 2))),
+                  White   => (Natural (BE (Data, First + 12, 2)), Natural (BE (Data, First + 14, 2))),
+                  Maximum => BE (Data, First + 16, 4),
+                  Minimum => BE (Data, First + 20, 4));
+            elsif Kind = "SmDm" and then Last - First + 1 >= 28 and then Data (First) = 0 then
+               --  The same in the VP codec binding: red, green, blue and white in 0.16 fixed point, the highest
+               --  luminance in 24.8 and the lowest in 18.14.
+               declare
+                  function Point (At_Byte : Byte_Offset) return Videolib.Colour.Chromaticity is
+                    (X => Natural ((BE (Data, First + At_Byte, 2) * 50_000 + 32_768) / 65_536),
+                     Y => Natural ((BE (Data, First + At_Byte + 2, 2) * 50_000 + 32_768) / 65_536));
+               begin
+                  V.Light.Mastering :=
+                    (Known   => True,
+                     Red     => Point (4),
+                     Green   => Point (8),
+                     Blue    => Point (12),
+                     White   => Point (16),
+                     Maximum => (BE (Data, First + 20, 4) * 10_000 + 128) / 256,
+                     Minimum => (BE (Data, First + 24, 4) * 10_000 + 8_192) / 16_384);
+               end;
+            elsif Kind = "clli" and then Last - First + 1 >= 4 then
+               V.Light.Content := (True, Natural (BE (Data, First, 2)), Natural (BE (Data, First + 2, 2)));
+            elsif Kind = "CoLL" and then Last - First + 1 >= 8 and then Data (First) = 0 then
+               V.Light.Content := (True, Natural (BE (Data, First + 4, 2)), Natural (BE (Data, First + 6, 2)));
             elsif Kind = "fiel" and then Last >= First then
                V.Scan := (if Data (First) = 2 then Videolib.Tracks.Interlaced
                           elsif Data (First) = 1 then Videolib.Tracks.Progressive else V.Scan);

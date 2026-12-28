@@ -1,4 +1,5 @@
 with Ada.Unchecked_Deallocation;
+with Videolib.Colour;
 with Videolib.Pixel_Formats;
 with Videolib.Internal.Codecs.Factory;
 with Videolib.Internal.Frame_Bridge;
@@ -24,6 +25,7 @@ package body Videolib.Decoders is
       Info.Generation := Sink.Owner.Gen;
       Info.Sequence := Sink.Owner.Sequence;
       Info.Track := Sink.Owner.Config.Id;
+      Info.Light := Videolib.Colour.Merge (Info.Light, Sink.Owner.Config.Video.Light);
       Sink.Owner.Sequence := Sink.Owner.Sequence + 1;
       Frame_Bridge.Update (Stamped, Info);
       Sink.Owner.Queue.Append (Stamped);

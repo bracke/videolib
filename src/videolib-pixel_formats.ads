@@ -9,7 +9,8 @@ is
    --  own plane; packed formats interleave components in one plane. Samples deeper than 8 bits are stored
    --  in 16-bit little-endian units, low bits significant (a 10-bit sample is 0 .. 1023 in 16 bits).
    --
-   --  Chroma planes of subsampled formats have Ceiling (Width / 2) columns (and rows for 4:2:0), so odd
+   --  Chroma planes of subsampled formats have Ceiling (Width / 2) columns (4:2:0, 4:2:2) and Ceiling
+   --  (Height / 2) rows (4:2:0, 4:4:0), so odd
    --  sizes are represented exactly. Layouts are computed with checked arithmetic: a plane's last byte is
    --  Offset + (Height - 1) * Stride + Row_Bytes - 1, and planes never overlap.
 
@@ -18,9 +19,11 @@ is
    --  @enum Gray_16 One plane of 16-bit little-endian luma (Bit_Depth significant bits).
    --  @enum YUV420_8 Planes Y, Cb, Cr; chroma halved in both directions; 8-bit.
    --  @enum YUV422_8 Planes Y, Cb, Cr; chroma halved horizontally; 8-bit.
+   --  @enum YUV440_8 Planes Y, Cb, Cr; chroma halved vertically only; 8-bit.
    --  @enum YUV444_8 Planes Y, Cb, Cr at full resolution; 8-bit.
    --  @enum YUV420_16 As YUV420_8 with 16-bit little-endian samples.
    --  @enum YUV422_16 As YUV422_8 with 16-bit little-endian samples.
+   --  @enum YUV440_16 As YUV440_8 with 16-bit little-endian samples.
    --  @enum YUV444_16 As YUV444_8 with 16-bit little-endian samples.
    --  @enum GBR_8 Planes G, B, R at full resolution; 8-bit (planar RGB).
    --  @enum RGB_24 Packed R, G, B bytes.
@@ -29,12 +32,13 @@ is
    --  @enum BGRX_32 Packed B, G, R and one padding byte (opaque).
    --  @enum RGBA_32 Packed R, G, B, A with straight alpha.
    --  @enum BGRA_32 Packed B, G, R, A with straight alpha.
+   --  @enum RGBA_64 Packed R, G, B, A of 16 bits each, little-endian, with straight alpha.
    --  @enum YUYV_422 Packed Y0 Cb Y1 Cr (YUY2); even width.
    type Pixel_Format is
      (Gray_8, Gray_16,
-      YUV420_8, YUV422_8, YUV444_8, YUV420_16, YUV422_16, YUV444_16,
+      YUV420_8, YUV422_8, YUV440_8, YUV444_8, YUV420_16, YUV422_16, YUV440_16, YUV444_16,
       GBR_8,
-      RGB_24, BGR_24, RGBX_32, BGRX_32, RGBA_32, BGRA_32,
+      RGB_24, BGR_24, RGBX_32, BGRX_32, RGBA_32, BGRA_32, RGBA_64,
       YUYV_422);
 
    --  Formats with separate component planes.
@@ -63,8 +67,8 @@ is
 
    --  Whether a format carries alpha.
    --  @param Format The format.
-   --  @return True for RGBA_32 and BGRA_32.
-   function Has_Alpha (Format : Pixel_Format) return Boolean is (Format in RGBA_32 | BGRA_32);
+   --  @return True for RGBA_32, BGRA_32 and RGBA_64.
+   function Has_Alpha (Format : Pixel_Format) return Boolean is (Format in RGBA_32 | BGRA_32 | RGBA_64);
 
    --  Bytes per sample of a planar format, or per pixel of a packed one.
    --  @param Format The format.
@@ -73,8 +77,9 @@ is
 
    --  Whether samples are stored in 16 bits.
    --  @param Format The format.
-   --  @return True for the _16 formats.
-   function Is_Deep (Format : Pixel_Format) return Boolean is (Format in Gray_16 | YUV420_16 | YUV422_16 | YUV444_16);
+   --  @return True for the _16 formats and RGBA_64.
+   function Is_Deep (Format : Pixel_Format) return Boolean is
+     (Format in Gray_16 | YUV420_16 | YUV422_16 | YUV440_16 | YUV444_16 | RGBA_64);
 
    --  Horizontal chroma subsampling: chroma width is Ceiling (Width / 2 ** Shift).
    --  @param Format The format.
@@ -83,16 +88,16 @@ is
 
    --  Vertical chroma subsampling.
    --  @param Format The format.
-   --  @return 1 for 4:2:0, 0 otherwise.
+   --  @return 1 for 4:2:0 and 4:4:0, 0 otherwise.
    function Chroma_Shift_Y (Format : Pixel_Format) return Natural;
 
    --  The 8-bit planar YUV format with given subsampling shifts, or the 16-bit one when Deep.
    --  @param Shift_X Horizontal shift (0 or 1).
-   --  @param Shift_Y Vertical shift (0 or 1, and at most Shift_X).
+   --  @param Shift_Y Vertical shift (0 or 1).
    --  @param Deep Whether samples use 16 bits.
    --  @return The format.
    function YUV_Format (Shift_X, Shift_Y : Natural; Deep : Boolean) return Pixel_Format
-     with Pre => Shift_X <= 1 and then Shift_Y <= Shift_X;
+     with Pre => Shift_X <= 1 and then Shift_Y <= 1;
 
    --  One plane's geometry.
    --  @field Width Samples (planar) or pixels (packed) per row.

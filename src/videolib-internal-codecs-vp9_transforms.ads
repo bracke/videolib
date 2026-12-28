@@ -1,5 +1,5 @@
 with Interfaces;
-with Videolib.Internal.Sample_Filters;
+with Videolib.Internal.Codecs.VP9_Samples;
 
 --  @summary
 --  The VP9 inverse transforms (VP9 Bitstream and Decoding Process Specification v0.7, section 8.7).
@@ -8,7 +8,7 @@ with Videolib.Internal.Sample_Filters;
 --  32 (ADST up to 16) in any row and column combination, and the Walsh-Hadamard transform of lossless frames.
 --  The arithmetic follows the butterfly description of the specification exactly. Values are held in 64-bit
 --  integers: a conforming stream keeps every intermediate within 8 + BitDepth bits, and a non-conforming one
---  (the coefficients of an 8-bit stream are bounded by 2 ** 26) cannot overflow, so any input gives a defined
+--  (the coefficients of a 12-bit stream are bounded by 2 ** 34) cannot overflow, so any input gives a defined
 --  result.
 package Videolib.Internal.Codecs.VP9_Transforms is
 
@@ -23,7 +23,8 @@ package Videolib.Internal.Codecs.VP9_Transforms is
    --  The base 2 logarithm of the block side: 2 (4x4) to 5 (32x32).
    subtype Log2_Size is Positive range 2 .. 5;
 
-   subtype Pixel_Array is Sample_Filters.Pixel_Array;
+   subtype Pixel_Array is VP9_Samples.Pixel_Array;
+   subtype Deep_Array is VP9_Samples.Deep_Array;
 
    --  Add the inverse transform of Coefficients (Size * Size elements, Size = 2 ** Log2), with its final rounding
    --  (section 8.7.2), to the Size * Size samples of Pixels whose rows start at First + I * Stride, and clamp them
@@ -38,6 +39,21 @@ package Videolib.Internal.Codecs.VP9_Transforms is
       Pixels       : in out Pixel_Array;
       First        : Natural;
       Stride       : Positive)
+   with Pre => Coefficients'First = 0 and then Coefficients'Length = 4 ** Log2 and then Rows <= 2 ** Log2
+               and then (if Lossless then Log2 = 2)
+               and then (if Kind /= DCT_DCT and then not Lossless then Log2 <= 4);
+
+   --  The same for samples of Depth bits.
+   procedure Add_Inverse_2D
+     (Coefficients : in out Block;
+      Log2         : Log2_Size;
+      Kind         : Transform_Type;
+      Lossless     : Boolean;
+      Rows         : Positive;
+      Pixels       : in out Deep_Array;
+      First        : Natural;
+      Stride       : Positive;
+      Depth        : VP9_Samples.Deep_Depth)
    with Pre => Coefficients'First = 0 and then Coefficients'Length = 4 ** Log2 and then Rows <= 2 ** Log2
                and then (if Lossless then Log2 = 2)
                and then (if Kind /= DCT_DCT and then not Lossless then Log2 <= 4);

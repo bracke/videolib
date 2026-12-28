@@ -80,10 +80,12 @@ procedure Make_Coded_Samples is
 
    --  The bytes of a picture.
    function Picture_Size (Item : Coded.Case_Info) return Offset is
-     (Offset (Item.Width * Item.Height + 2 * ((Item.Width + 1) / 2)
+     ((if Item.Kind in Coded.Deep_Group then 2 else 1)
+      * Offset (Item.Width * Item.Height + 2 * ((Item.Width + 1) / 2)
               * (if Item.Tall_Chroma then Item.Height else (Item.Height + 1) / 2)));
 
-   function Format (Item : Coded.Case_Info) return String is (if Item.Tall_Chroma then "yuv422p" else "yuv420p");
+   function Format (Item : Coded.Case_Info) return String is
+     ((if Item.Tall_Chroma then "yuv422p" else "yuv420p") & (if Item.Kind in Coded.Deep_Group then "10le" else ""));
 
    --  Decode a file with videolib. Last is the end of its pictures in Result.
    procedure Decode (Path : String; Result : out Bytes; Last : out Offset) is

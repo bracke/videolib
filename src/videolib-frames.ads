@@ -53,6 +53,7 @@ package Videolib.Frames is
    --  @field Display Orientation to apply for display.
    --  @field Interlaced Whether the picture holds two interleaved fields (as signalled; never deinterlaced).
    --  @field Colour The colour metadata as signalled (not resolved).
+   --  @field Light The mastering display and content light levels as signalled.
    --  @field PTS The presentation time in Time_Base; may be unknown.
    --  @field Duration The display duration in Time_Base ticks; may be unknown.
    --  @field Time_Base The time base of PTS and Duration.
@@ -71,6 +72,7 @@ package Videolib.Frames is
       Display        : Orientation := Upright;
       Interlaced     : Boolean := False;
       Colour         : Videolib.Colour.Colour_Description;
+      Light          : Videolib.Colour.Light_Metadata;
       PTS            : Videolib.Timestamps.Timestamp;
       Duration       : Videolib.Timestamps.Timestamp;
       Time_Base      : Videolib.Timestamps.Time_Base := Videolib.Timestamps.Nanoseconds;

@@ -250,9 +250,10 @@ package Videolib_Fixtures.External is
       (new String'("sg-tl-st_gpac.json"), "7f22b689b31d0ffb6a5024a22cc58121")];
 
    --  The VP9 test vectors of the libvpx project, as listed in test/test-data.sha1 at libvpx commit VP9_Commit:
-   --  every vp90-2 stream with the MD5 digests of its decoded frames, and the invalid-* streams with their libvpx
-   --  result files. The movie clips (tos, sintel, bbb) are left out. fetch_vectors downloads each file from
-   --  VP9_Base_URL; the digests below are those of the files whose SHA-1 matched the libvpx list.
+   --  every vp90-2, vp91-2, vp92-2 and vp93-2 stream with the MD5 digests of its decoded frames, and the invalid-*
+   --  streams with their libvpx result files. The movie clips (tos, sintel, bbb) are left out. fetch_vectors
+   --  downloads each file from VP9_Base_URL; the digests below are those of the files whose SHA-1 matched the
+   --  libvpx list.
    VP9_Base_URL  : constant String := "https://storage.googleapis.com/downloads.webmproject.org/test_data/libvpx/";
    VP9_Commit    : constant String := "58d53b38c782b67b774b31a4701cfb0890aa6c40";
    VP9_Directory : constant String := "vp9-test-vectors";
@@ -922,7 +923,31 @@ package Videolib_Fixtures.External is
       (new String'("vp90-2-22-svc_1280x720_1.webm"), "1c22ff57d05a6c610aa73694887e1ef3"),
       (new String'("vp90-2-22-svc_1280x720_1.webm.md5"), "af8879925862d30597acc8226e515f67"),
       (new String'("vp90-2-22-svc_1280x720_3.ivf"), "d681cfa4245e7b1db596a97dd7963991"),
-      (new String'("vp90-2-22-svc_1280x720_3.ivf.md5"), "044dbf86a223b4642c80a971216c22c2")];
+      (new String'("vp90-2-22-svc_1280x720_3.ivf.md5"), "044dbf86a223b4642c80a971216c22c2"),
+      (new String'("invalid-vp91-2-mixedrefcsp-444to420.ivf"), "60d02dff4ac4fd55211ee18f78a188fa"),
+      (new String'("invalid-vp91-2-mixedrefcsp-444to420.ivf.res"), "b09f412cc1156575ac50f903ddb72d0e"),
+      (new String'("vp91-2-04-yuv422.webm"), "b1f5f0dc338bc85a73c8490136ec9483"),
+      (new String'("vp91-2-04-yuv422.webm.md5"), "d661cfe540ff28017a3e159bb36e30e5"),
+      (new String'("vp91-2-04-yuv440.webm"), "32c4ba0d63b70473f4c01ea0d1252bb3"),
+      (new String'("vp91-2-04-yuv440.webm.md5"), "271e027acbc3654c0065467f115fdee8"),
+      (new String'("vp91-2-04-yuv444.webm"), "e96cf0e6e8e802d257113178e3bcfc20"),
+      (new String'("vp91-2-04-yuv444.webm.md5"), "290fe66f85866eaccef1c9f3ce9f7d06"),
+      (new String'("vp92-2-20-10bit-yuv420.webm"), "d3f9379a229d170da71191da63c47794"),
+      (new String'("vp92-2-20-10bit-yuv420.webm.md5"), "ed9ff4dc02507b95f7b171f613363a65"),
+      (new String'("vp92-2-20-12bit-yuv420.webm"), "bf1a456581f2fee88d65af81e3128cef"),
+      (new String'("vp92-2-20-12bit-yuv420.webm.md5"), "814778b88c9408273d7f1b9e66d3c69d"),
+      (new String'("vp93-2-20-10bit-yuv422.webm"), "b784b3dca0cf6e9a56532cd6b98e59ef"),
+      (new String'("vp93-2-20-10bit-yuv422.webm.md5"), "5c540ff2c4e40f00d020bd487be5db25"),
+      (new String'("vp93-2-20-10bit-yuv440.webm"), "5aeaf8edf221e67b33f1cc9279509f1a"),
+      (new String'("vp93-2-20-10bit-yuv440.webm.md5"), "6135a0f33b38c3561f57040224828dd3"),
+      (new String'("vp93-2-20-10bit-yuv444.webm"), "5b133ecf053915d9fb83349633639014"),
+      (new String'("vp93-2-20-10bit-yuv444.webm.md5"), "2c0757ccb3a8a4301f46fb6ed55d33c7"),
+      (new String'("vp93-2-20-12bit-yuv422.webm"), "e092993216d707692b08e39a5238928f"),
+      (new String'("vp93-2-20-12bit-yuv422.webm.md5"), "e7a91b8e40c874eff45765a4b4eae32d"),
+      (new String'("vp93-2-20-12bit-yuv440.webm"), "4ab26a55b790a149e7f49242302edfaf"),
+      (new String'("vp93-2-20-12bit-yuv440.webm.md5"), "0e78cf5fe0488925d240d4d30e97be0b"),
+      (new String'("vp93-2-20-12bit-yuv444.webm"), "136ab9ecb239c29a37f50b8956efa7a0"),
+      (new String'("vp93-2-20-12bit-yuv444.webm.md5"), "069648e9bf485d700f865452f70a1f74")];
 
    --  The AVC conformance bitstreams of Rec. ITU-T H.264.1 that the decoder's subset covers, and one or two for
    --  each tool that it refuses. The ITU publishes them as archives with the decoded pictures, 1.6 GB together
@@ -1333,12 +1358,15 @@ package Videolib_Fixtures.External is
 
    --  The VP9 streams fuzz_video mutates: small key, inter, intra-only and show_existing_frame streams, a
    --  superframe stream with compound prediction, an IVF stream with frame size changes, loop filter deltas
-   --  and segmentation, and a stream going from two tile columns to one as its frame size changes.
-   VP9_Fuzz_Seeds : constant array (1 .. 8) of Name_Access :=
+   --  and segmentation, a stream going from two tile columns to one as its frame size changes, and streams of
+   --  the other profiles.
+   VP9_Fuzz_Seeds : constant array (1 .. 11) of Name_Access :=
      [new String'("vp90-2-02-size-08x08.webm"), new String'("vp90-2-02-size-66x66.webm"),
       new String'("vp90-2-03-deltaq.webm"), new String'("vp90-2-05-resize.ivf"),
       new String'("vp90-2-10-show-existing-frame.webm"), new String'("vp90-2-16-intra-only.webm"),
-      new String'("vp90-2-09-lf_deltas.webm"), new String'("vp90-2-14-resize-10frames-fp-tiles-2-1.webm")];
+      new String'("vp90-2-09-lf_deltas.webm"), new String'("vp90-2-14-resize-10frames-fp-tiles-2-1.webm"),
+      new String'("vp91-2-04-yuv440.webm"), new String'("vp92-2-20-10bit-yuv420.webm"),
+      new String'("vp93-2-20-12bit-yuv444.webm")];
 
    --  Files of other encoders for MPEG-4 Part 2 (whatever their names say) and Microsoft MPEG-4, from FFmpeg's
    --  test suite.

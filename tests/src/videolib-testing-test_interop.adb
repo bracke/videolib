@@ -306,7 +306,7 @@ package body Videolib.Testing.Test_Interop is
       Result : Binding_Set := [others => [others => False]];
    begin
       for Item of Videolib_Fixtures.Coded.Cases loop
-         if Item.Kind not in Videolib_Fixtures.Coded.AVC_Streams or else Build_Options.With_AVC then
+         if Item.Kind not in Videolib_Fixtures.Coded.AVC_Group or else Build_Options.With_AVC then
             declare
                Data  : Bytes_Access := Load ("fixtures/coded/" & Item.Name.all);
                R     : Readers.Reader;

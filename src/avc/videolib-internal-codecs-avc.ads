@@ -1,4 +1,5 @@
 with Interfaces;
+with Videolib.Colour;
 with Videolib.Internal.Buffers;
 with Videolib.Internal.Codecs.AVC_Planes;
 with Videolib.Internal.Codecs.AVC_Syntax;
@@ -107,7 +108,15 @@ private
    type Field_Orders is array (Parity) of Integer;
    type Field_Flags is array (Parity) of Boolean;
 
+   --  What supplemental messages say about a sequence: its light levels and its preferred transfer (H.273
+   --  code; 2 is unspecified).
+   type Sequence_Messages is record
+      Light    : Videolib.Colour.Light_Metadata;
+      Transfer : Natural := 2;
+   end record;
+
    type Picture is record
+      Messages     : Sequence_Messages;
       Planes       : Plane_Set;
       Motions      : Motion_Set;
       Bytes        : Byte_Count := 0;
@@ -266,6 +275,10 @@ private
       Held_Info     : Videolib.Packets.Packet_Info;
       Held_Source   : Bit_Source;
       Partitions    : Partition_Set;
+
+      --  The messages that hold now, and those read since the last picture began.
+      Messages      : Sequence_Messages;
+      Coming        : Sequence_Messages;
 
       Pool          : Picture_Pool;
       Grids         : Grid_Set;

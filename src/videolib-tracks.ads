@@ -48,6 +48,7 @@ package Videolib.Tracks is
    --  @field Rate_Known Whether Frame_Rate is signalled.
    --  @field Frame_Rate The nominal frame rate in frames per second; informative only.
    --  @field Colour The container's colour metadata.
+   --  @field Light The container's mastering display and content light levels.
    --  @field Display The display orientation.
    --  @field Scan Interlacing.
    --  @field Alpha Whether the container declares alpha.
@@ -70,6 +71,7 @@ package Videolib.Tracks is
       Rate_Known     : Boolean := False;
       Frame_Rate     : Ratio := (1, 1);
       Colour         : Videolib.Colour.Colour_Description;
+      Light          : Videolib.Colour.Light_Metadata;
       Display        : Videolib.Frames.Orientation := Videolib.Frames.Upright;
       Scan           : Scan_Type := Unknown_Scan;
       Alpha          : Boolean := False;

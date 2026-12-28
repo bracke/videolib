@@ -56,8 +56,8 @@ package body Loop_Filter is
       end record;
 
       function Decide (Plane_Id : Plane_Index; Pass, Edge : Natural; X, Y : Natural) return Decision is
-         Sub_X     : constant Natural := (if Plane_Id > 0 then 1 else 0);
-         Sub_Y     : constant Natural := Sub_X;
+         Sub_X     : constant Natural := (if Plane_Id > 0 then H.Format.Shift_X else 0);
+         Sub_Y     : constant Natural := (if Plane_Id > 0 then H.Format.Shift_Y else 0);
          Sub       : constant Natural := (if Pass = 0 then Sub_X else Sub_Y);
          On_Screen : constant Boolean :=
            X < 8 * H.MI_Cols and then Y < 8 * H.MI_Rows
@@ -71,9 +71,7 @@ package body Loop_Filter is
             Loop_Row   : constant Natural := ((Y / 8) / 2 ** Sub_Y) * 2 ** Sub_Y;
             M          : Mode_Info renames Grid (Loop_Row, Loop_Col);
             Tx_Sz      : constant Natural :=
-              (if Plane_Id = 0 then M.Tx_Size
-               elsif M.MI_Size < Block_8x8 then Tx_4x4
-               else Natural'Min (M.Tx_Size, Max_Txsize_Lookup (Ss_Size_Lookup (M.MI_Size, 1, 1))));
+              (if Plane_Id = 0 then M.Tx_Size else Chroma_Tx_Size (M.MI_Size, M.Tx_Size, H.Format));
             Sb_Size    : constant Natural := (if Sub = 0 then M.MI_Size else Natural'Max (Block_16x16, M.MI_Size));
             Is_Intra   : constant Boolean := M.Refs (0) <= Intra_Frame;
             Block_Edge : constant Boolean :=
@@ -108,8 +106,8 @@ package body Loop_Filter is
 
       --  Superblock loop filter process (section 8.8.2).
       procedure Filter_Pass (Plane_Id : Plane_Index; Pass : Natural; Row, Col : Natural) is
-         Sub_X    : constant Natural := (if Plane_Id > 0 then 1 else 0);
-         Sub_Y    : constant Natural := Sub_X;
+         Sub_X    : constant Natural := (if Plane_Id > 0 then H.Format.Shift_X else 0);
+         Sub_Y    : constant Natural := (if Plane_Id > 0 then H.Format.Shift_Y else 0);
          Sub      : constant Natural := (if Pass = 0 then Sub_X else Sub_Y);
          Edge_Len : constant Positive := 64 / 2 ** (if Pass = 0 then Sub_Y else Sub_X);
       begin
@@ -134,19 +132,28 @@ package body Loop_Filter is
                   begin
                      --  Sample filtering process (section 8.8.5) for all samples of the block on the edge.
                      if Current.Apply and then Current.Lvl > 0 then
-                        Edge_Filters.Filter
-                          (Data     => Pl.Data.all,
-                           Q0       => Y / Scale_Y * Pl.Stride + X / Scale_X,
-                           Across   => (if Pass = 0 then 1 else Pl.Stride),
-                           Along    => (if Pass = 0 then Pl.Stride else 1),
-                           Count    => Count,
-                           Kind     => (case Current.Filter_Size is
-                                          when Tx_4x4 => Edge_Filters.Narrow,
-                                          when Tx_8x8 => Edge_Filters.Flat_8,
-                                          when others => Edge_Filters.Flat_16),
-                           Edge     => Interfaces.Unsigned_16 (2 * (Current.Lvl + 2) + Current.Limit),
-                           Interior => Interfaces.Unsigned_16 (Current.Limit),
-                           Hev      => Interfaces.Unsigned_16 (Current.Lvl / 16));
+                        declare
+                           Q0       : constant Natural := Y / Scale_Y * Pl.Stride + X / Scale_X;
+                           Across   : constant Positive := (if Pass = 0 then 1 else Pl.Stride);
+                           Along    : constant Positive := (if Pass = 0 then Pl.Stride else 1);
+                           Kind     : constant Edge_Filters.Filter_Kind :=
+                             (case Current.Filter_Size is
+                                 when Tx_4x4 => Edge_Filters.Narrow,
+                                 when Tx_8x8 => Edge_Filters.Flat_8,
+                                 when others => Edge_Filters.Flat_16);
+                           Edge     : constant Edge_Filters.Threshold :=
+                             Interfaces.Unsigned_16 (2 * (Current.Lvl + 2) + Current.Limit);
+                           Interior : constant Edge_Filters.Threshold := Interfaces.Unsigned_16 (Current.Limit);
+                           Hev      : constant Edge_Filters.Threshold := Interfaces.Unsigned_16 (Current.Lvl / 16);
+                        begin
+                           if H.Format.Depth > 8 then
+                              VP9_Samples.Filter_Edge
+                                (Pl.Deep.all, Q0, Across, Along, Count, Kind, Edge, Interior, Hev, H.Format.Depth);
+                           else
+                              Edge_Filters.Filter
+                                (Pl.Data.all, Q0, Across, Along, Count, Kind, Edge, Interior, Hev);
+                           end if;
+                        end;
                      end if;
                   end;
                end loop;

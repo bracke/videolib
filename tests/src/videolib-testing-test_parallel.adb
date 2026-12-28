@@ -287,7 +287,8 @@ package body Videolib.Testing.Test_Parallel is
          begin
             --  The tile vectors (1 to 8 tile columns, 1 to 4 tile rows, 1440 to 1920 wide), streams many
             --  superblock rows high for the loop filter, and every invalid stream.
-            if (Starts (File, "vp90-2-08-tile") or else Starts (File, "vp91-2-04-yuv444")
+            if (Starts (File, "vp90-2-08-tile") or else Starts (File, "vp91-2") or else Starts (File, "vp92-2")
+                or else Starts (File, "vp93-2")
                 or else Starts (File, "vp90-2-05-resize.ivf") or else Starts (File, "invalid-"))
               and then (Ends (File, ".webm") or else Ends (File, ".ivf"))
             then

@@ -18,7 +18,16 @@ package Videolib_Fixtures.Coded is
    --  @enum MPEG12 MPEG-1 and MPEG-2 video (M14).
    --  @enum Streams MPEG transport and program streams and bare pictures (M24), but for H.264.
    --  @enum AVC_Streams The same with H.264, which a build may leave out.
-   type Group is (MPEG4, H263, Microsoft, MPEG12, Streams, AVC_Streams);
+   --  @enum VP9_HDR High dynamic range in VP9, 10 bits (M25).
+   --  @enum AVC_HDR High dynamic range in H.264, 10 bits (M25).
+   type Group is (MPEG4, H263, Microsoft, MPEG12, Streams, AVC_Streams, VP9_HDR, AVC_HDR);
+
+   --  The formats that need the H.264 decoder.
+   subtype AVC_Group is Group
+     with Static_Predicate => AVC_Group in AVC_Streams | AVC_HDR;
+
+   --  The formats whose samples have 10 bits, stored in 16 with the lower byte first.
+   subtype Deep_Group is Group range VP9_HDR .. AVC_HDR;
 
    --  How a file is made and checked.
    --  @enum FFmpeg Encoded by FFmpeg; no sample differs from its decoder's by more than Allowed.

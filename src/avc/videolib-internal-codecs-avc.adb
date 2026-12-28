@@ -1,6 +1,5 @@
 with Ada.Streams;
 with Ada.Unchecked_Deallocation;
-with Videolib.Colour;
 with Videolib.Diagnostics;
 with Videolib.Frames;
 with Videolib.Pixel_Formats;
@@ -423,6 +422,13 @@ package body Videolib.Internal.Codecs.AVC is
             Coded.Matrix := Matrix_From_Code (SPS.Matrix_Coefficients);
             Coded.Primaries := Primaries_From_Code (SPS.Primaries);
             Coded.Transfer := Transfer_From_Code (SPS.Transfer);
+         end if;
+         if Transfer_From_Code (Pic.Messages.Transfer) /= Unknown_Transfer then
+            --  The preferred transfer takes the place of the one in the sequence parameters (D.2.32).
+            Coded.Transfer := Transfer_From_Code (Pic.Messages.Transfer);
+            Coded.Transfer_Source := From_Codec;
+         end if;
+         if SPS.Colour_Known then
             if Coded.Matrix /= Unknown_Matrix then
                Coded.Matrix_Source := From_Codec;
             end if;
@@ -445,6 +451,7 @@ package body Videolib.Internal.Codecs.AVC is
          end if;
          Info.Display := V.Display;
          Info.Colour := Merge (Coded, V.Colour, Env.Diagnostics);
+         Info.Light := Pic.Messages.Light;
          Info.PTS := (if Pic.Info.PTS.Known then Pic.Info.PTS else Pic.Info.DTS);
          if Info.PTS.Known then
             Codec.Next_Time := Videolib.Timestamps.Unknown;
@@ -1242,6 +1249,17 @@ package body Videolib.Internal.Codecs.AVC is
          if not Second then
             Pic.Frame_Num := Header.Frame_Num;
             Pic.Frame_Num_Wrap := Header.Frame_Num;
+            if Header.IDR then
+               --  What was said about the sequence before ends with it.
+               Codec.Messages := Codec.Coming;
+            else
+               Codec.Messages.Light := Videolib.Colour.Merge (Codec.Coming.Light, Codec.Messages.Light);
+               if Codec.Coming.Transfer /= 2 then
+                  Codec.Messages.Transfer := Codec.Coming.Transfer;
+               end if;
+            end if;
+            Codec.Coming := (others => <>);
+            Pic.Messages := Codec.Messages;
             Pic.Key := Header.IDR or else Fresh;
             Pic.Info := Info;
          end if;
@@ -1575,6 +1593,75 @@ package body Videolib.Internal.Codecs.AVC is
    end Decode_Held;
 
    --  Handle one NAL unit with its header byte.
+   --  Read the supplemental messages about light and transfer (7.3.2.3, D.1.29, D.1.31, D.1.32). They come before
+   --  the first slice of an IDR picture and hold until the next one; anything malformed is ignored, since they
+   --  never affect decoding.
+   procedure Read_Messages (Codec : in out AVC_Decoder; Source : in out Bit_Source) is
+      Mastering_Message : constant := 137;
+      Content_Message   : constant := 144;
+      Transfer_Message  : constant := 147;
+
+      --  A type or size: bytes of 255 add up with the byte that ends them.
+      function Coded return Natural is
+         Sum  : Natural := 0;
+         Part : Natural;
+      begin
+         loop
+            Part := Read (Source, 8);
+            Sum := Sum + Part;
+            exit when Part /= 255 or else Source.Failed or else Sum > 1_000_000;
+         end loop;
+         return Sum;
+      end Coded;
+
+      function Point return Videolib.Colour.Chromaticity is
+         X : constant Natural := Read (Source, 16);
+         Y : constant Natural := Read (Source, 16);
+      begin
+         return (X, Y);
+      end Point;
+
+      function Long return Natural_64 is
+         High : constant Natural_64 := Natural_64 (Read (Source, 16));
+      begin
+         return High * 65_536 + Natural_64 (Read (Source, 16));
+      end Long;
+   begin
+      while More_Data (Source) and then not Source.Failed loop
+         declare
+            Kind  : constant Natural := Coded;
+            Size  : constant Natural := Coded;
+            After : constant Natural_64 := Source.Position + Natural_64 (Size) * 8;
+         begin
+            exit when Source.Failed or else Size > 1_000_000 or else After > Source.Stop;
+            if Kind = Mastering_Message and then Size >= 24 then
+               declare
+                  Item : Videolib.Colour.Mastering_Display;
+               begin
+                  Item.Known := True;
+                  Item.Green := Point;
+                  Item.Blue := Point;
+                  Item.Red := Point;
+                  Item.White := Point;
+                  Item.Maximum := Long;
+                  Item.Minimum := Long;
+                  Codec.Coming.Light.Mastering := Item;
+               end;
+            elsif Kind = Content_Message and then Size >= 4 then
+               declare
+                  Highest : constant Natural := Read (Source, 16);
+                  Average : constant Natural := Read (Source, 16);
+               begin
+                  Codec.Coming.Light.Content := (True, Highest, Average);
+               end;
+            elsif Kind = Transfer_Message and then Size >= 1 then
+               Codec.Coming.Transfer := Read (Source, 8);
+            end if;
+            Source.Position := After;
+         end;
+      end loop;
+   end Read_Messages;
+
    procedure Decode_Unit
      (Codec  : in out AVC_Decoder;
       Env    : in out Environment;
@@ -1603,7 +1690,7 @@ package body Videolib.Internal.Codecs.AVC is
          return;
       end if;
       Decode_Held (Codec, Env, Sink, Status);
-      if Status /= Ok or else Kind not in 1 | 2 | 5 | 7 | 8 then
+      if Status /= Ok or else Kind not in 1 | 2 | 5 | 6 | 7 | 8 then
          return;
       end if;
       Extract_RBSP (Codec, Data (Data'First + 1 .. Data'Last), 0, Source, Status);
@@ -1617,6 +1704,8 @@ package body Videolib.Internal.Codecs.AVC is
             Codec.Held_Info := Info;
             Codec.Held_Source := Source;
             Codec.Partitions := [others => (others => <>)];
+         when 6 =>
+            Read_Messages (Codec, Source);
          when 7 =>
             declare
                Item : Sequence_Parameters;

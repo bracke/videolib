@@ -32,7 +32,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 |---|---|---|
 | y4m | raw_video | 8-bit planar 4:2:0, 4:2:2, 4:4:4 and mono, progressive |
 | ivf | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
-| ivf | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
+| ivf | vp9 | profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; 8 or 16-bit samples cropped to the frame size, one picture per packet |
 | avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | avi | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
@@ -56,7 +56,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | matroska | ffv1 | RFC 9043 version 3 (micro_version 4 and later), 8-bit: YCbCr 4:2:0, 4:2:2, 4:4:4 and gray as YUV420_8, YUV422_8, YUV444_8 and Gray_8, RGB (JPEG 2000 RCT) as GBR_8; Golomb-Rice and both range coder transition tables, coded initial states, slices with or without CRCs, key and dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' |
 | matroska | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
-| matroska | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
+| matroska | vp9 | profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; 8 or 16-bit samples cropped to the frame size, one picture per packet |
 | matroska | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | matroska | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | matroska | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
@@ -79,12 +79,12 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | adpcm | ADPCM with 4-bit codes via audiolib: Microsoft (format tag 0x0002, mono and stereo) and IMA (0x0011); A_MS/ACM |
 | matroska | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; A_DTS |
 | webm | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
-| webm | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
+| webm | vp9 | profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; 8 or 16-bit samples cropped to the frame size, one picture per packet |
 | webm | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS with CodecDelay and DiscardPadding applied |
 | webm | vorbis | Vorbis I via audiolib: floor 0 and 1, every residue type, 1 to 8 channels; A_VORBIS with Xiph laced headers |
 | mp4 | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | mp4 | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
-| mp4 | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
+| mp4 | vp9 | profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; 8 or 16-bit samples cropped to the frame size, one picture per packet |
 | mp4 | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | mp4 | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | mp4 | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
@@ -344,8 +344,15 @@ through `Videolib.Packets.Create`.
 - Crop to the visible rectangle, the eight orthogonal orientations, sample aspect correction, fitting into a
   box without enlargement unless asked, and exact sizes (scaling by `Imagelib.Scale`). Caller buffers with any
   sufficient stride.
-- Not converted: transfer characteristics and primaries (no tone mapping, no gamut mapping; PQ and HLG are
-  refused unless the caller accepts code values as they are); interlaced pictures are rendered with
+- High dynamic range (M25): PQ and HLG are tone mapped to 8-bit sRGB with BT.709 primaries, the reference white of 203
+  cd/m2 becoming white. The curve is that of Report ITU-R BT.2390 §5.4.1 from the content's peak: MaxCLL, else the
+  mastering display's maximum, else 1000 cd/m2 (always 1000 for HLG). A channel differs by at most one of 255 from the
+  formulas. `Render_HDR` always reports it; a caller may refuse HDR or take the code values. `Render_Deep` gives 16
+  bits a channel (`RGBA_64`) without a tone curve.
+- Light metadata: `mdcv`, `clli`, `SmDm` and `CoLL` of MP4, the Colour element of Matroska and WebM, and the messages
+  of H.264 (mastering display, content light level, preferred transfer).
+- Not converted: the transfer and primaries of standard range pictures; HDR10+ and Dolby Vision metadata is ignored;
+  interlaced pictures are rendered with
   their fields interleaved and a warning, or refused on request.
 
 ### Frame seeking and thumbnails (M9)
@@ -419,21 +426,22 @@ through `Videolib.Packets.Create`.
 - The ITU publishes no stream with data partitions or SI slices. These rest on streams made with its reference encoder,
   see docs/CONFORMANCE.md. This is no claim of conformance to a full profile.
 
-### VP9 profile 0 (M15)
+### VP9 (M15, M25)
 
-- VP9 (VP9 Bitstream and Decoding Process Specification v0.7) in IVF, WebM and Matroska, profile 0 (8-bit
-  4:2:0): key, inter and intra-only frames; superframes (Annex B), hidden frames and `show_existing_frame`;
+- VP9 (VP9 Bitstream and Decoding Process Specification v0.7) in IVF, WebM, Matroska and MP4, profile 0
+  (8-bit 4:2:0) and since M25 profiles 1 to 3 (4:2:2, 4:4:0, 4:4:4 and RGB, 10 and 12 bits): key, inter and intra-only frames; superframes (Annex B), hidden frames and `show_existing_frame`;
   the eight reference slots with sign bias, single and compound prediction, references scaled from half to
   sixteen times the frame size, the four interpolation filters; every partition, block and transform size,
   DCT, ADST and lossless Walsh-Hadamard transforms, transform size selection; segmentation (tree and
   temporal prediction, quantizer, loop filter, reference and skip features); loop filter levels, sharpness
   and deltas; tile columns and rows; the four probability contexts with forward updates, backward
   adaptation, reset and refresh; frame size changes on any frame (warning `Codec_Dimension_Change`).
-- Output: `YUV420_8` cropped to the frame size; colour space and range from the bitstream (BT.601, BT.709,
+- Output: planar pictures of the stream's chroma format, `YUV420_8` in profile 0 and 16-bit samples for 10 and 12
+  bits, cropped to the frame size; colour space and range from the bitstream (BT.601, BT.709,
   SMPTE 170M, SMPTE 240M, BT.2020, limited or full range) unless the container signals colour. A packet presents
   at most one picture, the last shown frame of its superframe, with the packet's time; a shown existing frame
   is not a key frame. The render size is not applied.
-- Refused: profiles 1 to 3 (4:2:2, 4:4:4 and 10 or 12-bit) `Unsupported_Profile`; sRGB in profile 0, a bad
+- Refused: sRGB in profiles 0 and 2, 4:2:0 in profiles 1 and 3, a reserved bit, a bad
   frame marker or sync code, a set marker bit, an empty compressed header, a tile or superframe frame larger
   than its chunk, more than 64 tile columns, no reference within the scaling range, and a skip segment
   feature on blocks below 8x8 are `Malformed` (`Codec_Bad_Bitstream`); an inter frame or
@@ -442,7 +450,8 @@ through `Videolib.Packets.Create`.
 - Bounds: `Max_Side` and `Max_Frame_Pixels` per frame, `Max_Reference_Frames` at least 8, the nine picture
   buffers (to whole 64x64 superblocks) and the block state charged to the session, work charged per
   superblock row decoded and filtered.
-- Evidence: the 304 vp90-2 streams of the libvpx test data decode to their MD5 frame digests, and its 20
+- Evidence: the 304 vp90-2 streams of the libvpx test data and its 11 vp91-2, vp92-2 and vp93-2 streams
+  decode to their MD5 frame digests, on every worker count, and its 21
   invalid streams end with a status (fetched at test time, docs/TESTING.md); playback and exact seeking in all
   three containers match the same digests.
 

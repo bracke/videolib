@@ -95,10 +95,11 @@ package body Videolib.Capabilities is
               & " hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at"
               & " key frames; YUV420_8 cropped to the frame size",
             when VP9 =>
-              "profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and"
+              "profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only"
+              & " frames, superframes, hidden frames and"
               & " show_existing_frame, eight reference slots, compound and scaled prediction, all block and"
               & " transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size"
-              & " changes; YUV420_8 cropped to the frame size, one picture per packet",
+              & " changes; 8 or 16-bit samples cropped to the frame size, one picture per packet",
             when FFV1 =>
               "RFC 9043 version 3 (micro_version 4 and later), 8-bit: YCbCr 4:2:0, 4:2:2, 4:4:4 and gray as"
               & " YUV420_8, YUV422_8, YUV444_8 and Gray_8, RGB (JPEG 2000 RCT) as GBR_8; Golomb-Rice and both"

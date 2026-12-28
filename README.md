@@ -4,7 +4,7 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M18 and M22–M24 of
+**Status: 0.1.0-dev (milestones M0–M18 and M22–M25 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video; AVI with raw video,
@@ -46,9 +46,11 @@ HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what 
 - Decodes VP8 (RFC 6386, versions 0 to 3) from IVF, WebM, Matroska and MP4: every frame type and prediction mode,
   golden and altref references, hidden frames, segmentation, loop filter, token partitions and size changes,
   bit-exact on the WebM project's 61 test vectors.
-- Decodes VP9 profile 0 from IVF, WebM, Matroska and MP4: key, inter and intra-only frames, superframes, hidden
+- Decodes VP9 (profiles 0 to 3: 8, 10 and 12 bits, 4:2:0 to 4:4:4 and RGB) from IVF, WebM, Matroska and MP4: key, inter and intra-only frames, superframes, hidden
   and shown-again frames, compound and scaled references, every block and transform size, lossless,
-  segmentation, loop filter, tiles and size changes, bit-exact on libvpx's 304 vp90-2 test vectors.
+  segmentation, loop filter, tiles and size changes, bit-exact on libvpx's 315 test vectors.
+- Shows HDR video (PQ and HLG) on ordinary screens by tone mapping, also in thumbnails, and renders it with 16 bits a
+  channel for programs with an HDR output.
 - Decodes progressive and interlaced AVC (H.264), 8 to 14 bits, gray, 4:2:0, 4:2:2, 4:4:4 or RGB, also lossless, of
   the Baseline, Main, Extended and High profiles up to High 4:4:4 from MP4, QuickTime, Matroska
   and AVI, bit-exact on 187 ITU-T conformance streams. Interlaced frames keep both fields; videolib does not deinterlace.

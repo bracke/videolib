@@ -324,8 +324,14 @@ package body Videolib.Testing.Test_Y4M is
                                                                         X, Y, 0, Per_Row, Depth)
                                     else Videolib_Fixtures.Sample (Videolib_Fixtures.Gradient, Natural (Plane), X, Y,
                                                                    0, Per_Row));
+                                 --  Of a packed format Sample gives single bytes.
+                                 Got  : constant Natural :=
+                                   (if Format in Packed_Format and then Is_Deep (Format)
+                                    then Videolib.Frames.Sample (F, Plane, 2 * X, Y)
+                                         + 256 * Videolib.Frames.Sample (F, Plane, 2 * X + 1, Y)
+                                    else Videolib.Frames.Sample (F, Plane, X, Y));
                               begin
-                                 Bad := Bad or else Videolib.Frames.Sample (F, Plane, X, Y) /= Want;
+                                 Bad := Bad or else Got /= Want;
                               end;
                            end loop;
                         end loop;

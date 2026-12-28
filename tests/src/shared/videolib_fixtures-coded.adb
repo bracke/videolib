@@ -260,7 +260,34 @@ package body Videolib_Fixtures.Coded is
        S ("-c:v libx264 -bf 2 -g 6 -crf 20"),
        S ("H.264 pictures without a container"),
        S ("f154eb98a9d5cd2a5cbb28c4f39e6ca5dbb9e1cb0900f81d00ac39f443889095"),
-       S ("c7180505d4c0bee6752238c3ee41bc76"))];
+       S ("c7180505d4c0bee6752238c3ee41bc76")),
+      (S ("vp9_pq.webm"), VP9_HDR, FFmpeg, 128, 96, False, False, 13, 0,
+       S ("-c:v libvpx-vp9 -b:v 0 -crf 24 -g 6 -cpu-used 4"
+          & " -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc -color_range tv"),
+       S ("VP9 profile 2, 10 bits, PQ"),
+       S ("211c8dc19965cda246f31c5ff3f109f7dec242f9ed79b54704176b242c98a58e"),
+       S ("43ee861984c9abe24c930b325bd06e12")),
+      (S ("vp9_hlg.mp4"), VP9_HDR, FFmpeg, 128, 96, False, False, 13, 0,
+       S ("-c:v libvpx-vp9 -b:v 0 -crf 24 -g 6 -cpu-used 4"
+          & " -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc -color_range tv"),
+       S ("VP9 profile 2, 10 bits, HLG"),
+       S ("f10cfff701d6d9f4efa25cb7c97ceef132ac9bb76a4d3b76ebd1ac5adad85a55"),
+       S ("43ee861984c9abe24c930b325bd06e12")),
+      (S ("avc_pq.mp4"), AVC_HDR, FFmpeg, 128, 96, False, False, 13, 0,
+       S ("-c:v libx264 -profile:v high10 -bf 2 -g 6 -crf 20"
+          & " -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc -color_range tv"
+          & " -x264-params mastering-display=G(13250,34500)"
+          & "B(7500,3000)R(34000,16000)WP(15635,16450)L(40000000,50):cll=1200,300"),
+       S ("H.264 High 10, PQ with light levels in its messages"),
+       S ("6c675ced14f09df8c26fd4daf111d9edd1aa131377bf18217c6b7096ce70a600"),
+       S ("8655520728f22ccab0fd82b681c1f712")),
+      (S ("avc_hlg.mkv"), AVC_HDR, FFmpeg, 128, 96, False, False, 13, 0,
+       S ("-c:v libx264 -profile:v high10 -bf 2 -g 6 -crf 20"
+          & " -color_primaries bt2020 -color_trc bt2020-10 -colorspace bt2020nc -color_range tv"
+          & " -x264-params alternative-transfer=arib-std-b67"),
+       S ("H.264 High 10, HLG as the preferred transfer"),
+       S ("76f5f115aaec32ae13eadaec0661e9408f96c6df135ea144b829bbc6a5292d96"),
+       S ("8655520728f22ccab0fd82b681c1f712"))];
 
    function Cases return Case_List is (Table);
 
@@ -287,7 +314,16 @@ package body Videolib_Fixtures.Coded is
             begin
                for Y in 0 .. Item.Height / Rows - 1 loop
                   for X in 0 .. Item.Width / Scale - 1 loop
-                     B.U8 (Value (Plane, X * Scale, Y * Rows, (if Item.Woven then 2 * F + Y mod 2 else F)));
+                     declare
+                        Sample : constant Natural :=
+                          Value (Plane, X * Scale, Y * Rows, (if Item.Woven then 2 * F + Y mod 2 else F));
+                     begin
+                        if Item.Kind in Deep_Group then
+                           B.U16_LE (4 * Sample + (X + Y) mod 4);
+                        else
+                           B.U8 (Sample);
+                        end if;
+                     end;
                   end loop;
                end loop;
             end;

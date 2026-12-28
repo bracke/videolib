@@ -1,4 +1,3 @@
-with Interfaces;
 with Videolib.Internal.Row_Kernels;
 
 package body Videolib.Colour is
@@ -178,8 +177,10 @@ package body Videolib.Colour is
       Bit_Depth : Positive;
       Allow_HDR : Boolean;
       Result    : out Conversion;
-      Status    : out Status_Code)
+      Status    : out Status_Code;
+      Peak      : Output_Peak := 255)
    is
+      Highest  : constant Long_Long_Integer := Long_Long_Integer (Peak);
       --  A depth outside the range is refused below; the constants are computed from the nearest one in it.
       Depth    : constant Positive := Integer'Max (8, Integer'Min (Bit_Depth, 16));
       Scale    : constant Long_Long_Integer := 2 ** (Depth - 8);
@@ -192,6 +193,7 @@ package body Videolib.Colour is
    begin
       Result := (others => <>);
       Result.Depth := Bit_Depth;
+      Result.Peak := Peak;
       Result.Full := Full;
       Result.Y_Offset := (if Full then 0 else Integer (16 * Scale));
       Result.C_Offset := 2 ** (Depth - 1);
@@ -202,7 +204,7 @@ package body Videolib.Colour is
          Status := Unsupported_Feature;
          return;
       end if;
-      Result.Y_Scale := Round_Div (One * 255, Y_Den);
+      Result.Y_Scale := Round_Div (One * Highest, Y_Den);
       case Item.Matrix is
          when Identity_Matrix =>
             Result.Identity := True;
@@ -210,7 +212,7 @@ package body Videolib.Colour is
          when YCgCo_Matrix =>
             --  Handled in To_RGB: R = Y - Cg + Co, G = Y + Cg, B = Y - Cg - Co, all scaled like luma.
             Result.YCgCo := True;
-            Result.Cr_R := Round_Div (One * 255, C_Den);
+            Result.Cr_R := Round_Div (One * Highest, C_Den);
             Status := Ok;
          when BT601_Matrix | BT470BG_Matrix | BT709_Matrix | BT2020_NCL_Matrix | FCC_Matrix
             | SMPTE240M_Matrix =>
@@ -218,10 +220,10 @@ package body Videolib.Colour is
             declare
                Kg : constant Long_Long_Integer := N - Kr - Kb;
             begin
-               Result.Cr_R := Round_Div (One * 255 * 2 * (N - Kr), N * C_Den);
-               Result.Cb_B := Round_Div (One * 255 * 2 * (N - Kb), N * C_Den);
-               Result.Cb_G := Round_Div (One * 255 * 2 * Kb * (N - Kb), N * Kg * C_Den);
-               Result.Cr_G := Round_Div (One * 255 * 2 * Kr * (N - Kr), N * Kg * C_Den);
+               Result.Cr_R := Round_Div (One * Highest * 2 * (N - Kr), N * C_Den);
+               Result.Cb_B := Round_Div (One * Highest * 2 * (N - Kb), N * C_Den);
+               Result.Cb_G := Round_Div (One * Highest * 2 * Kb * (N - Kb), N * Kg * C_Den);
+               Result.Cr_G := Round_Div (One * Highest * 2 * Kr * (N - Kr), N * Kg * C_Den);
             end;
             Status := Ok;
          when Unknown_Matrix | BT2020_CL_Matrix | Other_Matrix =>
@@ -233,17 +235,19 @@ package body Videolib.Colour is
    function Shift_Down (Value : Long_Long_Integer) return Long_Long_Integer is
      (if Value >= 0 then Value / One else -((-Value + One - 1) / One));
 
-   function Clamp (Value : Long_Long_Integer) return Byte is
-     (if Value < 0 then 0 elsif Value > 255 then 255 else Byte (Value));
+   function Clamp (Value, Peak : Long_Long_Integer) return Natural is
+     (if Value < 0 then 0 elsif Value > Peak then Natural (Peak) else Natural (Value))
+     with Inline;
 
-   procedure To_RGB (Item : Conversion; Y, Cb, Cr : Natural; R, G, B : out Byte) is
+   procedure To_Codes (Item : Conversion; Y, Cb, Cr : Natural; R, G, B : out Natural) is
       Half : constant Long_Long_Integer := One / 2;
+      Peak : constant Long_Long_Integer := Long_Long_Integer (Item.Peak);
    begin
       if Item.Identity then
          --  Planes hold G, B, R: Y is G, Cb is B, Cr is R; only the range is scaled.
-         G := Clamp (Shift_Down (Item.Y_Scale * Long_Long_Integer (Y - Item.Y_Offset) + Half));
-         B := Clamp (Shift_Down (Item.Y_Scale * Long_Long_Integer (Cb - Item.Y_Offset) + Half));
-         R := Clamp (Shift_Down (Item.Y_Scale * Long_Long_Integer (Cr - Item.Y_Offset) + Half));
+         G := Clamp (Shift_Down (Item.Y_Scale * Long_Long_Integer (Y - Item.Y_Offset) + Half), Peak);
+         B := Clamp (Shift_Down (Item.Y_Scale * Long_Long_Integer (Cb - Item.Y_Offset) + Half), Peak);
+         R := Clamp (Shift_Down (Item.Y_Scale * Long_Long_Integer (Cr - Item.Y_Offset) + Half), Peak);
          return;
       end if;
       declare
@@ -257,25 +261,78 @@ package body Videolib.Colour is
                Cg : constant Long_Long_Integer := Item.Cr_R * Db;
                Co : constant Long_Long_Integer := Item.Cr_R * Dr;
             begin
-               R := Clamp (Shift_Down (Luma - Cg + Co + Half));
-               G := Clamp (Shift_Down (Luma + Cg + Half));
-               B := Clamp (Shift_Down (Luma - Cg - Co + Half));
+               R := Clamp (Shift_Down (Luma - Cg + Co + Half), Peak);
+               G := Clamp (Shift_Down (Luma + Cg + Half), Peak);
+               B := Clamp (Shift_Down (Luma - Cg - Co + Half), Peak);
             end;
          else
-            R := Clamp (Shift_Down (Luma + Item.Cr_R * Dr + Half));
-            G := Clamp (Shift_Down (Luma - Item.Cb_G * Db - Item.Cr_G * Dr + Half));
-            B := Clamp (Shift_Down (Luma + Item.Cb_B * Db + Half));
+            R := Clamp (Shift_Down (Luma + Item.Cr_R * Dr + Half), Peak);
+            G := Clamp (Shift_Down (Luma - Item.Cb_G * Db - Item.Cr_G * Dr + Half), Peak);
+            B := Clamp (Shift_Down (Luma + Item.Cb_B * Db + Half), Peak);
          end if;
       end;
+   end To_Codes;
+
+   procedure To_Codes (Item : Conversion; Y, Cb, Cr : Value_Row; R, G, B : out Value_Row) is
+      use Interfaces;
+      Red, Green, Blue : Natural;
+   begin
+      if Item.Identity or else Item.YCgCo then
+         for I in 0 .. Y'Length - 1 loop
+            To_Codes (Item, Natural (Y (Y'First + I)), Natural (Cb (Cb'First + I)), Natural (Cr (Cr'First + I)),
+                      Red, Green, Blue);
+            R (R'First + I) := Integer_32 (Red);
+            G (G'First + I) := Integer_32 (Green);
+            B (B'First + I) := Integer_32 (Blue);
+         end loop;
+         return;
+      end if;
+      declare
+         Scale : constant Integer_64 := Integer_64 (Item.Y_Scale);
+         Cr_R  : constant Integer_64 := Integer_64 (Item.Cr_R);
+         Cr_G  : constant Integer_64 := Integer_64 (Item.Cr_G);
+         Cb_G  : constant Integer_64 := Integer_64 (Item.Cb_G);
+         Cb_B  : constant Integer_64 := Integer_64 (Item.Cb_B);
+         Zero  : constant Integer_64 := Integer_64 (Item.C_Offset);
+         Half  : constant Integer_64 := Integer_64 (One / 2);
+         Base  : constant Integer_64 := Half - Scale * Integer_64 (Item.Y_Offset);
+         Peak  : constant Integer_64 := Integer_64 (Item.Peak);
+
+         --  A sum below 0 becomes 0 whichever way it is rounded.
+         function Settled (Value : Integer_64) return Integer_32 is
+           (Integer_32 (Integer_64'Min (Peak, Integer_64'Max (0, Value) / Integer_64 (One))))
+           with Inline;
+      begin
+         for I in 0 .. Y'Length - 1 loop
+            declare
+               Luma : constant Integer_64 := Scale * Integer_64 (Y (Y'First + I)) + Base;
+               Db   : constant Integer_64 := Integer_64 (Cb (Cb'First + I)) - Zero;
+               Dr   : constant Integer_64 := Integer_64 (Cr (Cr'First + I)) - Zero;
+            begin
+               R (R'First + I) := Settled (Luma + Cr_R * Dr);
+               G (G'First + I) := Settled (Luma - Cb_G * Db - Cr_G * Dr);
+               B (B'First + I) := Settled (Luma + Cb_B * Db);
+            end;
+         end loop;
+      end;
+   end To_Codes;
+
+   procedure To_RGB (Item : Conversion; Y, Cb, Cr : Natural; R, G, B : out Byte) is
+      NR, NG, NB : Natural;
+   begin
+      To_Codes (Item, Y, Cb, Cr, NR, NG, NB);
+      R := Byte (NR);
+      G := Byte (NG);
+      B := Byte (NB);
    end To_RGB;
 
    function Gray_Level (Item : Conversion; Y : Natural) return Byte is
-     (Clamp (Shift_Down (Item.Y_Scale * Long_Long_Integer (Y - Item.Y_Offset) + One / 2)));
+     (Byte (Clamp (Shift_Down (Item.Y_Scale * Long_Long_Integer (Y - Item.Y_Offset) + One / 2), 255)));
 
    function Is_Identity (Item : Conversion) return Boolean is (Item.Identity);
 
    function Has_Rows (Item : Conversion) return Boolean is
-     (Item.Depth = 8 and then not Item.Identity and then not Item.YCgCo);
+     (Item.Depth = 8 and then Item.Peak = 255 and then not Item.Identity and then not Item.YCgCo);
 
    procedure To_RGBA (Item : Conversion; Y, Cb, Cr : Byte_Array; Pixels : out Byte_Array) is
       use Interfaces;

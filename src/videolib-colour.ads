@@ -1,3 +1,4 @@
+with Interfaces;
 with Videolib.Diagnostics;
 
 package Videolib.Colour is
@@ -148,6 +149,58 @@ package Videolib.Colour is
    --  @return The location; Unknown_Location for other values.
    function Location_From_Code (Code : Natural) return Chroma_Location;
 
+   --  A CIE 1931 chromaticity in units of 0.00002 (H.264 D.2.29 and ISO/IEC 14496-12 mdcv).
+   --  @field X The x coordinate: 15_635 is 0.3127.
+   --  @field Y The y coordinate.
+   type Chromaticity is record
+      X : Natural range 0 .. 65_535 := 0;
+      Y : Natural range 0 .. 65_535 := 0;
+   end record;
+
+   --  The display a picture was graded on (SMPTE ST 2086). Values are as signalled.
+   --  @field Known Whether it is signalled; the other fields mean nothing otherwise.
+   --  @field Red The red primary.
+   --  @field Green The green primary.
+   --  @field Blue The blue primary.
+   --  @field White The white point.
+   --  @field Maximum Its highest luminance in units of 0.0001 cd/m2.
+   --  @field Minimum Its lowest luminance in units of 0.0001 cd/m2.
+   type Mastering_Display is record
+      Known   : Boolean := False;
+      Red     : Chromaticity;
+      Green   : Chromaticity;
+      Blue    : Chromaticity;
+      White   : Chromaticity;
+      Maximum : Natural_64 := 0;
+      Minimum : Natural_64 := 0;
+   end record;
+
+   --  How bright the content is (CTA-861.3). Values are as signalled; 0 means that a value is not given.
+   --  @field Known Whether it is signalled.
+   --  @field Maximum_Content The brightest pixel of the stream in cd/m2 (MaxCLL).
+   --  @field Maximum_Average The highest average light level of a frame in cd/m2 (MaxFALL).
+   type Content_Light is record
+      Known           : Boolean := False;
+      Maximum_Content : Natural := 0;
+      Maximum_Average : Natural := 0;
+   end record;
+
+   --  What a stream says about its light levels.
+   --  @field Mastering The mastering display.
+   --  @field Content The content light levels.
+   type Light_Metadata is record
+      Mastering : Mastering_Display;
+      Content   : Content_Light;
+   end record;
+
+   --  Combine container and codec light metadata: each part the codec signals takes precedence.
+   --  @param Codec What the bitstream signalled.
+   --  @param Container What the container signalled.
+   --  @return The merged metadata.
+   function Merge (Codec, Container : Light_Metadata) return Light_Metadata is
+     (Mastering => (if Codec.Mastering.Known then Codec.Mastering else Container.Mastering),
+      Content   => (if Codec.Content.Known then Codec.Content else Container.Content));
+
    --  Combine container and codec metadata: the codec's explicit values take precedence (each binding
    --  documents its own rule); a contradiction between two explicit values is reported.
    --  @param Codec What the bitstream signalled.
@@ -177,8 +230,11 @@ package Videolib.Colour is
    function Is_HDR (Transfer : Transfer_Characteristics) return Boolean is
      (Transfer in PQ_Transfer | HLG_Transfer);
 
-   --  Integer coefficients for converting one YCbCr layout to 8-bit RGB.
+   --  Integer coefficients for converting one YCbCr layout to RGB.
    type Conversion is private;
+
+   --  The highest value of a conversion's output, which full scale becomes.
+   subtype Output_Peak is Positive range 255 .. 65_535;
 
    --  Prepare a conversion for a resolved description.
    --  @param Item The description, after Resolve.
@@ -187,12 +243,14 @@ package Videolib.Colour is
    --  @param Result The conversion when Status is Ok.
    --  @param Status Ok, Invalid_Argument for another depth, or Unsupported_Feature for an unconverted matrix or
    --  a refused HDR transfer.
+   --  @param Peak The highest output value: 255 for To_RGB, Gray_Level and To_RGBA, up to 65535 for To_Codes.
    procedure Prepare
      (Item      : Colour_Description;
       Bit_Depth : Positive;
       Allow_HDR : Boolean;
       Result    : out Conversion;
-      Status    : out Status_Code);
+      Status    : out Status_Code;
+      Peak      : Output_Peak := 255);
 
    --  Convert one YCbCr sample triple to 8-bit RGB.
    --  @param Item The conversion.
@@ -204,6 +262,32 @@ package Videolib.Colour is
    --  @param B The blue output.
    procedure To_RGB (Item : Conversion; Y, Cb, Cr : Natural; R, G, B : out Byte)
      with Inline;
+
+   --  Convert one YCbCr sample triple to RGB values from 0 to the peak the conversion was prepared for.
+   --  @param Item The conversion.
+   --  @param Y The luma sample.
+   --  @param Cb The blue-difference sample.
+   --  @param Cr The red-difference sample.
+   --  @param R The red output.
+   --  @param G The green output.
+   --  @param B The blue output.
+   procedure To_Codes (Item : Conversion; Y, Cb, Cr : Natural; R, G, B : out Natural)
+     with Inline;
+
+   --  A row of samples or colour values.
+   type Value_Row is array (Natural range <>) of Interfaces.Integer_32;
+
+   --  Convert a row of YCbCr samples as To_Codes does one.
+   --  @param Item The conversion.
+   --  @param Y The luma samples, none negative.
+   --  @param Cb The blue-difference samples, as many.
+   --  @param Cr The red-difference samples, as many.
+   --  @param R The red output.
+   --  @param G The green output.
+   --  @param B The blue output.
+   procedure To_Codes (Item : Conversion; Y, Cb, Cr : Value_Row; R, G, B : out Value_Row)
+     with Pre => Cb'Length = Y'Length and then Cr'Length = Y'Length and then R'Length = Y'Length
+                 and then G'Length = Y'Length and then B'Length = Y'Length;
 
    --  Convert a luma sample to an 8-bit gray level.
    --  @param Item The conversion.
@@ -237,6 +321,7 @@ private
       Identity : Boolean := False;
       YCgCo    : Boolean := False;
       Depth    : Positive := 8;
+      Peak     : Output_Peak := 255;
       Y_Offset : Integer := 16;
       C_Offset : Integer := 128;
       Y_Scale  : Long_Long_Integer := 0;

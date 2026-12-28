@@ -5,19 +5,19 @@ package body Videolib.Pixel_Formats is
    function Plane_Count (Format : Pixel_Format) return Plane_Number is
      (case Format is
          when Gray_8 | Gray_16 => 1,
-         when YUV420_8 | YUV422_8 | YUV444_8 | YUV420_16 | YUV422_16 | YUV444_16 | GBR_8 => 3,
+         when YUV420_8 .. YUV444_16 | GBR_8 => 3,
          when Packed_Format => 1);
 
    function Is_YCbCr (Format : Pixel_Format) return Boolean is
-     (Format in Gray_8 | Gray_16 | YUV420_8 | YUV422_8 | YUV444_8 | YUV420_16 | YUV422_16 | YUV444_16
-              | YUYV_422);
+     (Format in Gray_8 | Gray_16 | YUV420_8 .. YUV444_16 | YUYV_422);
 
    function Element_Bytes (Format : Pixel_Format) return Positive is
      (case Format is
-         when Gray_8 | YUV420_8 | YUV422_8 | YUV444_8 | GBR_8 => 1,
-         when Gray_16 | YUV420_16 | YUV422_16 | YUV444_16 => 2,
+         when Gray_8 | YUV420_8 .. YUV444_8 | GBR_8 => 1,
+         when Gray_16 | YUV420_16 .. YUV444_16 => 2,
          when RGB_24 | BGR_24 => 3,
          when RGBX_32 | BGRX_32 | RGBA_32 | BGRA_32 => 4,
+         when RGBA_64 => 8,
          when YUYV_422 => 2);
 
    function Chroma_Shift_X (Format : Pixel_Format) return Natural is
@@ -27,13 +27,15 @@ package body Videolib.Pixel_Formats is
 
    function Chroma_Shift_Y (Format : Pixel_Format) return Natural is
      (case Format is
-         when YUV420_8 | YUV420_16 => 1,
+         when YUV420_8 | YUV440_8 | YUV420_16 | YUV440_16 => 1,
          when others => 0);
 
    function YUV_Format (Shift_X, Shift_Y : Natural; Deep : Boolean) return Pixel_Format is
    begin
-      if Shift_X = 0 then
+      if Shift_X = 0 and then Shift_Y = 0 then
          return (if Deep then YUV444_16 else YUV444_8);
+      elsif Shift_X = 0 then
+         return (if Deep then YUV440_16 else YUV440_8);
       elsif Shift_Y = 0 then
          return (if Deep then YUV422_16 else YUV422_8);
       else

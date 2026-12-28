@@ -1,5 +1,6 @@
-with Videolib.Internal.Edge_Filters;
 with Interfaces;
+with Videolib.Internal.Codecs.VP9_Transforms;
+with Videolib.Internal.Edge_Filters;
 with Videolib.Internal.Row_Copies;
 with Ada.Unchecked_Deallocation;
 with Videolib.Colour;
@@ -9,6 +10,7 @@ with Videolib.Pixel_Formats;
 with Videolib.Internal.Buffers;
 with Videolib.Internal.Frame_Bridge;
 with Videolib.Internal.Packet_Bridge;
+with Videolib.Internal.Sample_Filters;
 
 package body Videolib.Internal.Codecs.VP9 is
 
@@ -16,6 +18,7 @@ package body Videolib.Internal.Codecs.VP9 is
 
    use type Ada.Streams.Stream_Element_Offset;
    use type Buffers.Byte_Array_Access;
+   use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_64;
    use type Worker_Pools.Pool_Access;
    use Videolib.Diagnostics;
@@ -78,9 +81,6 @@ package body Videolib.Internal.Codecs.VP9 is
 
    function Round2 (X : Integer; N : Positive) return Integer is (Shift (X + 2 ** (N - 1), N))
    with Pre => N <= 30;
-
-   function Clip_Pixel (X : Integer) return Interfaces.Unsigned_8 is
-     (if X < 0 then 0 elsif X > 255 then 255 else Interfaces.Unsigned_8 (X));
 
    ---------------------------------------------------------------------------------------------------------------
    --  Plain bit reading for the uncompressed header (section 9.1). Reading past the end sets Overrun.
@@ -293,6 +293,7 @@ package body Videolib.Internal.Codecs.VP9 is
    --  Storage.
 
    procedure Free is new Ada.Unchecked_Deallocation (Pixel_Array, Pixel_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Deep_Array, Deep_Access);
    procedure Free is new Ada.Unchecked_Deallocation (Mode_Grid, Mode_Grid_Access);
    procedure Free is new Ada.Unchecked_Deallocation (Previous_Grid, Previous_Grid_Access);
    procedure Free is new Ada.Unchecked_Deallocation (Segment_Grid, Segment_Grid_Access);
@@ -303,6 +304,7 @@ package body Videolib.Internal.Codecs.VP9 is
    begin
       for P of Pic.Planes loop
          Free (P.Data);
+         Free (P.Deep);
          P.Stride := 0;
          P.Rows := 0;
       end loop;
@@ -316,15 +318,23 @@ package body Videolib.Internal.Codecs.VP9 is
 
    --  Give buffer B planes for a Width x Height frame, whole superblocks, reusing them when they fit exactly.
    procedure Prepare_Picture
-     (Codec : in out VP9_Decoder; B : Buffer_Index; Width, Height : Positive; Status : out Status_Code)
+     (Codec         : in out VP9_Decoder;
+      B             : Buffer_Index;
+      Width, Height : Positive;
+      Format        : Sample_Format;
+      Status        : out Status_Code)
    is
       Pic    : Picture renames Codec.Pool (B);
       Stride : constant Positive := ((Width + 63) / 64) * 64;
       Rows   : constant Positive := ((Height + 63) / 64) * 64;
-      Bytes  : constant Byte_Count := Byte_Count (Stride) * Byte_Count (Rows) * 3 / 2;
+      Deep   : constant Boolean := Format.Depth > 8;
+      Luma   : constant Byte_Count := Byte_Count (Stride) * Byte_Count (Rows);
+      Bytes  : constant Byte_Count :=
+        (Luma + 2 * Luma / 2 ** (Format.Shift_X + Format.Shift_Y)) * (if Deep then 2 else 1);
    begin
       Status := Ok;
-      if Pic.Planes (0).Data /= null and then Pic.Planes (0).Stride = Stride and then Pic.Planes (0).Rows = Rows
+      if Pic.Bytes > 0 and then Pic.Format = Format and then Pic.Planes (0).Stride = Stride
+        and then Pic.Planes (0).Rows = Rows
       then
          Pic.Width := Width;
          Pic.Height := Height;
@@ -337,11 +347,19 @@ package body Videolib.Internal.Codecs.VP9 is
       end if;
       Pic.Bytes := Bytes;
       begin
-         Pic.Planes (0) := (Data => new Pixel_Array'(0 .. Stride * Rows - 1 => 0), Stride => Stride, Rows => Rows);
-         for P in Plane_Index range 1 .. 2 loop
-            Pic.Planes (P) := (Data   => new Pixel_Array'(0 .. (Stride / 2) * (Rows / 2) - 1 => 0),
-                               Stride => Stride / 2,
-                               Rows   => Rows / 2);
+         for P in Plane_Index loop
+            declare
+               Across : constant Positive := (if P = 0 then Stride else Stride / 2 ** Format.Shift_X);
+               Down   : constant Positive := (if P = 0 then Rows else Rows / 2 ** Format.Shift_Y);
+            begin
+               Pic.Planes (P).Stride := Across;
+               Pic.Planes (P).Rows := Down;
+               if Deep then
+                  Pic.Planes (P).Deep := new Deep_Array'(0 .. Across * Down - 1 => 0);
+               else
+                  Pic.Planes (P).Data := new Pixel_Array'(0 .. Across * Down - 1 => 0);
+               end if;
+            end;
          end loop;
       exception
          when Storage_Error =>
@@ -349,6 +367,7 @@ package body Videolib.Internal.Codecs.VP9 is
             Status := Out_Of_Memory;
             return;
       end;
+      Pic.Format := Format;
       Pic.Width := Width;
       Pic.Height := Height;
    end Prepare_Picture;
@@ -556,6 +575,36 @@ package body Videolib.Internal.Codecs.VP9 is
       end Render_Size;
 
       Profile : Natural;
+
+      --  color_config (section 6.2.2).
+      procedure Read_Colour is
+      begin
+         H.Format.Depth := (if Profile < 2 then 8 elsif F (R, 1) = 1 then 12 else 10);
+         H.Colour_Space := F (R, 3);
+         if H.Colour_Space /= 7 then
+            H.Colour_Range := F (R, 1);
+            H.Format.Shift_X := 1;
+            H.Format.Shift_Y := 1;
+            if Profile mod 2 = 1 then
+               H.Format.Shift_X := F (R, 1);
+               H.Format.Shift_Y := F (R, 1);
+               if H.Format.Shift_X = 1 and then H.Format.Shift_Y = 1 then
+                  Fail (Env, Status, Codec_Bad_Bitstream, "4:2:0 in profile" & Natural'Image (Profile));
+                  return;
+               end if;
+            end if;
+         elsif Profile mod 2 = 1 then
+            H.Colour_Range := 1;
+            H.Format.Shift_X := 0;
+            H.Format.Shift_Y := 0;
+         else
+            Fail (Env, Status, Codec_Bad_Bitstream, "sRGB colour space in profile" & Natural'Image (Profile));
+            return;
+         end if;
+         if Profile mod 2 = 1 and then F (R, 1) /= 0 then
+            Fail (Env, Status, Codec_Bad_Bitstream, "reserved bit after the chroma format is set");
+         end if;
+      end Read_Colour;
    begin
       Status := Ok;
       if F (R, 2) /= 2 then
@@ -566,9 +615,6 @@ package body Videolib.Internal.Codecs.VP9 is
       Profile := Profile + 2 * F (R, 1);
       if Profile = 3 and then F (R, 1) /= 0 then
          Fail (Env, Status, Codec_Bad_Bitstream, "reserved bit after profile 3 is set");
-         return;
-      elsif Profile /= 0 then
-         Fail (Env, Status, Codec_Unsupported_Tool, "profile" & Natural'Image (Profile), Unsupported_Profile);
          return;
       end if;
       H.Show_Existing := F (R, 1) = 1;
@@ -597,13 +643,10 @@ package body Videolib.Internal.Codecs.VP9 is
             Fail (Env, Status, Codec_Bad_Bitstream, "missing frame sync code");
             return;
          end if;
-         --  color_config for profile 0.
-         H.Colour_Space := F (R, 3);
-         if H.Colour_Space = 7 then
-            Fail (Env, Status, Codec_Bad_Bitstream, "sRGB colour space in profile 0");
+         Read_Colour;
+         if Status /= Ok then
             return;
          end if;
-         H.Colour_Range := F (R, 1);
          H.Is_Intra := True;
          Frame_Size;
          Compute_Image_Size (Codec, Env, Status);
@@ -621,8 +664,16 @@ package body Videolib.Internal.Codecs.VP9 is
                Fail (Env, Status, Codec_Bad_Bitstream, "missing frame sync code");
                return;
             end if;
-            H.Colour_Space := 1;
-            H.Colour_Range := 0;
+            if Profile > 0 then
+               Read_Colour;
+               if Status /= Ok then
+                  return;
+               end if;
+            else
+               H.Colour_Space := 1;
+               H.Colour_Range := 0;
+               H.Format := (Depth => 8, Shift_X => 1, Shift_Y => 1);
+            end if;
             H.Refresh_Flags := F (R, 8);
             Frame_Size;
             Compute_Image_Size (Codec, Env, Status);
@@ -640,6 +691,10 @@ package body Videolib.Internal.Codecs.VP9 is
                if not Codec.Slots (H.Ref_Index (I)).Valid then
                   Fail (Env, Status, Codec_Missing_Reference,
                         "an inter frame refers to the empty slot" & Slot_Index'Image (H.Ref_Index (I)));
+                  return;
+               elsif Codec.Pool (Codec.Slots (H.Ref_Index (I)).Buffer).Format /= H.Format then
+                  Fail (Env, Status, Codec_Bad_Bitstream,
+                        "a reference frame has another bit depth or chroma format");
                   return;
                end if;
             end loop;
@@ -1374,11 +1429,73 @@ package body Videolib.Internal.Codecs.VP9 is
       Detail : Tile_Detail := [others => ' '];
    end record;
 
+   --  The transform size of the chroma planes of a block (get_uv_tx_size of section 6.4.22): the largest one up to
+   --  the luma size that fits the block there. Worked out from the sides, since some 4:2:2 and 4:4:0 blocks have
+   --  a shape that is no block size.
+   function Chroma_Tx_Size (MI_Size, Tx_Size : Natural; Format : Sample_Format) return Natural is
+      Side : Positive;
+      Fits : Natural := Tx_4x4;
+   begin
+      if MI_Size >= Block_8x8 then
+         Side := Natural'Min (Num_4x4_Blocks_Wide_Lookup (MI_Size) / 2 ** Format.Shift_X,
+                              Num_4x4_Blocks_High_Lookup (MI_Size) / 2 ** Format.Shift_Y);
+         while Fits < Tx_Size and then 2 ** (Fits + 1) <= Side loop
+            Fits := Fits + 1;
+         end loop;
+      end if;
+      return Fits;
+   end Chroma_Tx_Size;
+
+   function Pixels_Of (Item : Plane) return Pixel_Access is (Item.Data);
+   function Deep_Of (Item : Plane) return Deep_Access is (Item.Deep);
+
    --  Decode one tile (section 6.4.2 decode_tile, with the prediction and reconstruction of sections 8.5 and
    --  8.6) with the left contexts and counts of Tile. It writes only the tile's columns of the above contexts,
    --  the mode grid and the current picture, and reads other shared state only.
    --  Row_Done is called after every superblock row with the number of the frame's rows then decoded there.
-   procedure Decode_Tile
+   --  Rows of three tables.
+   function Key_Mode_Row (Above_Mode, Left_Mode : Natural) return Prob_List is
+     [for J in 0 .. 8 => Kf_Y_Mode_Probs (Above_Mode, Left_Mode, J)];
+   function Key_UV_Mode_Row (Y_Mode : Natural) return Prob_List is [for J in 0 .. 8 => Kf_Uv_Mode_Probs (Y_Mode, J)];
+   function Filter_Taps (Filter, Phase : Natural) return Sample_Filters.Tap_Set is
+     [for T in Sample_Filters.Tap_Set'Range => Sample_Filters.Tap (Subpel_Filters (Filter, Phase, T))];
+
+   --  Sample is the type of the picture's samples, and Samples_Of gives those of a plane.
+   generic
+      type Sample is mod <>;
+      type Sample_Array is array (Natural range <>) of Sample;
+      type Sample_Access is access Sample_Array;
+      with function Samples_Of (Item : Plane) return Sample_Access;
+      with procedure Interpolate
+        (Source : Sample_Array;
+         From   : Natural;
+         Step   : Positive;
+         Taps   : Sample_Filters.Tap_Set;
+         Depth  : Positive;
+         Width  : Positive;
+         Rows   : Positive;
+         Result : in out Sample_Array);
+      with procedure Average (A, B : Sample_Array; Width, Rows : Positive; Result : in out Sample_Array);
+      with procedure Add_Inverse
+        (Coefficients : in out VP9_Transforms.Block;
+         Log2         : VP9_Transforms.Log2_Size;
+         Kind         : VP9_Transforms.Transform_Type;
+         Lossless     : Boolean;
+         Rows         : Positive;
+         Pixels       : in out Sample_Array;
+         First        : Natural;
+         Stride       : Positive;
+         Depth        : Positive);
+   procedure Decode_Tile_Of
+     (Codec    : in out VP9_Decoder;
+      Tile     : in out Tile_Context;
+      Data     : Buffers.Byte_Array_Access;
+      First    : Byte_Offset;
+      Size     : Byte_Count;
+      Area     : Tile_Area;
+      Row_Done : not null access procedure (Rows : Natural);
+      Result   : out Tile_Result);
+   procedure Decode_Tile_Of
      (Codec    : in out VP9_Decoder;
       Tile     : in out Tile_Context;
       Data     : Buffers.Byte_Array_Access;
@@ -1387,6 +1504,47 @@ package body Videolib.Internal.Codecs.VP9 is
       Area     : Tile_Area;
       Row_Done : not null access procedure (Rows : Natural);
       Result   : out Tile_Result) is separate;
+
+   procedure Add_Pixel_Inverse
+     (Coefficients : in out VP9_Transforms.Block;
+      Log2         : VP9_Transforms.Log2_Size;
+      Kind         : VP9_Transforms.Transform_Type;
+      Lossless     : Boolean;
+      Rows         : Positive;
+      Pixels       : in out Pixel_Array;
+      First        : Natural;
+      Stride       : Positive;
+      Depth        : Positive)
+   with Inline
+   is
+      pragma Unreferenced (Depth);
+   begin
+      VP9_Transforms.Add_Inverse_2D (Coefficients, Log2, Kind, Lossless, Rows, Pixels, First, Stride);
+   end Add_Pixel_Inverse;
+
+   procedure Decode_Pixel_Tile is new Decode_Tile_Of
+     (Interfaces.Unsigned_8, Pixel_Array, Pixel_Access, Pixels_Of, VP9_Samples.Filter, VP9_Samples.Average,
+      Add_Pixel_Inverse);
+   procedure Decode_Deep_Tile is new Decode_Tile_Of
+     (Interfaces.Unsigned_16, Deep_Array, Deep_Access, Deep_Of, VP9_Samples.Filter, VP9_Samples.Average,
+      VP9_Transforms.Add_Inverse_2D);
+
+   procedure Decode_Tile
+     (Codec    : in out VP9_Decoder;
+      Tile     : in out Tile_Context;
+      Data     : Buffers.Byte_Array_Access;
+      First    : Byte_Offset;
+      Size     : Byte_Count;
+      Area     : Tile_Area;
+      Row_Done : not null access procedure (Rows : Natural);
+      Result   : out Tile_Result) is
+   begin
+      if Codec.Header.Format.Depth > 8 then
+         Decode_Deep_Tile (Codec, Tile, Data, First, Size, Area, Row_Done, Result);
+      else
+         Decode_Pixel_Tile (Codec, Tile, Data, First, Size, Area, Row_Done, Result);
+      end if;
+   end Decode_Tile;
 
    function Tile_Offset (Tile : Natural; MIs : Natural; Log2 : Natural) return Natural is
      (Natural'Min (((Tile * ((MIs + 7) / 8)) / 2 ** Log2) * 8, MIs));
@@ -1684,11 +1842,14 @@ package body Videolib.Internal.Codecs.VP9 is
    is
       use Videolib.Pixel_Formats;
       Pic     : Picture renames Codec.Pool (B);
+      Deep    : constant Boolean := Pic.Format.Depth > 8;
       P_Info  : constant Videolib.Packets.Packet_Info := Videolib.Packets.Info (Item);
       Output  : Frame_Layout;
       Storage : Buffers.Shared_Buffer;
    begin
-      Compute_Layout (YUV420_8, Pic.Width, Pic.Height, 8, Output_Alignment, Output, Status);
+      Compute_Layout
+        (YUV_Format (Pic.Format.Shift_X, Pic.Format.Shift_Y, Deep), Pic.Width, Pic.Height, Pic.Format.Depth,
+         Output_Alignment, Output, Status);
       if Status /= Ok then
          return;
       end if;
@@ -1709,8 +1870,17 @@ package body Videolib.Internal.Codecs.VP9 is
                      To   : constant Byte_Offset := 1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride);
                      From : constant Natural := Row * Source.Stride;
                   begin
-                     Copy_Row (Source.Data (From .. From + O.Width - 1),
-                               Target (To .. To + Byte_Offset (O.Width) - 1));
+                     if Deep then
+                        for X in 0 .. O.Width - 1 loop
+                           Target (To + 2 * Byte_Offset (X)) :=
+                             Ada.Streams.Stream_Element (Source.Deep (From + X) and 255);
+                           Target (To + 2 * Byte_Offset (X) + 1) :=
+                             Ada.Streams.Stream_Element (Interfaces.Shift_Right (Source.Deep (From + X), 8));
+                        end loop;
+                     else
+                        Copy_Row (Source.Data (From .. From + O.Width - 1),
+                                  Target (To .. To + Byte_Offset (O.Width) - 1));
+                     end if;
                   end;
                end loop;
             end;
@@ -1729,6 +1899,13 @@ package body Videolib.Internal.Codecs.VP9 is
             when 4      => Coded.Matrix := SMPTE240M_Matrix;
             when 5      => Coded.Matrix := BT2020_NCL_Matrix;
             when 6      => Coded.Matrix := Other_Matrix;
+            when 7      =>
+               --  sRGB (IEC 61966-2-1).
+               Coded.Matrix := Identity_Matrix;
+               Coded.Primaries := BT709_Primaries;
+               Coded.Primaries_Source := From_Codec;
+               Coded.Transfer := SRGB_Transfer;
+               Coded.Transfer_Source := From_Codec;
             when others => null;
          end case;
          if Coded.Matrix /= Unknown_Matrix then
@@ -1810,7 +1987,7 @@ package body Videolib.Internal.Codecs.VP9 is
          end loop;
          pragma Assert (Found, "nine buffers and eight slots always leave one free");
       end;
-      Prepare_Picture (Codec, Codec.Current, H.Width, H.Height, Status);
+      Prepare_Picture (Codec, Codec.Current, H.Width, H.Height, H.Format, Status);
       if Status = Out_Of_Memory then
          Add (Env.Diagnostics, Out_Of_Memory_Condition, Detail => "VP9 frame buffer");
          return;

@@ -2,6 +2,17 @@
 
 ## 0.1.0-dev (unreleased)
 
+### VP9 with 10 and 12 bits, and HDR
+
+- VP9 profiles 1 to 3 are decoded: 10 and 12 bits, 4:2:2, 4:4:0, 4:4:4 and RGB. New pixel formats `YUV440_8`,
+  `YUV440_16` and `RGBA_64`.
+- HDR pictures (PQ and HLG) of every codec are tone mapped to standard range when rendered, in thumbnails too; before,
+  they were refused. `Render_Options.HDR` replaces `Allow_HDR`: `Tone_Map_HDR` (the default), `Refuse_HDR`, `Keep_HDR`.
+- `Rendering.Render_Deep` renders to 16 bits a channel without a tone curve.
+- The mastering display and content light levels of MP4, Matroska, WebM and H.264 are in `Video_Description.Light` and
+  `Frame_Info.Light`.
+- Large pictures of more than 8 bits are rendered by up to four tasks (`Render_Options.Workers`).
+
 ### Playing a video with its sound
 
 - `Videolib.Players.Player` plays a video on its own task with its first audio track heard through the system's

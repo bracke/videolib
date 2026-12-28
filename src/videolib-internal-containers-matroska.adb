@@ -669,6 +669,10 @@ package body Videolib.Internal.Containers.Matroska is
       Matrix, Primaries, Transfer : U64 := 2;
       Range_Code : U64 := 0;
       Siting_H, Siting_V : U64 := 0;
+      Max_Content, Max_Average : U64 := 0;
+      Content_Given   : Boolean := False;
+      Mastering       : array (0 .. 9) of Long_Float := [others => 0.0];
+      Mastering_Given : array (0 .. 9) of Boolean := [others => False];
       Bits       : U64 := 0;
       Sampling   : Long_Float := 8_000.0;
       Channels   : U64 := 1;
@@ -733,8 +737,8 @@ package body Videolib.Internal.Containers.Matroska is
                      Track.Audio.Delay_Known := True;
                      Track.Audio.Codec_Delay := Tick (V);
                   end if;
-               when 16#E0# | 16#55B0# | 16#E1# | 16#6D80# | 16#6240# | 16#5034# =>
-                  --  Video, Colour, Audio, ContentEncodings, ContentEncoding, ContentCompression.
+               when 16#E0# | 16#55B0# | 16#55D0# | 16#E1# | 16#6D80# | 16#6240# | 16#5034# =>
+                  --  Video, Colour, MasteringMetadata, Audio, ContentEncodings, ContentEncoding, ContentCompression.
                   if C.Id = 16#E1# then
                      Is_Audio_Given := True;
                   elsif C.Id = 16#6240# then
@@ -791,6 +795,16 @@ package body Videolib.Internal.Containers.Matroska is
                   Unsigned_Of (Env, C, Transfer, Status);
                when 16#55BB# =>
                   Unsigned_Of (Env, C, Primaries, Status);
+               when 16#55BC# =>
+                  Unsigned_Of (Env, C, Max_Content, Status);
+                  Content_Given := True;
+               when 16#55BD# =>
+                  Unsigned_Of (Env, C, Max_Average, Status);
+                  Content_Given := True;
+               when 16#55D1# .. 16#55DA# =>
+                  --  Red, green, blue and white as x and y, then the highest and the lowest luminance.
+                  Float_Of (Env, C, Mastering (Natural (C.Id - 16#55D1#)), Status);
+                  Mastering_Given (Natural (C.Id - 16#55D1#)) := Status = Ok;
                when 16#B5# =>
                   Float_Of (Env, C, Sampling, Status);
                when 16#9F# =>
@@ -983,6 +997,28 @@ package body Videolib.Internal.Containers.Matroska is
                      V.Colour.Sample_Range :=
                        (if Range_Code = 1 then Videolib.Colour.Limited_Range else Videolib.Colour.Full_Range);
                      V.Colour.Range_Source := Videolib.Colour.From_Container;
+                  end if;
+                  if Content_Given then
+                     V.Light.Content :=
+                       (True, Natural (U64'Min (Max_Content, 65_535)), Natural (U64'Min (Max_Average, 65_535)));
+                  end if;
+                  if (for all Given of Mastering_Given => Given)
+                    and then (for all I in 0 .. 7 => Mastering (I) in 0.0 .. 1.0)
+                    and then Mastering (8) in 0.0 .. 100_000.0 and then Mastering (9) in 0.0 .. 100_000.0
+                  then
+                     declare
+                        function Point (I : Natural) return Videolib.Colour.Chromaticity is
+                          (X => Natural (Mastering (I) * 50_000.0), Y => Natural (Mastering (I + 1) * 50_000.0));
+                     begin
+                        V.Light.Mastering :=
+                          (Known   => True,
+                           Red     => Point (0),
+                           Green   => Point (2),
+                           Blue    => Point (4),
+                           White   => Point (6),
+                           Maximum => Natural_64 (Mastering (8) * 10_000.0),
+                           Minimum => Natural_64 (Mastering (9) * 10_000.0));
+                     end;
                   end if;
                   if Siting_H in 1 | 2 and then Siting_V in 1 | 2 then
                      V.Colour.Location :=

@@ -1,7 +1,5 @@
-with Videolib.Internal.Codecs.VP9_Transforms;
-
 separate (Videolib.Internal.Codecs.VP9)
-procedure Decode_Tile
+procedure Decode_Tile_Of
   (Codec    : in out VP9_Decoder;
    Tile     : in out Tile_Context;
    Data     : Buffers.Byte_Array_Access;
@@ -20,6 +18,18 @@ is
    Grid : Mode_Grid renames Codec.Grid.all;
    Cur  : Picture renames Codec.Pool (Codec.Current);
    D    : Bool_Decoder;
+
+   --  The sample format of the frame: the largest sample, the middle one, and the shifts of each plane.
+   Top    : constant Integer := 2 ** H.Format.Depth - 1;
+   Middle : constant Integer := 2 ** (H.Format.Depth - 1);
+
+   function Sub_X_Of (Plane_Id : Plane_Index) return Natural is (if Plane_Id > 0 then H.Format.Shift_X else 0);
+   function Sub_Y_Of (Plane_Id : Plane_Index) return Natural is (if Plane_Id > 0 then H.Format.Shift_Y else 0);
+
+   function Clip_Pixel (X : Integer) return Sample is
+     (if X < 0 then 0 elsif X > Top then Sample (Top) else Sample (X));
+
+   subtype Window is Sample_Array (Sample_Filters.Window'Range);
 
    --  Raised on a non-conforming bitstream detected inside a tile; handled at the end of this procedure only.
    Bitstream_Error : exception;
@@ -157,7 +167,7 @@ is
 
    procedure Intra_Frame_Mode_Info is
       function Default_Mode (Above_Mode, Left_Mode : Natural) return Natural is
-        (Read_Intra_Mode ([for J in 0 .. 8 => Kf_Y_Mode_Probs (Above_Mode, Left_Mode, J)]));
+        (Read_Intra_Mode (Key_Mode_Row (Above_Mode, Left_Mode)));
    begin
       Segment_Id :=
         (if Codec.Seg_Enabled and then Codec.Seg_Update_Map
@@ -199,7 +209,7 @@ is
             Y_Mode := Mode;
          end;
       end if;
-      UV_Mode := Read_Intra_Mode ([for J in 0 .. 8 => Kf_Uv_Mode_Probs (Y_Mode, J)]);
+      UV_Mode := Read_Intra_Mode (Key_UV_Mode_Row (Y_Mode));
    end Intra_Frame_Mode_Info;
 
    procedure Intra_Block_Mode_Info is
@@ -948,16 +958,17 @@ is
         (if Plane_Id > 0 then UV_Mode elsif MI_Size >= Block_8x8 then Y_Mode else Sub_Modes (Block_Idx));
       Log2  : constant Natural := Tx + 2;
       Size  : constant Positive := 2 ** Log2;
-      Max_X : constant Natural := (if Plane_Id > 0 then (H.MI_Cols * 8) / 2 else H.MI_Cols * 8) - 1;
-      Max_Y : constant Natural := (if Plane_Id > 0 then (H.MI_Rows * 8) / 2 else H.MI_Rows * 8) - 1;
+      Data  : Sample_Array renames Samples_Of (Pl).all;
+      Max_X : constant Natural := (H.MI_Cols * 8) / 2 ** Sub_X_Of (Plane_Id) - 1;
+      Max_Y : constant Natural := (H.MI_Rows * 8) / 2 ** Sub_Y_Of (Plane_Id) - 1;
       Above : array (-1 .. 63) of Integer := [others => 0];
       Left  : array (0 .. 31) of Integer := [others => 0];
       Pred  : Sample_Block;
 
-      function At_Pixel (Row, Col : Natural) return Integer is (Integer (Pl.Data (Row * Pl.Stride + Col)));
+      function At_Pixel (Row, Col : Natural) return Integer is (Integer (Data (Row * Pl.Stride + Col)));
    begin
       for I in 0 .. Size - 1 loop
-         Above (I) := (if Have_Above then At_Pixel (Y - 1, Natural'Min (Max_X, X + I)) else 127);
+         Above (I) := (if Have_Above then At_Pixel (Y - 1, Natural'Min (Max_X, X + I)) else Middle - 1);
       end loop;
       for I in Size .. 2 * Size - 1 loop
          Above (I) :=
@@ -967,12 +978,12 @@ is
       if Have_Above and then Have_Left then
          Above (-1) := At_Pixel (Y - 1, Natural'Min (Max_X, X - 1));
       elsif Have_Above then
-         Above (-1) := 129;
+         Above (-1) := Middle + 1;
       else
-         Above (-1) := 127;
+         Above (-1) := Middle - 1;
       end if;
       for I in 0 .. Size - 1 loop
-         Left (I) := (if Have_Left then At_Pixel (Natural'Min (Max_Y, Y + I), X - 1) else 129);
+         Left (I) := (if Have_Left then At_Pixel (Natural'Min (Max_Y, Y + I), X - 1) else Middle + 1);
       end loop;
 
       case Mode is
@@ -1098,7 +1109,7 @@ is
                   end loop;
                   Value := (Sum + 2 ** (Log2 - 1)) / 2 ** Log2;
                else
-                  Value := 128;
+                  Value := Middle;
                end if;
                for I in 0 .. Size - 1 loop
                   for J in 0 .. Size - 1 loop
@@ -1109,7 +1120,7 @@ is
       end case;
       for I in 0 .. Size - 1 loop
          for J in 0 .. Size - 1 loop
-            Pl.Data ((Y + I) * Pl.Stride + X + J) := Interfaces.Unsigned_8 (Pred (I, J));
+            Data ((Y + I) * Pl.Stride + X + J) := Sample (Pred (I, J));
          end loop;
       end loop;
    end Predict_Intra;
@@ -1120,11 +1131,13 @@ is
    package Filters renames Videolib.Internal.Sample_Filters;
 
    procedure Predict_Inter (Plane_Id : Plane_Index; X, Y : Natural; W, BH : Positive; Block_Idx : Natural) is
-      Sub      : constant Natural := (if Plane_Id > 0 then 1 else 0);
+      Sub_X    : constant Natural := Sub_X_Of (Plane_Id);
+      Sub_Y    : constant Natural := Sub_Y_Of (Plane_Id);
       Compound : constant Boolean := Ref_Frame (1) > Intra_Frame;
       --  The two predictions of a compound block, or a single one from a scaled reference.
-      Preds    : array (0 .. 1) of Filters.Window;
+      Preds    : array (0 .. 1) of Window;
       Pl       : Plane renames Cur.Planes (Plane_Id);
+      Target   : Sample_Array renames Samples_Of (Pl).all;
       --  Whether a single prediction was written to the frame directly (no rounding step applies to it).
       Stored   : Boolean := False;
    begin
@@ -1133,9 +1146,19 @@ is
             --  Motion vector selection (section 8.5.2.1).
             function Selected return Motion_Vector is
                function Q4 (V : Integer) return Integer is ((if V < 0 then V - 2 else V + 2) / 4);
+               function Q2 (V : Integer) return Integer is ((if V < 0 then V - 1 else V + 1) / 2);
+
+               --  The mean of the vectors of two luma blocks.
+               function Mean (First, Second : Natural) return Motion_Vector is
+                 (Row => Q2 (Block_MVs (List, First).Row + Block_MVs (List, Second).Row),
+                  Col => Q2 (Block_MVs (List, First).Col + Block_MVs (List, Second).Col));
             begin
-               if Plane_Id = 0 or else MI_Size >= Block_8x8 then
+               if Plane_Id = 0 or else MI_Size >= Block_8x8 or else (Sub_X = 0 and then Sub_Y = 0) then
                   return Block_MVs (List, Block_Idx);
+               elsif Sub_X = 0 then
+                  return Mean (Block_Idx, Block_Idx + 2);
+               elsif Sub_Y = 0 then
+                  return Mean (Block_Idx, Block_Idx + 1);
                else
                   return (Row => Q4 (Block_MVs (List, 0).Row + Block_MVs (List, 1).Row + Block_MVs (List, 2).Row
                                      + Block_MVs (List, 3).Row),
@@ -1149,18 +1172,18 @@ is
             --  Motion vector clamping (section 8.5.2.2).
             BH8         : constant Integer := Num_8x8_Blocks_High_Lookup (MI_Size);
             BW8         : constant Integer := Num_8x8_Blocks_Wide_Lookup (MI_Size);
-            To_Top      : constant Integer := Shift (-(MI_Row * 8 * 16), Sub);
-            To_Bottom   : constant Integer := Shift ((H.MI_Rows - BH8 - MI_Row) * 8 * 16, Sub);
-            To_Left     : constant Integer := Shift (-(MI_Col * 8 * 16), Sub);
-            To_Right    : constant Integer := Shift ((H.MI_Cols - BW8 - MI_Col) * 8 * 16, Sub);
-            Spel_Left   : constant Integer := (4 + Shift (BW8 * 8, Sub)) * 16;
+            To_Top      : constant Integer := Shift (-(MI_Row * 8 * 16), Sub_Y);
+            To_Bottom   : constant Integer := Shift ((H.MI_Rows - BH8 - MI_Row) * 8 * 16, Sub_Y);
+            To_Left     : constant Integer := Shift (-(MI_Col * 8 * 16), Sub_X);
+            To_Right    : constant Integer := Shift ((H.MI_Cols - BW8 - MI_Col) * 8 * 16, Sub_X);
+            Spel_Left   : constant Integer := (4 + Shift (BW8 * 8, Sub_X)) * 16;
             Spel_Right  : constant Integer := Spel_Left - 16;
-            Spel_Top    : constant Integer := (4 + Shift (BH8 * 8, Sub)) * 16;
+            Spel_Top    : constant Integer := (4 + Shift (BH8 * 8, Sub_Y)) * 16;
             Spel_Bottom : constant Integer := Spel_Top - 16;
             Clamped_Row : constant Integer :=
-              Clip3 (To_Top - Spel_Top, To_Bottom + Spel_Bottom, Shift (2 * Source.Row, Sub));
+              Clip3 (To_Top - Spel_Top, To_Bottom + Spel_Bottom, Shift (2 * Source.Row, Sub_Y));
             Clamped_Col : constant Integer :=
-              Clip3 (To_Left - Spel_Left, To_Right + Spel_Right, Shift (2 * Source.Col, Sub));
+              Clip3 (To_Left - Spel_Left, To_Right + Spel_Right, Shift (2 * Source.Col, Sub_X));
 
             Slot : constant Slot_Index := H.Ref_Index (Ref_Frame (List));
             Ref  : Picture renames Codec.Pool (Codec.Slots (Slot).Buffer);
@@ -1176,8 +1199,8 @@ is
                Y_Scale : constant Wide := Wide (Ref.Height) * 2 ** 14 / Wide (H.Height);
                Base_X  : constant Wide := Shift64 (Wide (X) * X_Scale, 14);
                Base_Y  : constant Wide := Shift64 (Wide (Y) * Y_Scale, 14);
-               Luma_X  : constant Wide := Wide (X) * 2 ** Sub;
-               Luma_Y  : constant Wide := Wide (Y) * 2 ** Sub;
+               Luma_X  : constant Wide := Wide (X) * 2 ** Sub_X;
+               Luma_Y  : constant Wide := Wide (Y) * 2 ** Sub_Y;
                Frac_X  : constant Wide := Shift64 (16 * Luma_X * X_Scale, 14) mod 16;
                Frac_Y  : constant Wide := Shift64 (16 * Luma_Y * Y_Scale, 14) mod 16;
                D_X     : constant Wide := Shift64 (Wide (Clamped_Col) * X_Scale, 14) + Frac_X;
@@ -1189,9 +1212,9 @@ is
 
                --  Block inter prediction (section 8.5.2.4).
                RP           : Plane renames Ref.Planes (Plane_Id);
-               Source       : Pixel_Array renames RP.Data.all;
-               Last_X       : constant Integer := (Ref.Width + Sub) / 2 ** Sub - 1;
-               Last_Y       : constant Integer := (Ref.Height + Sub) / 2 ** Sub - 1;
+               Source       : Sample_Array renames Samples_Of (RP).all;
+               Last_X       : constant Integer := (Ref.Width + Sub_X) / 2 ** Sub_X - 1;
+               Last_Y       : constant Integer := (Ref.Height + Sub_Y) / 2 ** Sub_Y - 1;
                Inter_Height : constant Positive := ((BH - 1) * Step_Y + 15) / 16 + 8;
                Intermediate : array (0 .. 135, 0 .. 63) of Integer;
                Row_Base     : constant Integer := Shift (Start_Y, 4) - 3;
@@ -1217,7 +1240,7 @@ is
                              + X_First + 3;
                            Dst_Row : constant Natural := (Y + R) * Pl.Stride + X;
                         begin
-                           Pl.Data (Dst_Row .. Dst_Row + W - 1) := Source (Src_Row .. Src_Row + W - 1);
+                           Target (Dst_Row .. Dst_Row + W - 1) := Source (Src_Row .. Src_Row + W - 1);
                         end;
                      end loop;
                      Stored := True;
@@ -1226,12 +1249,11 @@ is
                   declare
                      Stride : constant := Filters.Stride;
                      --  The block with three samples before and four after it, in both directions.
-                     Around, Across, Final : Filters.Window;
+                     Around, Across, Final : Window;
 
-                     function Taps (Phase : Natural) return Filters.Tap_Set is
-                       [for T in Filters.Tap_Set'Range => Filters.Tap (Subpel_Filters (Filter, Phase, T))];
+                     function Taps (Phase : Natural) return Filters.Tap_Set is (Filter_Taps (Filter, Phase));
 
-                     procedure Store (From : Filters.Window; Start : Natural) is
+                     procedure Store (From : Window; Start : Natural) is
                      begin
                         if Direct then
                            for R in 0 .. BH - 1 loop
@@ -1239,7 +1261,7 @@ is
                                  To : constant Natural := (Y + R) * Pl.Stride + X;
                                  At_Row : constant Natural := Start + R * Stride;
                               begin
-                                 Pl.Data (To .. To + W - 1) := From (At_Row .. At_Row + W - 1);
+                                 Target (To .. To + W - 1) := From (At_Row .. At_Row + W - 1);
                               end;
                            end loop;
                            Stored := True;
@@ -1268,14 +1290,14 @@ is
                      if FX = 0 and then FY = 0 then
                         Store (Around, 3 * Stride + 3);
                      elsif FY = 0 then
-                        Filters.Filter (Around, 3 * Stride, 1, Taps (FX), W, BH, Final);
+                        Interpolate (Around, 3 * Stride, 1, Taps (FX), H.Format.Depth, W, BH, Final);
                         Store (Final, 0);
                      elsif FX = 0 then
-                        Filters.Filter (Around, 3, Stride, Taps (FY), W, BH, Final);
+                        Interpolate (Around, 3, Stride, Taps (FY), H.Format.Depth, W, BH, Final);
                         Store (Final, 0);
                      else
-                        Filters.Filter (Around, 0, 1, Taps (FX), W, BH + 7, Across);
-                        Filters.Filter (Across, 0, Stride, Taps (FY), W, BH, Final);
+                        Interpolate (Around, 0, 1, Taps (FX), H.Format.Depth, W, BH + 7, Across);
+                        Interpolate (Across, 0, Stride, Taps (FY), H.Format.Depth, W, BH, Final);
                         Store (Final, 0);
                      end if;
                   end;
@@ -1328,7 +1350,7 @@ is
                         begin
                            if F = 0 then
                               Preds (List) (R * Filters.Stride + Col) :=
-                                Interfaces.Unsigned_8 (Intermediate (R0 + 3, Col));
+                                Sample (Intermediate (R0 + 3, Col));
                            else
                               for T in 0 .. 7 loop
                                  Sum := Sum + Subpel_Filters (Filter, F, T) * Intermediate (R0 + T, Col);
@@ -1347,21 +1369,21 @@ is
          return;
       end if;
       declare
-         Mean : Filters.Window;
+         Mean : Window;
 
-         procedure Store (From : Filters.Window) is
+         procedure Store (From : Window) is
          begin
             for R in 0 .. BH - 1 loop
                declare
                   To : constant Natural := (Y + R) * Pl.Stride + X;
                begin
-                  Pl.Data (To .. To + W - 1) := From (R * Filters.Stride .. R * Filters.Stride + W - 1);
+                  Target (To .. To + W - 1) := From (R * Filters.Stride .. R * Filters.Stride + W - 1);
                end;
             end loop;
          end Store;
       begin
          if Compound then
-            Filters.Average (Preds (0), Preds (1), 0, 0, W, BH, Mean);
+            Average (Preds (0), Preds (1), W, BH, Mean);
             Store (Mean);
          else
             Store (Preds (0));
@@ -1417,6 +1439,9 @@ is
       N         : constant Positive := 4 * 2 ** Tx;
       Check_Eob : Boolean := True;
       Count     : Natural := 0;
+
+      --  DCT_VAL_CATEGORY6, the token of the largest coefficients.
+      Category_6 : constant := 10;
    begin
       --  get_scan: the transform type.
       if Plane_Id > 0 or else Tx = Tx_32x32 then
@@ -1443,8 +1468,8 @@ is
          begin
             if Count = 0 then
                declare
-                  Max_X  : constant Natural := (2 * H.MI_Cols) / 2 ** Plane_Ty;
-                  Max_Y  : constant Natural := (2 * H.MI_Rows) / 2 ** Plane_Ty;
+                  Max_X  : constant Natural := (2 * H.MI_Cols) / 2 ** Sub_X_Of (Plane_Id);
+                  Max_Y  : constant Natural := (2 * H.MI_Rows) / 2 ** Sub_Y_Of (Plane_Id);
                   X4     : constant Natural := Start_X / 4;
                   Y4     : constant Natural := Start_Y / 4;
                   Above  : Natural := 0;
@@ -1525,6 +1550,11 @@ is
                      Num_Extra : constant Natural := Extra_Bits (Token, 1);
                      Coef      : Integer := Extra_Bits (Token, 2);
                   begin
+                     if Token = Category_6 then
+                        for E in 0 .. H.Format.Depth - 9 loop
+                           Coef := Coef + Read_Bit (D, 255) * 2 ** (5 + H.Format.Depth - E);
+                        end loop;
+                     end if;
                      for E in 0 .. Num_Extra - 1 loop
                         Coef := Coef + Read_Bit (D, Cat_Probs (Cat, E)) * 2 ** (Num_Extra - 1 - E);
                      end loop;
@@ -1549,6 +1579,7 @@ is
       Log2     : constant VP9_Transforms.Log2_Size := 2 + Tx;
       N0       : constant Positive := 2 ** Log2;
       Q_Index  : Integer := H.Base_Q;
+      Table    : constant Natural := (H.Format.Depth - 8) / 2;
       DC_Quant : Integer;
       AC_Quant : Integer;
       Block    : VP9_Transforms.Block (0 .. N0 * N0 - 1);
@@ -1561,11 +1592,11 @@ is
          Q_Index := Clip3 (0, 255, Q_Index);
       end if;
       if Plane_Id = 0 then
-         DC_Quant := Dc_Qlookup (0, Clip3 (0, 255, Q_Index + H.Delta_Y_DC));
-         AC_Quant := Ac_Qlookup (0, Clip3 (0, 255, Q_Index));
+         DC_Quant := Dc_Qlookup (Table, Clip3 (0, 255, Q_Index + H.Delta_Y_DC));
+         AC_Quant := Ac_Qlookup (Table, Clip3 (0, 255, Q_Index));
       else
-         DC_Quant := Dc_Qlookup (0, Clip3 (0, 255, Q_Index + H.Delta_UV_DC));
-         AC_Quant := Ac_Qlookup (0, Clip3 (0, 255, Q_Index + H.Delta_UV_AC));
+         DC_Quant := Dc_Qlookup (Table, Clip3 (0, 255, Q_Index + H.Delta_UV_DC));
+         AC_Quant := Ac_Qlookup (Table, Clip3 (0, 255, Q_Index + H.Delta_UV_AC));
       end if;
       --  Rows beyond Token_Rows hold no coefficient.
       Block (Token_Rows * N0 .. Block'Last) := [others => 0];
@@ -1573,8 +1604,9 @@ is
          Block (I) := (if Tokens (I) = 0 then 0 else Wide (Tokens (I)) * Wide (AC_Quant) / Wide (Denom));
       end loop;
       Block (0) := Wide (Tokens (0)) * Wide (DC_Quant) / Wide (Denom);
-      VP9_Transforms.Add_Inverse_2D
-        (Block, Log2, Tx_Type, H.Lossless, Token_Rows, Pl.Data.all, Y * Pl.Stride + X, Pl.Stride);
+      Add_Inverse
+        (Block, Log2, Tx_Type, H.Lossless, Token_Rows, Samples_Of (Pl).all, Y * Pl.Stride + X, Pl.Stride,
+         H.Format.Depth);
    end Reconstruct;
 
    --  residual (section 6.4.21), with the prediction calls of section 7.4.15.
@@ -1583,19 +1615,19 @@ is
    begin
       for Plane_Id in Plane_Index loop
          declare
-            Sub      : constant Natural := (if Plane_Id > 0 then 1 else 0);
+            Sub_X    : constant Natural := Sub_X_Of (Plane_Id);
+            Sub_Y    : constant Natural := Sub_Y_Of (Plane_Id);
             Tx       : constant Natural :=
-              (if Plane_Id = 0 then Tx_Size
-               elsif MI_Size < Block_8x8 then Tx_4x4
-               else Natural'Min (Tx_Size, Max_Txsize_Lookup (Ss_Size_Lookup (MI_Size, 1, 1))));
+              (if Plane_Id = 0 then Tx_Size else Chroma_Tx_Size (MI_Size, Tx_Size, H.Format));
             Step     : constant Positive := 2 ** Tx;
-            Plane_Sz : constant Natural := Ss_Size_Lookup (B_Size, Sub, Sub);
-            W4       : constant Positive := Num_4x4_Blocks_Wide_Lookup (Plane_Sz);
-            H4       : constant Positive := Num_4x4_Blocks_High_Lookup (Plane_Sz);
-            Base_X   : constant Natural := (MI_Col * 8) / 2 ** Sub;
-            Base_Y   : constant Natural := (MI_Row * 8) / 2 ** Sub;
-            Max_X    : constant Natural := (H.MI_Cols * 8) / 2 ** Sub;
-            Max_Y    : constant Natural := (H.MI_Rows * 8) / 2 ** Sub;
+            --  The block in this plane, in units of four samples (section 6.4.23; worked out rather than looked up,
+            --  as some 4:2:2 and 4:4:0 blocks have a shape that is no block size).
+            W4       : constant Positive := Num_4x4_Blocks_Wide_Lookup (B_Size) / 2 ** Sub_X;
+            H4       : constant Positive := Num_4x4_Blocks_High_Lookup (B_Size) / 2 ** Sub_Y;
+            Base_X   : constant Natural := (MI_Col * 8) / 2 ** Sub_X;
+            Base_Y   : constant Natural := (MI_Row * 8) / 2 ** Sub_Y;
+            Max_X    : constant Natural := (H.MI_Cols * 8) / 2 ** Sub_X;
+            Max_Y    : constant Natural := (H.MI_Rows * 8) / 2 ** Sub_Y;
             Block    : Natural := 0;
             Y4       : Natural := 0;
             X4       : Natural;
@@ -1785,4 +1817,4 @@ begin
 exception
    when Bitstream_Error =>
       Result := (Failed => True, Length => Error_Length, Detail => Error_Detail);
-end Decode_Tile;
+end Decode_Tile_Of;

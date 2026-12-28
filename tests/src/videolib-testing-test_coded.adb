@@ -7,7 +7,9 @@ with GNAT.SHA256;
 with Imagelib;
 with Interfaces;
 with Videolib.Capabilities;
+with Videolib.Colour;
 with Videolib.Decoders;
+with Videolib.Diagnostics;
 with Videolib.Frames;
 with Videolib.Limits;
 with Videolib.Metadata;
@@ -45,7 +47,7 @@ package body Videolib.Testing.Test_Coded is
 
    --  Whether this build decodes the case.
    function Playable (Item : Coded.Case_Info) return Boolean is
-     (Item.Kind /= Coded.AVC_Streams or else Build_Options.With_AVC);
+     (Item.Kind not in Coded.AVC_Group or else Build_Options.With_AVC);
 
    package Data_Vectors is new Ada.Containers.Indefinite_Vectors (Positive, Byte_Array);
 
@@ -299,7 +301,7 @@ package body Videolib.Testing.Test_Coded is
             end;
          end if;
       end loop;
-      Check (Files > 0 or else Kind = Coded.AVC_Streams, "files of " & Kind'Image);
+      Check (Files > 0 or else Kind in Coded.AVC_Group, "files of " & Kind'Image);
    end Check_Group;
 
    procedure MPEG4_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -326,6 +328,13 @@ package body Videolib.Testing.Test_Coded is
       Check_Group (Coded.Streams);
       Check_Group (Coded.AVC_Streams);
    end Stream_Pictures;
+
+   procedure Deep_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (Coded.VP9_HDR);
+      Check_Group (Coded.AVC_HDR);
+   end Deep_Pictures;
 
    procedure Microsoft_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -711,6 +720,7 @@ package body Videolib.Testing.Test_Coded is
       for Item of Coded.Cases loop
          if Item.Name.all in "xvid_packed.avi" | "h263_baseline.3gp" | "microsoft_v3.avi" | "mpeg1_odd.mkv"
                              | "mpeg2_fields.mkv" | "ts_mpeg2_wrap.ts" | "ps_mpeg1.mpg" | "es_mpeg2.m2v"
+                             | "vp9_pq.webm" | "vp9_hlg.mp4"
          then
             declare
                Data : constant Byte_Array := Load (Path (Item));
@@ -796,7 +806,7 @@ package body Videolib.Testing.Test_Coded is
          elsif Item.Name (1 .. 12) = "microsoft_v2" then "MP42"
          else "DIV3");
    begin
-      for Item of Coded.Cases when Item.Kind not in Coded.Streams | Coded.AVC_Streams loop
+      for Item of Coded.Cases when Item.Kind not in Coded.Streams .. Coded.AVC_HDR loop
          declare
             Whole : constant Data_Vectors.Vector := Packets_Of (Load (Path (Item)));
          begin
@@ -1054,9 +1064,201 @@ package body Videolib.Testing.Test_Coded is
       end loop;
    end Resource_Limits;
 
+   ------------------------------------------------------------------------------------------------------------
+   --  M25-03: high dynamic range from file to picture
+
+   --  The levels of avc_pq.mp4, which the generated files repeat.
+   HDR_Light : constant Videolib.Colour.Light_Metadata :=
+     (Mastering => (Known   => True,
+                    Red     => (34_000, 16_000),
+                    Green   => (13_250, 34_500),
+                    Blue    => (7_500, 3_000),
+                    White   => (15_635, 16_450),
+                    Maximum => 40_000_000,
+                    Minimum => 50),
+      Content   => (Known => True, Maximum_Content => 1200, Maximum_Average => 300));
+
+   --  A box of 16-bit values, or with 32-bit ones after them.
+   type Value_List is array (Positive range <>) of Natural;
+
+   function Values (Short : Value_List; Long : Value_List := [1 .. 0 => 0]) return Videolib_Fixtures.Builder is
+      Result : Videolib_Fixtures.Builder;
+   begin
+      for V of Short loop
+         Result.U16_BE (V);
+      end loop;
+      for V of Long loop
+         Result.U32_BE (Interfaces.Unsigned_32 (V));
+      end loop;
+      return Result;
+   end Values;
+
+   --  VP9 in MP4 with a vpcC box and the light levels in the boxes of ISO/IEC 14496-12 or of the VP codec binding.
+   function HDR_MP4 (Packets : Data_Vectors.Vector; WebM_Boxes : Boolean) return Byte_Array is
+      package F4 renames Videolib_Fixtures.MP4;
+      V      : F4.Track_Spec;
+      M      : F4.Movie_Spec;
+      Extras : Videolib_Fixtures.Builder := F4.VP_Configuration (2, 9, 16, 9, False);
+   begin
+      if WebM_Boxes then
+         Extras.Append
+           (F4.Full_Box ("SmDm", 0, 0,
+                         Values ([44_564, 20_972, 17_367, 45_220, 9_830, 3_932, 20_493, 21_561],
+                                 [4000 * 256, 82])));
+         Extras.Append (F4.Full_Box ("CoLL", 0, 0, Values ([1200, 300])));
+      else
+         Extras.Append
+           (F4.Box ("mdcv", Values ([13_250, 34_500, 7_500, 3_000, 34_000, 16_000, 15_635, 16_450],
+                                    [40_000_000, 50])));
+         Extras.Append (F4.Box ("clli", Values ([1200, 300])));
+      end if;
+      V.Sample_Entry := F4.Visual_Entry ("vp09", 128, 96, Children => Extras);
+      for I in 1 .. Packets.Last_Index loop
+         V.Samples.Append
+           (F4.Sample'(Data => Videolib_Fixtures.AVI.From (Packets (I)), Duration => 40, Sync => I = 1, others => <>));
+      end loop;
+      M.Tracks.Append (V);
+      return Videolib_Fixtures.To_Array (F4.Build (M).File);
+   end HDR_MP4;
+
+   --  VP9 in Matroska with the light levels in the Colour element.
+   function HDR_Matroska (Packets : Data_Vectors.Vector) return Byte_Array is
+      use Videolib_Fixtures;
+      use Videolib_Fixtures.Matroska;
+      Content : Builder := UInt (Timestamp_Id, 0);
+      Levels  : Builder;
+      Points  : constant array (Interfaces.Unsigned_32 range 0 .. 9) of Long_Float :=
+        [0.68, 0.32, 0.265, 0.69, 0.15, 0.06, 0.3127, 0.329, 4000.0, 0.005];
+   begin
+      for I in Points'Range loop
+         Levels.Append (Float_64 (Interfaces."+" (16#55D1#, I), Points (I)));
+      end loop;
+      for I in 1 .. Packets.Last_Index loop
+         Content.Append (Simple (1, 40 * (I - 1), Videolib_Fixtures.AVI.From (Packets (I)), Key => I = 1));
+      end loop;
+      return To_Array
+        (Header ("webm", Doc_Read => 2)
+         & Element
+             (Segment_Id,
+              Element (Info_Id, UInt (Scale_Id, 1_000_000))
+              & Element (Tracks_Id,
+                         Element (Track_Entry_Id,
+                                  UInt (Track_Number_Id, 1) & UInt (Track_UID_Id, 1) & UInt (Track_Type_Id, 1)
+                                  & Str (Codec_Id_Id, "V_VP9")
+                                  & Element (Video_Id,
+                                             UInt (Pixel_Width_Id, 128) & UInt (Pixel_Height_Id, 96)
+                                             & Element (Colour_Id,
+                                                        UInt (Matrix_Id, 9) & UInt (Range_Id, 1)
+                                                        & UInt (Transfer_Id, 16) & UInt (Primaries_Id, 9)
+                                                        & UInt (16#55BC#, 1200) & UInt (16#55BD#, 300)
+                                                        & Element (16#55D0#, Levels)))))
+              & Element (Cluster_Id, Content)));
+   end HDR_Matroska;
+
+   procedure HDR_Files (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use type Imagelib.Byte_Vectors.Vector;
+      use type Videolib.Colour.Light_Metadata;
+      use type Videolib.Colour.Colour_Primaries;
+      use type Videolib.Colour.Matrix_Coefficients;
+      use type Videolib.Colour.Transfer_Characteristics;
+      use type Videolib.Pixel_Formats.Pixel_Format;
+      use type Videolib.Timestamps.Timestamp;
+
+      procedure Check_File
+        (Data     : Byte_Array;
+         Transfer : Videolib.Colour.Transfer_Characteristics;
+         Light    : Videolib.Colour.Light_Metadata;
+         Pictures : String;
+         Label    : String;
+         By_Track : Boolean)
+      is
+         Got    : constant Outcome := Decode (Data, 4);
+         R      : Readers.Reader;
+         S      : Status_Code;
+         P      : Videolib.Playback.Session;
+         F      : Frames.Frame;
+         Deep   : Frames.Frame;
+         Info   : Frames.Frame_Info;
+         Wanted : Imagelib.Image;
+         Image  : Imagelib.Image;
+         Drawn  : Videolib.Rendering.Render_Report;
+         Report : Videolib.Thumbnails.Thumbnail_Report;
+      begin
+         Check_Status (Got.Status, Ok, Label & ": decoded");
+         Check (Got.Whole = Pictures and then Got.Pictures.Last_Index = 13, Label & ": the same pictures");
+         Readers.Open_Memory (R, Data, Readers.Default_Options, Defaults, S);
+         Check (S = Ok and then (not By_Track or else Video_Track (R).Video.Light = Light),
+                Label & ": light levels of the track");
+         Readers.Close (R);
+         Videolib.Playback.Open_Memory (P, Data, S);
+         Check_Status (S, Ok, Label & ": open for playback");
+         Videolib.Playback.Seek (P, 200 * Ms, Readers.Exact_At_Or_After, F, S);
+         Check_Status (S, Ok, Label & ": a later picture");
+         if S /= Ok then
+            return;
+         end if;
+         Info := Frames.Info (F);
+         Check (Info.Layout.Format = Videolib.Pixel_Formats.YUV420_16, Label & ": 10 bits kept");
+         Check (Info.Light = Light, Label & ": light levels of the frame");
+         Check (Info.Colour.Transfer = Transfer
+                and then Info.Colour.Primaries = Videolib.Colour.BT2020_Primaries
+                and then Info.Colour.Matrix = Videolib.Colour.BT2020_NCL_Matrix,
+                Label & ": colour " & Info.Colour.Transfer'Image & Info.Colour.Primaries'Image);
+         Videolib.Rendering.Render_Deep (F, Deep, Drawn, S);
+         Check (S = Ok and then Frames.Info (Deep).Colour.Transfer = Transfer
+                and then Frames.Info (Deep).PTS = Info.PTS, Label & ": 16-bit picture");
+         Videolib.Rendering.Render (F, Wanted, Drawn, S);
+         Check_Status (S, Ok, Label & ": rendered");
+         Check (Videolib.Diagnostics.Contains (Drawn.Diagnostics, Videolib.Diagnostics.Render_HDR),
+                Label & ": tone mapping reported");
+         Videolib.Thumbnails.Extract_Memory
+           (Data,
+            (Videolib.Thumbnails.Default_Request with delta
+               Policy => Videolib.Thumbnails.At_Time, Time => 200 * Ms),
+            Image, Report, S);
+         Check (S = Ok and then Image.Pixels = Wanted.Pixels, Label & ": the thumbnail is tone mapped alike");
+         Check (Videolib.Diagnostics.Contains (Report.Render.Diagnostics, Videolib.Diagnostics.Render_HDR),
+                Label & ": and says so");
+      end Check_File;
+
+      function Pictures_Of (Name : String) return String is
+      begin
+         for Item of Coded.Cases loop
+            if Item.Name.all = Name then
+               return Item.Pictures.all;
+            end if;
+         end loop;
+         return "";
+      end Pictures_Of;
+      None : constant Videolib.Colour.Light_Metadata := (others => <>);
+   begin
+      declare
+         Source  : constant Byte_Array := Load ("fixtures/coded/vp9_pq.webm");
+         Packets : constant Data_Vectors.Vector := Packets_Of (Source);
+         Want    : constant String := Pictures_Of ("vp9_pq.webm");
+      begin
+         Check_File (Source, Videolib.Colour.PQ_Transfer, None, Want, "WebM", True);
+         Check_File (HDR_MP4 (Packets, False), Videolib.Colour.PQ_Transfer, HDR_Light, Want, "mdcv and clli", True);
+         Check_File (HDR_MP4 (Packets, True), Videolib.Colour.PQ_Transfer, HDR_Light, Want, "SmDm and CoLL", True);
+         Check_File (HDR_Matroska (Packets), Videolib.Colour.PQ_Transfer, HDR_Light, Want, "Colour element", True);
+      end;
+      Check_File (Load ("fixtures/coded/vp9_hlg.mp4"), Videolib.Colour.HLG_Transfer, None,
+                  Pictures_Of ("vp9_hlg.mp4"), "HLG in MP4", True);
+      if Build_Options.With_AVC then
+         Check_File (Load ("fixtures/coded/avc_pq.mp4"), Videolib.Colour.PQ_Transfer, HDR_Light,
+                     Pictures_Of ("avc_pq.mp4"), "H.264 messages", False);
+         Check_File (Load ("fixtures/coded/avc_hlg.mkv"), Videolib.Colour.HLG_Transfer, None,
+                     Pictures_Of ("avc_hlg.mkv"), "the preferred transfer of H.264", False);
+      end if;
+   end HDR_Files;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine (T, Deep_Pictures'Access, "M25-03 10-bit HDR files decode to the pinned pictures");
+      Register_Routine (T, HDR_Files'Access,
+                        "M25-03 light levels of every container, playback, thumbnails and 16-bit pictures");
       Register_Routine (T, MPEG4_Pictures'Access,
                         "M23-01, M23-02 MPEG-4 Part 2, packed B pictures: every picture once, in order, on time");
       Register_Routine (T, H263_Pictures'Access, "M23-03 H.263 and Sorenson H.263: pictures and times");

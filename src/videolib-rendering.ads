@@ -25,8 +25,18 @@ package Videolib.Rendering is
    --  5. The output size follows Options.Mode; when it differs from the oriented picture, Imagelib.Scale makes
    --     it (area average where it shrinks, bilinear where it grows).
    --
-   --  Transfer characteristics and primaries are not converted: SDR output of an HDR transfer is refused unless
-   --  Allow_HDR, primaries other than BT.709 are reported (Render_Primaries_Kept), interlaced pictures are rendered
+   --  A PQ or HLG picture is brought to standard range in step 2 (Options.HDR), and this is always reported
+   --  (Render_HDR). Its light is counted from a diffuse white of 203 cd/m2 (Report ITU-R BT.2408), which becomes
+   --  the white of the output: PQ is decoded by SMPTE ST 2084, HLG by BT.2100 for a 1000 cd/m2 display; the
+   --  primaries (BT.2020 when none are signalled) are converted to BT.709 with negative components cut off; each
+   --  pixel is scaled as a whole so that its largest component follows the curve of Report ITU-R BT.2390 section
+   --  5.4.1 from the peak of the content to that white; the result gets the sRGB transfer. The peak is the
+   --  brightest pixel signalled (MaxCLL), else the highest luminance of the mastering display, else 1000 cd/m2, and
+   --  at least 203; that of HLG is 1000. Every channel is within 1 of these formulas evaluated exactly on the
+   --  picture's R'G'B' values. Render_Deep gives the values of any picture in 16 bits with no curve.
+   --
+   --  Transfers and primaries of standard range are not converted: primaries other than BT.709 are reported
+   --  (Render_Primaries_Kept). Interlaced pictures are rendered
    --  with their fields interleaved and reported, unless the caller refuses them. Every allocation is bounded by the
    --  limit set and charged before it is made: Max_Side and Max_Frame_Pixels bound each picture, Max_Session_Memory
    --  the converted, oriented and scaled pictures together, and Max_Work_Units the conversion, orientation and
@@ -52,6 +62,13 @@ package Videolib.Rendering is
    --  motion shows as combed edges.
    type Interlace_Policy is (Refuse_Interlaced, Interleaved_Fields);
 
+   --  What to do with a high dynamic range transfer (PQ or HLG).
+   --  @enum Tone_Map_HDR Bring it to standard range, as described above.
+   --  @enum Refuse_HDR Unsupported_Feature.
+   --  @enum Keep_HDR Give its code values as they are, for a caller that converts them itself; shown as they are
+   --  they look flat and dark.
+   type HDR_Policy is (Tone_Map_HDR, Refuse_HDR, Keep_HDR);
+
    --  How to render.
    --  @field Orient Apply the frame's display orientation.
    --  @field Correct_Aspect Apply the frame's sample aspect ratio.
@@ -61,8 +78,11 @@ package Videolib.Rendering is
    --  @field Upscale For Fit_Within: enlarge a picture smaller than the box.
    --  @field Chroma The chroma interpolation.
    --  @field Interlace The interlace policy.
-   --  @field Allow_HDR Convert an HDR transfer's code values as if SDR (no tone mapping) instead of refusing.
+   --  @field HDR What to do with an HDR transfer; Render_Deep always keeps it.
    --  @field Colour Caller colour metadata: every value other than Unknown replaces the frame's (From_Caller).
+   --  @field Workers The most tasks that render together, the calling one included and never more than the limits'
+   --  Max_Workers. Only large pictures of deep samples or with tone mapping are shared out; the result is the same
+   --  for every number.
    --  @field Token Cooperative cancellation.
    type Render_Options is record
       Orient         : Boolean := True;
@@ -73,12 +93,13 @@ package Videolib.Rendering is
       Upscale        : Boolean := False;
       Chroma         : Chroma_Filter := Linear_Chroma;
       Interlace      : Interlace_Policy := Interleaved_Fields;
-      Allow_HDR      : Boolean := False;
+      HDR            : HDR_Policy := Tone_Map_HDR;
       Colour         : Videolib.Colour.Colour_Description := Videolib.Colour.Unspecified;
+      Workers        : Positive := 4;
       Token          : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
    end record;
 
-   --  The default options: display size, oriented and aspect-corrected, linear chroma, SDR only, interlaced
+   --  The default options: display size, oriented and aspect-corrected, linear chroma, HDR tone mapped, interlaced
    --  pictures with their fields interleaved.
    --  @return The options.
    function Default_Options return Render_Options;
@@ -87,7 +108,7 @@ package Videolib.Rendering is
    --  @field Width The output width.
    --  @field Height The output height.
    --  @field Colour The colour description used, after overrides and the fallback.
-   --  @field Diagnostics What was noticed: assumed values, kept primaries, accepted HDR or fields.
+   --  @field Diagnostics What was noticed: assumed values, kept primaries, tone mapped or kept HDR, fields.
    type Render_Report is record
       Width       : Natural := 0;
       Height      : Natural := 0;
@@ -122,6 +143,24 @@ package Videolib.Rendering is
    procedure Render
      (Item    : Videolib.Frames.Frame;
       Result  : out Imagelib.Image;
+      Report  : out Render_Report;
+      Status  : out Status_Code;
+      Options : Render_Options := Default_Options;
+      Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits)
+     with Pre => not Videolib.Frames.Is_Null (Item);
+
+   --  Render a frame to 16 bits a channel, without a tone curve: a frame of one RGBA_64 plane, full range, in the
+   --  frame's own transfer and primaries, which its Colour says. Geometry, orientation and scaling are those of
+   --  Render (scaling works on the code values, premultiplied); times and light metadata are the frame's.
+   --  @param Item The frame; not null.
+   --  @param Result The rendered frame when Status is Ok; null otherwise.
+   --  @param Report The output size, the colour of the source used and the diagnostics.
+   --  @param Status As for Render.
+   --  @param Options The options; HDR is not used.
+   --  @param Bounds The limits.
+   procedure Render_Deep
+     (Item    : Videolib.Frames.Frame;
+      Result  : out Videolib.Frames.Frame;
       Report  : out Render_Report;
       Status  : out Status_Code;
       Options : Render_Options := Default_Options;

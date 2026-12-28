@@ -154,7 +154,7 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `colour_conflict` | Container and codec colour metadata disagree. |
 | `render_unsupported_orientation` | A transformation other than the supported orientations. |
 | `render_interlaced` | An interlaced picture was refused, or rendered as interleaved fields on request. |
-| `render_hdr` | An HDR transfer was refused, or rendered without tone mapping on request. |
+| `render_hdr` | A picture with an HDR transfer was tone mapped to standard range (information), rendered without that on request (warning), or refused on request (error). |
 | `render_primaries_kept` | Primaries other than BT.709 were kept: no gamut conversion was applied. |
 | `render_bad_request` | Render options, a frame layout or a target buffer are invalid. |
 | `playback_audio_not_decoded` | Audio is present but not decoded (video-only playback). |

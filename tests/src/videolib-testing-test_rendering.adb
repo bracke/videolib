@@ -1,3 +1,4 @@
+with Ada.Numerics.Long_Elementary_Functions;
 with Ada.Streams;
 with Imagelib;
 with Imagelib.Encoding;
@@ -977,13 +978,15 @@ package body Videolib.Testing.Test_Rendering is
       --  HDR and interlace.
       Info := Videolib.Frames.Info (F);
       Info.Colour.Transfer := PQ_Transfer;
-      Expect (With_Info (F, Info), Unsupported_Feature, Videolib.Diagnostics.Render_HDR, "PQ refused");
       O := Default_Options;
-      O.Allow_HDR := True;
+      O.HDR := Refuse_HDR;
+      Expect (With_Info (F, Info), Unsupported_Feature, Videolib.Diagnostics.Render_HDR, "PQ refused on request", O);
+      O.HDR := Videolib.Rendering.Keep_HDR;
       Render (With_Info (F, Info), Image, Report, S, O);
       Check (S = Ok and then Has (Report.Diagnostics, Videolib.Diagnostics.Render_HDR), "PQ accepted on request");
       Info.Colour.Transfer := HLG_Transfer;
-      Expect (With_Info (F, Info), Unsupported_Feature, Videolib.Diagnostics.Render_HDR, "HLG refused");
+      O.HDR := Refuse_HDR;
+      Expect (With_Info (F, Info), Unsupported_Feature, Videolib.Diagnostics.Render_HDR, "HLG refused on request", O);
       Info := Videolib.Frames.Info (F);
       Info.Interlaced := True;
       Render (With_Info (F, Info), Image, Report, S);
@@ -1033,6 +1036,381 @@ package body Videolib.Testing.Test_Rendering is
       Expect (F, Cancelled, Videolib.Diagnostics.Cancelled_By_Caller, "cancelled", O);
    end Refusals;
 
+   ------------------------------------------------------------------------------------------------------------
+   --  M25-02: high dynamic range. The reference is written from the formulas of SMPTE ST 2084, BT.2100, BT.2390 and
+   --  IEC 61966-2-1 in floating point and shares nothing with the library, which works in whole numbers.
+
+   type Triple is array (1 .. 3) of Long_Float;
+   type Square is array (1 .. 3) of Triple;
+   type Points is array (1 .. 3, 1 .. 2) of Long_Float;
+
+   function "**" (Left, Right : Long_Float) return Long_Float renames Ada.Numerics.Long_Elementary_Functions."**";
+
+   --  Light in cd/m2 of a PQ value, and back.
+   function PQ_Light (E : Long_Float) return Long_Float is
+      P : constant Long_Float := E ** (32.0 / 2523.0);
+   begin
+      return 10_000.0 * (Long_Float'Max (P - 0.835_937_5, 0.0) / (18.851_562_5 - 18.687_5 * P)) ** (16_384.0 / 2610.0);
+   end PQ_Light;
+
+   function PQ_Value (Light : Long_Float) return Long_Float is
+      P : constant Long_Float := (Light / 10_000.0) ** (2610.0 / 16_384.0);
+   begin
+      return ((0.835_937_5 + 18.851_562_5 * P) / (1.0 + 18.687_5 * P)) ** (2523.0 / 32.0);
+   end PQ_Value;
+
+   function "*" (Left : Square; Right : Triple) return Triple is
+     [for I in 1 .. 3 => Left (I) (1) * Right (1) + Left (I) (2) * Right (2) + Left (I) (3) * Right (3)];
+
+   --  The solution of M * X = Y by Cramer's rule.
+   function Solve (M : Square; Y : Triple) return Triple is
+      function Det (N : Square) return Long_Float is
+        (N (1) (1) * (N (2) (2) * N (3) (3) - N (2) (3) * N (3) (2))
+         - N (1) (2) * (N (2) (1) * N (3) (3) - N (2) (3) * N (3) (1))
+         + N (1) (3) * (N (2) (1) * N (3) (2) - N (2) (2) * N (3) (1)));
+      Result : Triple;
+   begin
+      for C in 1 .. 3 loop
+         declare
+            N : Square := M;
+         begin
+            for I in 1 .. 3 loop
+               N (I) (C) := Y (I);
+            end loop;
+            Result (C) := Det (N) / Det (M);
+         end;
+      end loop;
+      return Result;
+   end Solve;
+
+   --  Linear RGB of these primaries, white D65, to CIE XYZ.
+   function To_XYZ (P : Points) return Square is
+      White  : constant Triple := [0.3127 / 0.3290, 1.0, (1.0 - 0.3127 - 0.3290) / 0.3290];
+      Result : Square :=
+        [[P (1, 1), P (2, 1), P (3, 1)],
+         [P (1, 2), P (2, 2), P (3, 2)],
+         [for C in 1 .. 3 => 1.0 - P (C, 1) - P (C, 2)]];
+      Scale  : constant Triple := Solve (Result, White);
+   begin
+      for I in 1 .. 3 loop
+         for C in 1 .. 3 loop
+            Result (I) (C) := Result (I) (C) * Scale (C);
+         end loop;
+      end loop;
+      return Result;
+   end To_XYZ;
+
+   BT709_Points  : constant Points := [[0.640, 0.330], [0.300, 0.600], [0.150, 0.060]];
+   P3_Points     : constant Points := [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]];
+   BT2020_Points : constant Points := [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046]];
+
+   --  R'G'B' from 0 to 1 of a limited-range 10-bit sample with the BT.2020 matrix.
+   function Signal (Y, U, V : Natural) return Triple is
+      L  : constant Long_Float := (Long_Float (Y) - 64.0) / 876.0;
+      B  : constant Long_Float := (Long_Float (U) - 512.0) / 896.0;
+      R  : constant Long_Float := (Long_Float (V) - 512.0) / 896.0;
+      Kr : constant := 0.2627;
+      Kb : constant := 0.0593;
+      Kg : constant := 1.0 - Kr - Kb;
+      E  : constant Triple :=
+        [L + 2.0 * (1.0 - Kr) * R,
+         L - 2.0 * Kb * (1.0 - Kb) / Kg * B - 2.0 * Kr * (1.0 - Kr) / Kg * R,
+         L + 2.0 * (1.0 - Kb) * B];
+   begin
+      return [for I in 1 .. 3 => Long_Float'Min (Long_Float'Max (E (I), 0.0), 1.0)];
+   end Signal;
+
+   --  The sRGB value from 0 to 255 of R'G'B', not rounded.
+   function Mapped (E : Triple; HLG : Boolean; From_XYZ, Primaries : Square; Peak : Long_Float) return Triple is
+      White  : constant := 203.0;
+      Light  : Triple;
+      Top    : Long_Float;
+      Gain   : Long_Float := 1.0;
+      Result : Triple;
+   begin
+      if HLG then
+         declare
+            A     : constant := 0.178_832_77;
+            B     : constant := 0.284_668_92;
+            C     : constant := 0.559_910_73;
+            Scene : constant Triple :=
+              [for I in 1 .. 3 =>
+                 (if E (I) <= 0.5 then E (I) ** 2 / 3.0
+                  else (Ada.Numerics.Long_Elementary_Functions.Exp ((E (I) - C) / A) + B) / 12.0)];
+            Y     : constant Long_Float := 0.2627 * Scene (1) + 0.6780 * Scene (2) + 0.0593 * Scene (3);
+         begin
+            Light := [for I in 1 .. 3 => (if Y > 0.0 then 1000.0 * Scene (I) * Y ** 0.2 else 0.0)];
+         end;
+      else
+         Light := [for I in 1 .. 3 => PQ_Light (E (I))];
+      end if;
+      Light := Solve (From_XYZ, Primaries * Light);
+      Light := [for I in 1 .. 3 => Long_Float'Max (Light (I), 0.0)];
+      Top := Long_Float'Max (Light (1), Long_Float'Max (Light (2), Light (3)));
+      if Top > 0.0 then
+         declare
+            Source : constant Long_Float := PQ_Value (Peak);
+            Limit  : constant Long_Float := PQ_Value (White) / Source;
+            Knee   : constant Long_Float := 1.5 * Limit - 0.5;
+            Value  : constant Long_Float := PQ_Value (Long_Float'Min (Top, Peak)) / Source;
+            T      : constant Long_Float := (if Knee < 1.0 then (Value - Knee) / (1.0 - Knee) else 0.0);
+         begin
+            if Value >= Knee and then Knee < 1.0 then
+               Gain := PQ_Light
+                 (Source * ((2.0 * T ** 3 - 3.0 * T ** 2 + 1.0) * Knee + (T ** 3 - 2.0 * T ** 2 + T) * (1.0 - Knee)
+                            + (3.0 * T ** 2 - 2.0 * T ** 3) * Limit)) / Top;
+            end if;
+         end;
+      end if;
+      for I in 1 .. 3 loop
+         declare
+            V : constant Long_Float := Long_Float'Min (Light (I) * Gain / White, 1.0);
+         begin
+            Result (I) := 255.0 * (if V <= 0.003_130_8 then 12.92 * V else 1.055 * V ** (1.0 / 2.4) - 0.055);
+         end;
+      end loop;
+      return Result;
+   end Mapped;
+
+   --  Greys along the first row, then colours all over the cube.
+   function HDR_Sample (Plane, X, Y : Natural) return Natural is
+     (if Y = 0 then (if Plane = 1 then 64 + X * 876 / 95 else 512)
+      elsif Plane = 1 then 64 + (X * 61 + Y * 173) mod 877
+      elsif Plane = 2 then 512 - 112 + (X * 29 + Y * 7) mod 225
+      else 512 - 112 + (X * 11 + Y * 41) mod 225);
+
+   function HDR_Frame
+     (Transfer  : Transfer_Characteristics;
+      Primaries : Colour_Primaries;
+      Light     : Light_Metadata := (others => <>);
+      W         : Positive := 96;
+      H         : Positive := 64) return Videolib.Frames.Frame
+   is
+      F    : constant Videolib.Frames.Frame :=
+        Make_Frame (YUV444_16, W, H, HDR_Sample'Access, Depth => 10,
+                    Colour => (Matrix    => BT2020_NCL_Matrix,
+                               Primaries => Primaries,
+                               Transfer  => Transfer,
+                               Sample_Range => Limited_Range,
+                               others    => <>));
+      Info : Videolib.Frames.Frame_Info := Videolib.Frames.Info (F);
+   begin
+      Info.Light := Light;
+      return With_Info (F, Info);
+   end HDR_Frame;
+
+   Content_4000 : constant Light_Metadata := (Content => (True, 4000, 400), others => <>);
+   Mastered_600 : constant Light_Metadata :=
+     (Mastering => (Known => True, Maximum => 6_000_000, others => <>), others => <>);
+
+   procedure Tone_Mapping (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      To_709 : constant Square := To_XYZ (BT709_Points);
+
+      procedure Compare
+        (Transfer  : Transfer_Characteristics;
+         Primaries : Colour_Primaries;
+         Source    : Points;
+         Light     : Light_Metadata;
+         Peak      : Long_Float;
+         Label     : String)
+      is
+         Image  : Imagelib.Image;
+         Report : Render_Report;
+         XYZ    : constant Square := To_XYZ (Source);
+         Worst  : Natural := 0;
+         Off    : Natural := 0;
+      begin
+         Render_Ok (HDR_Frame (Transfer, Primaries, Light), Image, Report, Label);
+         Check (Has (Report.Diagnostics, Videolib.Diagnostics.Render_HDR), Label & ": reported");
+         for Y in 0 .. 63 loop
+            for X in 0 .. 95 loop
+               declare
+                  Want : constant Triple :=
+                    Mapped (Signal (HDR_Sample (1, X, Y), HDR_Sample (2, X, Y), HDR_Sample (3, X, Y)),
+                            Transfer = HLG_Transfer, To_709, XYZ, Peak);
+               begin
+                  for C in 1 .. 3 loop
+                     declare
+                        Gap : constant Natural := abs (Pixel (Image, X, Y, C - 1) - Integer (Want (C)));
+                     begin
+                        Worst := Natural'Max (Worst, Gap);
+                        Off := Off + Boolean'Pos (Gap > 0);
+                     end;
+                  end loop;
+                  Check (Pixel (Image, X, Y, 3) = 255, Label & ": opaque");
+               end;
+            end loop;
+         end loop;
+         Check (Worst <= 1, Label & ": at most one off the formulas, not" & Worst'Image);
+         Check (Off * 50 <= 96 * 64 * 3, Label & ": all but one in 50 equal, differing" & Off'Image);
+      end Compare;
+   begin
+      Compare (PQ_Transfer, BT2020_Primaries, BT2020_Points, (others => <>), 1000.0, "PQ without light levels");
+      Compare (PQ_Transfer, BT2020_Primaries, BT2020_Points, Content_4000, 4000.0, "PQ, content of 4000 cd/m2");
+      Compare (PQ_Transfer, Unknown_Primaries, BT2020_Points, Mastered_600, 600.0, "PQ graded at 600 cd/m2");
+      Compare (PQ_Transfer, Display_P3_Primaries, P3_Points, (others => <>), 1000.0, "PQ in P3");
+      Compare (PQ_Transfer, BT709_Primaries, BT709_Points, (others => <>), 1000.0, "PQ in BT.709");
+      Compare (HLG_Transfer, BT2020_Primaries, BT2020_Points, (others => <>), 1000.0, "HLG");
+      Compare (HLG_Transfer, BT2020_Primaries, BT2020_Points, Content_4000, 1000.0, "HLG has a peak of its own");
+   end Tone_Mapping;
+
+   --  Every way to render an HDR frame says so, and the number of tasks and the target make no difference.
+   procedure HDR_Policies (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      O             : Render_Options;
+      Image, Again  : Imagelib.Image;
+      Report        : Render_Report;
+      Deep          : Videolib.Frames.Frame;
+      S             : Status_Code;
+   begin
+      for Transfer in Transfer_Characteristics when Transfer in PQ_Transfer | HLG_Transfer loop
+         declare
+            F : constant Videolib.Frames.Frame := HDR_Frame (Transfer, BT2020_Primaries);
+         begin
+            for Policy in HDR_Policy loop
+               O := (Default_Options with delta HDR => Policy);
+               Render (F, Image, Report, S, O);
+               Check (S = (if Policy = Refuse_HDR then Unsupported_Feature else Ok), Policy'Image & S'Image);
+               Check (Has (Report.Diagnostics, Videolib.Diagnostics.Render_HDR), Policy'Image & " is reported");
+               if Policy = Keep_HDR then
+                  Check (abs (Pixel (Image, 95, 0, 0) - 255) <= 1 and then abs (Pixel (Image, 48, 0, 1) - 129) <= 1,
+                         "code values kept" & Pixel (Image, 48, 0, 1)'Image);
+               end if;
+            end loop;
+            Render_Deep (F, Deep, Report, S);
+            Check_Status (S, Ok, "deep");
+            Check (Videolib.Frames.Info (Deep).Colour.Transfer = Transfer, "deep frames name their transfer");
+         end;
+      end loop;
+      declare
+         F      : constant Videolib.Frames.Frame := HDR_Frame (PQ_Transfer, BT2020_Primaries, W => 640, H => 402);
+         Target : Byte_Array (1 .. 2600 * 402) := [others => 7];
+         Same   : Boolean := True;
+      begin
+         Render_Ok (F, Image, Report, "one task", (Default_Options with delta Workers => 1));
+         for Workers in 2 .. 8 loop
+            Render_Ok (F, Again, Report, "tasks", (Default_Options with delta Workers => Workers));
+            Check (Again.Pixels = Image.Pixels, Workers'Image & " tasks give the same picture");
+         end loop;
+         Render_To (F, Target, 2600, Report, S);
+         Check_Status (S, Ok, "into caller storage");
+         for Y in 0 .. 401 loop
+            for X in 0 .. 2599 loop
+               Same := Same
+                 and then Natural (Target (1 + Byte_Offset (2600 * Y + X)))
+                          = (if X < 2560 then Pixel (Image, X / 4, Y, X mod 4) else 7);
+            end loop;
+         end loop;
+         Check (Same, "Render_To gives the picture of Render and leaves the padding");
+      end;
+   end HDR_Policies;
+
+   --  Component C of pixel (X, Y) of an RGBA_64 frame.
+   type Deep_Pixels is array (Natural range <>, Natural range <>, Natural range <>) of Natural;
+
+   function Deep_Values (F : Videolib.Frames.Frame) return Deep_Pixels is
+      Info   : constant Videolib.Frames.Frame_Info := Videolib.Frames.Info (F);
+      Result : Deep_Pixels (0 .. Info.Visible_Width - 1, 0 .. Info.Visible_Height - 1, 0 .. 3);
+
+      procedure Take (Data : Byte_Array; Layout : Plane_Layout) is
+      begin
+         for Y in Result'Range (2) loop
+            for X in Result'Range (1) loop
+               for C in 0 .. 3 loop
+                  declare
+                     At_Byte : constant Byte_Offset :=
+                       Data'First + Byte_Offset (Byte_Count (Y) * Layout.Stride) + Byte_Offset (8 * X + 2 * C);
+                  begin
+                     Result (X, Y, C) := Natural (Data (At_Byte)) + 256 * Natural (Data (At_Byte + 1));
+                  end;
+               end loop;
+            end loop;
+         end loop;
+      end Take;
+   begin
+      Check (Info.Layout.Format = RGBA_64, "a deep frame is RGBA_64");
+      Videolib.Frames.Read_Plane (F, 1, Take'Access);
+      return Result;
+   end Deep_Values;
+
+   procedure Deep_Rendering (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      F      : constant Videolib.Frames.Frame := HDR_Frame (PQ_Transfer, BT2020_Primaries, Content_4000);
+      Info   : Videolib.Frames.Frame_Info := Videolib.Frames.Info (F);
+      Deep   : Videolib.Frames.Frame;
+      Report : Render_Report;
+      S      : Status_Code;
+      type Size_List is array (1 .. 4) of Positive;
+      Widths  : constant Size_List := [48, 33, 150, 1];
+      Heights : constant Size_List := [32, 50, 100, 1];
+   begin
+      Render_Deep (F, Deep, Report, S);
+      Check_Status (S, Ok, "deep");
+      Check (Videolib.Frames.Info (Deep).Light = Content_4000, "light levels stay");
+      declare
+         Upright : constant Deep_Pixels := Deep_Values (Deep);
+         Worst   : Long_Float := 0.0;
+      begin
+         for Y in 0 .. 63 loop
+            for X in 0 .. 95 loop
+               declare
+                  Want : constant Triple := Signal (HDR_Sample (1, X, Y), HDR_Sample (2, X, Y), HDR_Sample (3, X, Y));
+               begin
+                  for C in 1 .. 3 loop
+                     Worst := Long_Float'Max
+                       (Worst, abs (65_535.0 * Want (C) - Long_Float (Upright (X, Y, C - 1))));
+                  end loop;
+                  Check (Upright (X, Y, 3) = 65_535, "opaque");
+               end;
+            end loop;
+         end loop;
+         Check (Worst <= 1.0, "deep values within one of the formula, not" & Worst'Image);
+         Info.Display := Videolib.Frames.Rotate_180;
+         Render_Deep (With_Info (F, Info), Deep, Report, S);
+         Check_Status (S, Ok, "deep, turned");
+         declare
+            Turned : constant Deep_Pixels := Deep_Values (Deep);
+         begin
+            Check ((for all X in 0 .. 95 =>
+                      (for all Y in 0 .. 63 =>
+                         (for all C in 0 .. 3 => Turned (X, Y, C) = Upright (95 - X, 63 - Y, C)))),
+                   "the turned picture");
+         end;
+      end;
+      --  Scaling: as Imagelib does for 8 bits, which has code of its own.
+      Info := Videolib.Frames.Info (F);
+      Info.Colour.Transfer := BT709_Transfer;
+      for Turn in 1 .. 4 loop
+         declare
+            O     : constant Render_Options :=
+              (Default_Options with delta
+                 Mode   => Exact_Size,
+                 Width  => Widths (Turn),
+                 Height => Heights (Turn));
+            Image : Imagelib.Image;
+            Worst : Natural := 0;
+         begin
+            Render_Ok (With_Info (F, Info), Image, Report, "scaled", O);
+            Render_Deep (With_Info (F, Info), Deep, Report, S, O);
+            Check_Status (S, Ok, "deep, scaled");
+            declare
+               Scaled : constant Deep_Pixels := Deep_Values (Deep);
+            begin
+               Check (Scaled'Length (1) = O.Width and then Scaled'Length (2) = O.Height, "deep size");
+               for X in Scaled'Range (1) loop
+                  for Y in Scaled'Range (2) loop
+                     for C in 0 .. 3 loop
+                        Worst := Natural'Max (Worst, abs (Scaled (X, Y, C) - 257 * Pixel (Image, X, Y, C)));
+                     end loop;
+                  end loop;
+               end loop;
+            end;
+            Check (Worst <= 2 * 257, "scaled as Imagelib scales 8 bits, off by" & Worst'Image);
+         end;
+      end loop;
+   end Deep_Rendering;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -1046,6 +1424,9 @@ package body Videolib.Testing.Test_Rendering is
       Register_Routine (T, Direct_Rendering'Access,
                         "M18-04 direct Render_To of 8-bit planar frames equals the general path");
       Register_Routine (T, Refusals'Access, "M8-04 invalid layout, HDR, interlace, matrix, limits, budgets, cancel");
+      Register_Routine (T, Tone_Mapping'Access, "M25-02 PQ and HLG to sRGB within one of the formulas");
+      Register_Routine (T, HDR_Policies'Access, "M25-02 every HDR frame is reported, on every number of tasks");
+      Register_Routine (T, Deep_Rendering'Access, "M25-03 16-bit pictures: values, turned, scaled");
    end Register_Tests;
 
 end Videolib.Testing.Test_Rendering;

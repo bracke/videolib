@@ -80,9 +80,13 @@ documented fallback), chroma interpolation at the signalled siting (`Linear_Chro
 (`Nearest_Chroma`), display orientation (`Orient`), sample aspect on the width (`Correct_Aspect`), then the
 output size of `Mode` (`Display_Size`, `Fit_Within` a box, enlarging only with `Upscale`, or `Exact_Size`)
 made by `Imagelib.Scale`. The report gives the size, the colour description used and the diagnostics. HDR
-transfers are refused unless `Allow_HDR` asks otherwise. Interlaced pictures are rendered with both fields
+pictures (PQ or HLG) are tone mapped to standard range, always with a `Render_HDR` diagnostic; `Render_Options.HDR`
+can refuse them (`Refuse_HDR`) or keep their code values (`Keep_HDR`). `Render_Deep` gives a frame of 16 bits a
+channel (`RGBA_64`) in the picture's own transfer and primaries, without a tone curve, for a program that has an
+HDR output; `Frame_Info.Light` and `Video_Description.Light` carry the mastering display and the content light
+levels. Interlaced pictures are rendered with both fields
 interleaved and a `Render_Interlaced` warning (moving edges look combed); `Refuse_Interlaced` refuses them, for
-callers that deinterlace themselves. Primaries are reported, never converted.
+callers that deinterlace themselves. Primaries are reported, and converted only by tone mapping.
 
 ## Seeking and stepping
 

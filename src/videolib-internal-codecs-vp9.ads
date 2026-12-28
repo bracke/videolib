@@ -1,18 +1,19 @@
 with Videolib.Internal.Codecs.VP9_Tables;
 with Videolib.Internal.Worker_Pools;
-with Videolib.Internal.Sample_Filters;
+with Videolib.Internal.Codecs.VP9_Samples;
 
 --  @summary
---  VP9 profile 0 decoder (VP9 Bitstream and Decoding Process Specification v0.7).
+--  VP9 decoder (VP9 Bitstream and Decoding Process Specification v0.7).
 --  @description
---  Decodes profile 0 VP9 (8-bit YUV 4:2:0): key, inter and intra-only frames, superframes (Annex B), the eight
---  reference slots with sign bias, single and compound prediction, scaled references, the four interpolation
---  filters, all block and transform sizes (DCT, ADST and lossless Walsh-Hadamard), segmentation, loop filter
---  levels with mode and reference deltas, tiles, the four probability contexts with backward adaptation,
---  hidden frames and show_existing_frame. Output is cropped YUV420_8 at the coded frame size; a packet presents
---  at most one picture, the last shown frame of its superframe. Profiles 1 to 3
---  are refused with Unsupported_Profile. Inter frames need initialized references: after Configure or Reset,
---  frames that reference an empty slot are refused with Codec_Missing_Reference.
+--  Decodes every profile of VP9: 8 bits (0 and 1), 10 and 12 bits (2 and 3), 4:2:0 (0 and 2), and 4:2:2, 4:4:0,
+--  4:4:4 and RGB (1 and 3): key, inter and intra-only frames, superframes (Annex B), the eight reference slots
+--  with sign bias, single and compound prediction, scaled references, the four interpolation filters, all block
+--  and transform sizes (DCT, ADST and lossless Walsh-Hadamard), segmentation, loop filter levels with mode and
+--  reference deltas, tiles, the four probability contexts with backward adaptation, hidden frames and
+--  show_existing_frame. Output is cropped to the coded frame size; a packet presents at most one picture, the
+--  last shown frame of its superframe. RGB is delivered as 4:4:4 planes G, B and R with the identity matrix.
+--  Inter frames need initialized references: after Configure or Reset, frames that reference an empty slot are
+--  refused with Codec_Missing_Reference.
 package Videolib.Internal.Codecs.VP9 is
 
    --  The decoder state.
@@ -53,12 +54,16 @@ private
    ---------------------------------------------------------------------------------------------------------------
    --  Pictures.
 
-   subtype Pixel_Array is Videolib.Internal.Sample_Filters.Pixel_Array;
+   subtype Pixel_Array is VP9_Samples.Pixel_Array;
    type Pixel_Access is access Pixel_Array;
+   subtype Deep_Array is VP9_Samples.Deep_Array;
+   type Deep_Access is access Deep_Array;
 
-   --  One plane, allocated to whole 64x64 superblocks (its chroma equivalent).
+   --  One plane, allocated to whole 64x64 superblocks (its chroma equivalent): bytes in Data for 8-bit video, or
+   --  words in Deep for 10 and 12 bits.
    type Plane is record
       Data   : Pixel_Access;
+      Deep   : Deep_Access;
       Stride : Natural := 0;
       Rows   : Natural := 0;
    end record;
@@ -66,10 +71,19 @@ private
    type Plane_Index is range 0 .. 2;
    type Plane_Set is array (Plane_Index) of Plane;
 
-   --  A decoded picture: its planes, its frame size and colour signalling, and the number of reference slots
-   --  that hold it.
+   --  How samples are coded: their bits, and whether chroma is halved in each direction.
+   subtype Sample_Depth is Positive range 8 .. 12;
+   type Sample_Format is record
+      Depth   : Sample_Depth := 8;
+      Shift_X : Natural range 0 .. 1 := 1;
+      Shift_Y : Natural range 0 .. 1 := 1;
+   end record;
+
+   --  A decoded picture: its planes and their format, its frame size and colour signalling, and the number of
+   --  reference slots that hold it.
    type Picture is record
       Planes       : Plane_Set;
+      Format       : Sample_Format;
       Width        : Natural := 0;
       Height       : Natural := 0;
       Colour_Space : Natural range 0 .. 7 := 0;
@@ -240,6 +254,7 @@ private
       Context_Index   : Natural range 0 .. 3 := 0;
       Width           : Natural := 0;
       Height          : Natural := 0;
+      Format          : Sample_Format;
       Colour_Space    : Natural range 0 .. 7 := 0;
       Colour_Range    : Natural range 0 .. 1 := 0;
       MI_Cols         : Natural := 0;
