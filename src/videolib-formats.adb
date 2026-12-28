@@ -4,6 +4,7 @@ with Interfaces;
 with Videolib.Capabilities;
 with Videolib.Readers;
 with Videolib.Internal.Ebml;
+with Videolib.Internal.MPEG_Layouts;
 
 package body Videolib.Formats is
 
@@ -288,24 +289,21 @@ package body Videolib.Formats is
       end if;
       Any_Partial := Any_Partial or Partial;
 
-      Starts (Window, [Character'Val (0), Character'Val (0), Character'Val (1), Character'Val (16#BA#)],
-              Matches, Partial);
-      if Matches then
-         Kind := MPEG_PS;
-         Status := Ok;
-         return;
-      end if;
-      Any_Partial := Any_Partial or Partial;
-
-      if At_Offset (Window, 0) = 16#47# then
-         if Window'Length < 377 then
-            Any_Partial := True;
-         elsif At_Offset (Window, 188) = 16#47# and then At_Offset (Window, 376) = 16#47# then
-            Kind := MPEG_TS;
+      declare
+         use Videolib.Internal.MPEG_Layouts;
+         Layout : File_Layout;
+         Answer : Verdict;
+      begin
+         Find (Window, Layout, Answer);
+         if Answer = Found then
+            Kind :=
+              (case Layout.Kind is
+                  when Transport => MPEG_TS, when Packs => MPEG_PS, when Picture_Layout => Elementary_Video);
             Status := Ok;
             return;
          end if;
-      end if;
+         Any_Partial := Any_Partial or else Answer = Perhaps;
+      end;
 
       if Window'Length >= 8 then
          Detect_BMFF (Window, Kind, Status);
@@ -324,7 +322,7 @@ package body Videolib.Formats is
    --  @field Name The extension: lower case, no dot, blank padded.
    --  @field Kind The usual container.
    --  @field Video Whether such files usually hold video this library may play: not sound (mka, m4a, oga) or
-   --  subtitles (mks).
+   --  subtitles (mks); nor names that more often mean something else (ps, mod).
    type Extension_Entry is record
       Name  : String (1 .. 4);
       Kind  : Container_Kind;
@@ -335,10 +333,14 @@ package body Videolib.Formats is
      [("y4m ", Y4M, True), ("ivf ", IVF, True), ("avi ", AVI, True), ("gif ", GIF, True),
       ("mkv ", Matroska, True), ("mk3d", Matroska, True), ("mka ", Matroska, False), ("mks ", Matroska, False),
       ("webm", WebM, True), ("mp4 ", MP4, True), ("m4v ", MP4, True), ("m4a ", MP4, False), ("3gp ", MP4, True),
-      ("3g2 ", MP4, True),       ("mov ", QuickTime, True), ("qt  ", QuickTime, True),
+      ("3g2 ", MP4, True), ("mov ", QuickTime, True), ("qt  ", QuickTime, True),
       ("ogg ", Ogg, True), ("ogv ", Ogg, True), ("oga ", Ogg, False),
-      ("ts  ", MPEG_TS, True), ("m2ts", MPEG_TS, True),
-      ("mpg ", MPEG_PS, True), ("mpeg", MPEG_PS, True), ("vob ", MPEG_PS, True),
+      ("ts  ", MPEG_TS, True), ("m2ts", MPEG_TS, True), ("mts ", MPEG_TS, True), ("m2t ", MPEG_TS, True),
+      ("trp ", MPEG_TS, True), ("tp  ", MPEG_TS, True), ("tod ", MPEG_TS, True),
+      ("mpg ", MPEG_PS, True), ("mpeg", MPEG_PS, True), ("vob ", MPEG_PS, True), ("m2p ", MPEG_PS, True),
+      ("ps  ", MPEG_PS, False), ("mod ", MPEG_PS, False),
+      ("h264", Elementary_Video, True), ("264 ", Elementary_Video, True), ("avc ", Elementary_Video, True),
+      ("m1v ", Elementary_Video, True), ("m2v ", Elementary_Video, True), ("mpv ", Elementary_Video, True),
       ("wmv ", ASF, True), ("asf ", ASF, True)];
 
    --  The internet media types of a container's video files.
@@ -351,7 +353,8 @@ package body Videolib.Formats is
      [(+"video/x-msvideo", AVI), (+"video/vnd.avi", AVI), (+"image/gif", GIF),
       (+"video/matroska", Matroska), (+"video/x-matroska", Matroska), (+"video/webm", WebM),
       (+"video/mp4", MP4), (+"video/x-m4v", MP4), (+"video/3gpp", MP4), (+"video/3gpp2", MP4),
-      (+"video/quicktime", QuickTime)];
+      (+"video/quicktime", QuickTime), (+"video/mp2t", MPEG_TS), (+"video/mpeg", MPEG_PS), (+"video/mp2p", MPEG_PS),
+      (+"video/h264", Elementary_Video)];
 
    function Is_Readable (Kind : Container_Kind) return Boolean is
      (Videolib.Capabilities."=" (Videolib.Capabilities.Container_Support (Kind), Videolib.Capabilities.Verified));

@@ -143,14 +143,16 @@ is
    --  @enum MP4 ISO base media file format with an MP4-family brand (MP4, M4V, ISO brands).
    --  @enum QuickTime A QuickTime movie (MOV).
    --  @enum Ogg Ogg; recognised only, never played.
-   --  @enum MPEG_TS MPEG-2 transport stream; recognised only.
-   --  @enum MPEG_PS MPEG program stream; recognised only.
+   --  @enum MPEG_TS MPEG-2 transport stream (broadcasts, AVCHD, Blu-ray).
+   --  @enum MPEG_PS MPEG program stream (DVD).
+   --  @enum Elementary_Video An H.264, MPEG-1 or MPEG-2 video stream without a container.
    --  @enum ASF ASF/WMV; recognised only.
    type Container_Kind is
-     (Unknown_Container, Y4M, IVF, AVI, GIF, Matroska, WebM, MP4, QuickTime, Ogg, MPEG_TS, MPEG_PS, ASF);
+     (Unknown_Container, Y4M, IVF, AVI, GIF, Matroska, WebM, MP4, QuickTime, MPEG_TS, MPEG_PS,
+      Elementary_Video, Ogg, ASF);
 
    --  Containers that videolib demultiplexes.
-   subtype Demuxed_Container is Container_Kind range Y4M .. QuickTime;
+   subtype Demuxed_Container is Container_Kind range Y4M .. Elementary_Video;
 
    --  The codec of a track. Recognition is not support: see Videolib.Capabilities.
    --  @enum Unknown_Codec No mapping is known.

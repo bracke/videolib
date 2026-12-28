@@ -45,6 +45,9 @@ False when the animation's total duration is zero, and a caller that repeats mus
 durations (GIF delays of 0) are delivered as zero; how long to show such a frame is the caller's policy, and the
 library applies none.
 
+MPEG transport streams with several programs give the tracks of all of them; `Select_Tracks` chooses. The reader goes
+on after lost or damaged data and says so in `Diagnostics`.
+
 ## Decoding
 
 `Videolib.Decoders.Configure` takes a `Track_Info` (from `Readers.Inspect`) and the container kind.
@@ -54,7 +57,8 @@ resubmit the same packet); `Receive` returns frames in presentation order (`Need
 starts a new generation; a fatal error leaves the decoder `Failed` until `Reset`. `Configure (..., Workers)`
 gives VP8, VP9, AVC, FFV1 and MJPEG `Workers - 1` helper tasks (at most `Max_Workers`), started at
 Configure and joined at Close; both are 4 by default. The frames, statuses and diagnostics are those of one
-worker. AVC frames leave in display order, so some come only with later packets or `Drain`. MJPEG decodes whole
+worker. For transport and program streams a damaged picture is not a fatal error: it is dropped, decoding goes on at the
+next access point, and `Damaged_Pictures` counts. AVC frames leave in display order, so some come only with later packets or `Drain`. MJPEG decodes whole
 pictures side by side, so up to `Workers - 1` frames come only with later packets, `Catch_Up`
 (which completes the pictures under way) or `Drain`.
 

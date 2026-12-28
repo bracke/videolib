@@ -11,6 +11,15 @@
 - The first picture no longer waits for the sound output to open, which can take a while on macOS, and the pictures wait
   for the first sound to be heard, so that they do not run ahead of it.
 
+### Transport streams, DVD and Blu-ray stream files
+
+- MPEG transport streams (`.ts`, `.m2ts`, `.mts`) and program streams (`.mpg`, `.vob`) open, play and seek, with H.264,
+  MPEG-1, MPEG-2 or MPEG-4 Part 2 pictures and MPEG audio, AAC, AC-3, Enhanced AC-3, DTS or PCM sound; so do files of
+  H.264, MPEG-1 and MPEG-2 pictures without a container. New container kinds `MPEG_TS`, `MPEG_PS` and
+  `Elementary_Video`, and diagnostics `Mpeg_*`.
+- After lost or damaged data in such streams the decoder goes on at the next access point;
+  `Videolib.Decoders.Damaged_Pictures` counts the pictures dropped.
+
 ### MPEG-1 and MPEG-2 video
 
 - MPEG-1 video and MPEG-2 video of the Main and 4:2:2 profiles are decoded, progressive and interlaced, with pictures of

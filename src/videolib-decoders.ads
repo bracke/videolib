@@ -30,6 +30,11 @@ package Videolib.Decoders is
    --  becoming frames; a missing reference or an unsupported parameter change fails deterministically and
    --  no replacement picture is ever synthesised.
    --
+   --  Transport and program streams come from broadcasts and discs, where data gets lost. In them a damaged picture
+   --  does not fail the decoder once a picture was decoded: it is noted in the diagnostics, counted by
+   --  Damaged_Pictures, and dropped with the packets after it until decoding can start again. A packet marked
+   --  Discontinuity completes the pictures before it and starts over.
+   --
    --  A configuration change inside the stream is accepted only at a codec-safe boundary; the first frame
    --  in the new format is received with Format_Changed True. Returned frames are owned by the caller and
    --  stay valid after Reset and Close. A Decoder is used by one task at a time.
@@ -146,6 +151,11 @@ package Videolib.Decoders is
    --  @return The failure status.
    function Failure (Item : Decoder) return Status_Code;
 
+   --  How often decoding stopped at a damaged picture and went on at a later one.
+   --  @param Item The decoder.
+   --  @return The count since Configure or Reset; always 0 but for transport and program streams.
+   function Damaged_Pictures (Item : Decoder) return Natural_64;
+
    --  Diagnostics gathered since Configure or Reset.
    --  @param Item The decoder.
    --  @return The bounded list.
@@ -187,6 +197,9 @@ private
       Sequence    : Natural_64 := 0;
       Failed_With : Status_Code := Ok;
       Have_Last   : Boolean := False;
+      Tolerant    : Boolean := False;   --  the container is a transport or program stream
+      Skipping    : Boolean := False;   --  packets are dropped up to the next access point
+      Damaged     : Natural_64 := 0;
       Last_Layout : Videolib.Frames.Frame_Info;
       Pool        : Videolib.Internal.Worker_Pools.Pool_Access := null;
    end record;

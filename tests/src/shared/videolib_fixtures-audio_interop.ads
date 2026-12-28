@@ -24,12 +24,21 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum AVI_File RIFF AVI.
    --  @enum MP4_File ISO BMFF MP4.
    --  @enum MOV_File QuickTime.
-   type Container is (Matroska_File, WebM_File, AVI_File, MP4_File, MOV_File);
+   --  @enum TS_File MPEG transport stream.
+   --  @enum LATM_File The same, its AAC in the LATM multiplex instead of ADTS.
+   --  @enum M2TS_File Blu-ray's transport stream.
+   --  @enum VOB_File MPEG program stream as on a DVD.
+   type Container is
+     (Matroska_File, WebM_File, AVI_File, MP4_File, MOV_File, TS_File, LATM_File, M2TS_File, VOB_File);
+
+   subtype MPEG_File is Container range TS_File .. VOB_File;
 
    --  The audio encodings, as FFmpeg's encoder names them.
    --  @enum PCM_U8 Unsigned 8-bit PCM (FFmpeg keeps the top 8 bits of the signal: (V >> 8) + 128).
    --  @enum PCM_S16LE Signed 16-bit little-endian PCM.
    --  @enum PCM_S16BE Signed 16-bit big-endian PCM.
+   --  @enum PCM_BD Signed 16-bit PCM as Blu-ray discs hold it.
+   --  @enum PCM_DVD Signed 16-bit PCM as DVDs hold it.
    --  @enum PCM_S24LE Signed 24-bit little-endian PCM.
    --  @enum PCM_S24BE Signed 24-bit big-endian PCM.
    --  @enum PCM_S32BE Signed 32-bit big-endian PCM.
@@ -50,7 +59,7 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum AAC_Main_Codec The same in the Main profile, with prediction.
    --  @enum AAC_LTP_Codec The same in the Long Term Prediction profile.
    type Encoding is
-     (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE,
+     (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_BD, PCM_DVD, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE,
       PCM_A_Law, PCM_Mu_Law, FLAC_Codec, Opus_Codec,
       Vorbis_Codec, AAC_Codec, AAC_Main_Codec, AAC_LTP_Codec, AC3_Codec, EAC3_Codec, DTS_Codec, ALAC_Codec, MP3_Codec,
       MP2_Codec,

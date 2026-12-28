@@ -28,7 +28,7 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M19 Release qualification | next | depends on M0–M13, M15–M18 and M22 (complete); M19-05 also needs the open distribution decisions closed (docs/CODEC_REVIEW.md). Not release-ready. |
 | M20 HEVC, M21 AV1 | post-0.1 | separately versioned |
 | M23 MPEG-4 Part 2 (Xvid, DivX), H.263 | complete | M23-01..M23-04. MPEG-4 Simple and Advanced Simple profiles, H.263 with its annexes, Sorenson H.263, Microsoft MPEG-4 versions 1 to 3 (DivX 3), in AVI, Matroska, MP4 and QuickTime. ISO's own conformance streams are not used, because their download asks for the acceptance of a licence; the evidence is files made by FFmpeg and Xvid and files of FFmpeg's test suite |
-| M24 MPEG transport and program streams | planned, after 0.1 | television recordings, DVD and Blu-ray files |
+| M24 MPEG transport and program streams | complete | M24-01..M24-04. Transport streams of 188, 192 and 204 byte packets, program streams (VOB files included) and bare H.264, MPEG-1 and MPEG-2 pictures: tracks, pictures, sound, seeks and durations without an index, going on after lost data. Scrambled streams are refused. The DVD and Blu-ray folder structures (IFO, BDMV) are not read, only their stream files; picture subtitles are delivered as packets until M31. TrueHD tracks play their AC-3 core where they have one |
 | M25 VP9 profiles 1 to 3, HDR | planned, after 0.1 | 10 and 12 bits, 4:4:4, tone mapping |
 | M26 Deinterlacing and filters | planned, after 0.1 |  |
 | M27 FFV1 completed | planned, after 0.1 | all versions, up to 16 bits, alpha |
@@ -46,5 +46,5 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M39 Scalable and 3D H.264 | planned, after 0.1 |  |
 
 M14 and M23 to M39 were planned by owner decision 2026-12-28: what FFmpeg, GStreamer and libVLC offer that videolib
-lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. M23 and M14 are implemented, the others are not. The plan suggests this order: M23, M14,
+lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. M23, M14 and M24 are implemented, the others are not. The plan suggests this order: M23, M14,
 M24, M25, M26, M33, M31, M32, M27, M28, M29, M30, M34, M35, M36, M37, M38, M39.

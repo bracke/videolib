@@ -1405,6 +1405,29 @@ package Videolib_Fixtures.External is
       (new String'("hhi_burst_422_short.bits"), True, 720, 608, 4, "37ebe651c357bc24667cd809e86a0aa4"),
       (new String'("mpeg2_field_encoding.ts"), True, 720, 576, 30, "e770a6426fd64ff158176c50e3c301c2")];
 
+   --  Recordings of television and discs, and one H.264 stream, from FFmpeg's test suite: they are opened as they are.
+   MPEG_TS_Base_URL  : constant String := "https://fate-suite.ffmpeg.org/mpegts/";
+   Streams_Directory : constant String := "mpeg-streams";
+
+   Transport_Files : constant Corpus_Files :=
+     [1 => (new String'("h264small.ts"), "a28e0dad98cefd0eb6bb612ca08df176")];
+
+   Recording_Files : constant Corpus_Files :=
+     [(new String'("t.mpg"), "4d421f02477fca1c2a07d03e654a2078"),
+      (new String'("dvd_single_frame.vob"), "9753a36e3552c2e207870f29c3f4468a"),
+      (new String'("dvd_still_frame.vob"), "c15e5c6cce874eded1971bdcb897c2de"),
+      (new String'("xdcam8mp2-1s_small.ts"), "5839ee967189595481a7a872db257c60"),
+      (new String'("mpeg2_field_encoding.ts"), "66f0a668713955d370aa4050b63088c3")];
+
+   --  What decoding each of them gives.
+   Recordings : constant MPEG4_Stream_List :=
+     [(new String'("t.mpg"), False, 352, 288, 353, "93e8f295f628bb129c407609a5af308e"),
+      (new String'("dvd_single_frame.vob"), False, 720, 576, 1, "941368aee0170d1f7ce2c67e489a3519"),
+      (new String'("dvd_still_frame.vob"), False, 720, 576, 1, "d71a5e0e4371668ba3bb2d4ab68b13d6"),
+      (new String'("xdcam8mp2-1s_small.ts"), False, 1_440, 1_080, 18, "0fbcd654bd0c93df4e41a8096722a591"),
+      (new String'("mpeg2_field_encoding.ts"), False, 720, 576, 30, "e770a6426fd64ff158176c50e3c301c2"),
+      (new String'("h264small.ts"), False, 352, 288, 74, "64da85938171dc8a15f469654f93ea8a")];
+
    --  Check one file of a corpus.
    --  @param Directory The directory holding the file.
    --  @param File The expected file.

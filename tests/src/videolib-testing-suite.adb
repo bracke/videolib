@@ -10,6 +10,7 @@ with Videolib.Testing.Test_Rendering;
 with Videolib.Testing.Test_Seeking;
 with Videolib.Testing.Test_Playback;
 with Videolib.Testing.Test_Players;
+with Videolib.Testing.Test_Streams;
 with Videolib.Testing.Test_Subtitles;
 with Videolib.Testing.Test_VP8;
 with Videolib.Testing.Test_VP9;
@@ -51,6 +52,7 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_VP9.Test);
       Add (Result, new Videolib.Testing.Test_AVC.Test);
       Add (Result, new Videolib.Testing.Test_Coded.Test);
+      Add (Result, new Videolib.Testing.Test_Streams.Test);
       Add (Result, new Videolib.Testing.Test_Interop.Test);
       Add (Result, new Videolib.Testing.Test_Audio.Test);
       Add (Result, new Videolib.Testing.Test_Parallel.Test);

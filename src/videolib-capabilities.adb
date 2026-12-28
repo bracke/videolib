@@ -42,12 +42,20 @@ package body Videolib.Capabilities is
       (QuickTime, MS_MPEG4_V1, Verified), (QuickTime, MS_MPEG4_V2, Verified), (QuickTime, MS_MPEG4_V3, Verified),
       (AVI, MPEG1_Video, Verified), (Matroska, MPEG1_Video, Verified), (MP4, MPEG1_Video, Verified),
       (QuickTime, MPEG1_Video, Verified), (AVI, MPEG2_Video, Verified), (Matroska, MPEG2_Video, Verified),
-      (MP4, MPEG2_Video, Verified), (QuickTime, MPEG2_Video, Verified)];
+      (MP4, MPEG2_Video, Verified), (QuickTime, MPEG2_Video, Verified),
+      (MPEG_TS, AVC, AVC_Level), (MPEG_TS, MPEG1_Video, Verified), (MPEG_TS, MPEG2_Video, Verified),
+      (MPEG_TS, MPEG4_Part2, Verified), (MPEG_PS, AVC, AVC_Level), (MPEG_PS, MPEG1_Video, Verified),
+      (MPEG_PS, MPEG2_Video, Verified), (MPEG_PS, MPEG4_Part2, Verified), (Elementary_Video, AVC, AVC_Level),
+      (Elementary_Video, MPEG1_Video, Verified), (Elementary_Video, MPEG2_Video, Verified),
+      (MPEG_TS, MP1, Verified), (MPEG_TS, MP2, Verified), (MPEG_TS, MP3, Verified), (MPEG_TS, AAC, Verified),
+      (MPEG_TS, AC3, Verified), (MPEG_TS, EAC3, Verified), (MPEG_TS, DTS, Verified), (MPEG_TS, PCM_Audio, Verified),
+      (MPEG_PS, MP1, Verified), (MPEG_PS, MP2, Verified), (MPEG_PS, MP3, Verified), (MPEG_PS, AAC, Verified),
+      (MPEG_PS, AC3, Verified), (MPEG_PS, DTS, Verified), (MPEG_PS, PCM_Audio, Verified)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
-         when Y4M | AVI | GIF | Matroska | WebM | IVF | MP4 | QuickTime => Verified,
-         when Unknown_Container | Ogg | MPEG_TS | MPEG_PS | ASF => Unsupported);
+         when Demuxed_Container => Verified,
+         when Unknown_Container | Ogg | ASF => Unsupported);
 
    function Binding_Support (Kind : Container_Kind; Codec : Codec_Id) return Support_Level is
    begin
@@ -142,6 +150,8 @@ package body Videolib.Capabilities is
                   when QuickTime =>
                     "sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order),"
                     & " alaw and ulaw (ITU-T G.711) via audiolib, 1 to 8 channels",
+                  when MPEG_TS => "LPCM of Blu-ray discs, 16 to 24-bit, 1 to 8 channels, via audiolib",
+                  when MPEG_PS => "LPCM of DVDs, 16 to 24-bit, 1 to 8 channels, via audiolib",
                   when others => ""),
             when FLAC =>
               "RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; "
@@ -158,18 +168,26 @@ package body Videolib.Capabilities is
               & " not decoded; "
               & (if Kind = Matroska then "A_AAC with CodecDelay and DiscardPadding applied"
                  elsif Kind = AVI then "format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like"
+                 elsif Kind = MPEG_TS then "ADTS and LATM"
+                 elsif Kind = MPEG_PS then "ADTS"
                  else "mp4a with its esds, the encoder delay removed by the edit list"),
             when AC3 =>
               "AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; "
-              & (if Kind = Matroska then "A_AC3" elsif Kind = AVI then "format tag 0x2000" else "ac-3 with its dac3"),
+              & (if Kind = Matroska then "A_AC3" elsif Kind = AVI then "format tag 0x2000"
+                 elsif Kind = MPEG_TS then "stream types 0x81 and 0x06"
+                 elsif Kind = MPEG_PS then "private stream 1" else "ac-3 with its dac3"),
             when EAC3 =>
               "Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; "
-              & (if Kind = Matroska then "A_EAC3" else "ec-3 with its dec3"),
+              & (if Kind = Matroska then "A_EAC3" elsif Kind = MPEG_TS then "stream types 0x84, 0x87 and 0x06"
+                 else "ec-3 with its dec3"),
             when DTS =>
               "the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their"
               & " core; "
               & (if Kind = Matroska then "A_DTS" elsif Kind = AVI then "format tag 0x2001"
-                 elsif Kind = QuickTime then "dtsc" else "dtsc, dtsh and dtsl, or mp4a with a DTS object type"),
+                 elsif Kind = QuickTime then "dtsc"
+                 elsif Kind = MPEG_TS then "stream types 0x82, 0x85, 0x86, 0x8A, 0x06"
+                 elsif Kind = MPEG_PS then "private stream 1"
+                 else "dtsc, dtsh and dtsl, or mp4a with a DTS object type"),
             when ALAC =>
               "ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; "
               & (if Kind = Matroska then "A_ALAC" else "alac with its magic cookie"),
@@ -184,14 +202,17 @@ package body Videolib.Capabilities is
                     when Matroska  => "A_MPEG/L3 with CodecDelay and DiscardPadding applied",
                     when QuickTime => ".mp3, or mp4a with an MPEG audio object type",
                     when AVI       => "format tag 0x0055, chunks cut anywhere",
+                    when MPEG_TS | MPEG_PS => "whole frames cut out of the stream",
                     when others    => "mp4a with an MPEG audio object type, which also covers Layer II"),
             when MP2 =>
               "MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; "
               & (if Kind = Matroska then "A_MPEG/L2 with CodecDelay and DiscardPadding applied"
-                 elsif Kind = AVI then "format tag 0x0050, chunks cut anywhere" else ".mp2"),
+                 elsif Kind = AVI then "format tag 0x0050, chunks cut anywhere"
+                 elsif Kind in MPEG_TS | MPEG_PS then "whole frames cut out of the stream" else ".mp2"),
             when MP1 =>
-              "MPEG audio Layer I via audiolib: 16 to 48 kHz, mono and stereo; A_MPEG/L1 with CodecDelay and"
-              & " DiscardPadding applied",
+              "MPEG audio Layer I via audiolib: 16 to 48 kHz, mono and stereo; "
+              & (if Kind = Matroska then "A_MPEG/L1 with CodecDelay and DiscardPadding applied"
+                 else "whole frames cut out of the stream"),
             when others => ""));
 
    function Level_Image (Level : Support_Level) return String is

@@ -20,9 +20,10 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | webm | verified |
 | mp4 | verified |
 | quicktime | verified |
+| mpeg_ts | verified |
+| mpeg_ps | verified |
+| elementary_video | verified |
 | ogg | unsupported |
-| mpeg_ts | unsupported |
-| mpeg_ps | unsupported |
 | asf | unsupported |
 
 ### Verified container and codec bindings
@@ -118,6 +119,32 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | quicktime | alac | ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; alac with its magic cookie |
 | quicktime | adpcm | ADPCM with 4-bit codes via audiolib: ima4 (IMA), and Microsoft and IMA ADPCM in 'ms' entries with a WAVEFORMATEX |
 | quicktime | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; dtsc |
+| mpeg_ts | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| mpeg_ts | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
+| mpeg_ts | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
+| mpeg_ts | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
+| mpeg_ts | pcm_audio | LPCM of Blu-ray discs, 16 to 24-bit, 1 to 8 channels, via audiolib |
+| mpeg_ts | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; ADTS and LATM |
+| mpeg_ts | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; whole frames cut out of the stream |
+| mpeg_ts | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; whole frames cut out of the stream |
+| mpeg_ts | mp1 | MPEG audio Layer I via audiolib: 16 to 48 kHz, mono and stereo; whole frames cut out of the stream |
+| mpeg_ts | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; stream types 0x81 and 0x06 |
+| mpeg_ts | eac3 | Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; stream types 0x84, 0x87 and 0x06 |
+| mpeg_ts | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; stream types 0x82, 0x85, 0x86, 0x8A, 0x06 |
+| mpeg_ps | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| mpeg_ps | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
+| mpeg_ps | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
+| mpeg_ps | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
+| mpeg_ps | pcm_audio | LPCM of DVDs, 16 to 24-bit, 1 to 8 channels, via audiolib |
+| mpeg_ps | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; ADTS |
+| mpeg_ps | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; whole frames cut out of the stream |
+| mpeg_ps | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; whole frames cut out of the stream |
+| mpeg_ps | mp1 | MPEG audio Layer I via audiolib: 16 to 48 kHz, mono and stereo; whole frames cut out of the stream |
+| mpeg_ps | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; private stream 1 |
+| mpeg_ps | dts | the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their core; private stream 1 |
+| elementary_video | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| elementary_video | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
+| elementary_video | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
 
 ### Features
 
@@ -476,11 +503,31 @@ through `Videolib.Packets.Create`.
   FFmpeg's own decoder.
 - Every verified binding of the table above has such a sample except VP8 in MP4, which FFmpeg cannot write and
   for which no independent sample with clear terms is known: it stays verified by this project's generated
-  files and the M7-04 golden digests only. The formats of M14 and M23 have theirs in tests/fixtures/coded/ (H.263 in MP4 as a
+  files and the M7-04 golden digests only. The formats of M14, M23 and M24 have theirs in tests/fixtures/coded/ (H.263 in MP4 as a
   3GP file); Microsoft's first MPEG-4, which no encoder writes any more, has a fetched AVI file, whose pictures the
   tests put into Matroska and QuickTime. MPEG audio Layer I in Matroska has none either, because FFmpeg has no
   encoder for it: generated frames check the container (M22-01), and audiolib checks its decoder against the ISO
   Layer I streams.
+
+### MPEG streams (M24)
+
+- Transport streams have packets of 188, 192 (Blu-ray, camcorders) or 204 bytes and may start anywhere in a packet.
+  Every program's streams are tracks; the first playable video track is chosen by default. Tables may change: a
+  stream of the same kind that moves to another identifier goes on as the same track.
+- Program streams are MPEG-1 or MPEG-2 packs, DVD's VOB files included, with or without a stream map. Files of H.264,
+  MPEG-1 or MPEG-2 pictures without a container get their times from the stream's picture rate.
+- Times start at zero with the first picture or sound. A clock that wraps or jumps goes on without a gap; clocks are
+  followed for about 26 hours without a break.
+- There is no index: duration comes from the times at the end of the file, and a seek halves the file until it is
+  near and goes on from a key picture. Forward-only sources play from the start.
+- Lost or damaged data drops the pictures it touches; decoding goes on at the next access point, the reader warns
+  (`Mpeg_Packets_Lost`, `Mpeg_Bad_Unit`, `Mpeg_Sync_Lost`), and `Decoders.Damaged_Pictures` counts.
+- Scrambled streams are `Protected_Content` (`Mpeg_Scrambled`). H.264 that never sends a key picture but refreshes
+  piece by piece has no point to start at and gives no picture.
+- Sound: MP1, MP2, MP3, AAC in ADTS and (transport streams) LATM, AC-3, Enhanced AC-3, the DTS core and the PCM of
+  DVD and Blu-ray. TrueHD tracks play their AC-3 core; a change of an AAC stream's configuration is not followed.
+- DVD and Blu-ray picture subtitles and DVB subtitles are delivered as undecoded packets. The menus, chapters and
+  title lists of discs (IFO files, the BDMV folder) are not read.
 
 ### Audio decoding through audiolib (M22)
 
@@ -544,5 +591,4 @@ through `Videolib.Packets.Create`.
 
 ## Detected but not supported
 
-Ogg, MPEG transport and program streams and ASF are detected and reported as `Unsupported_Container`;
-they are outside the 0.1 scope (§3.2).
+Ogg and ASF are detected and reported as `Unsupported_Container`; they are planned as M28 and M29.

@@ -1394,6 +1394,95 @@ package body Videolib.Testing.Test_AVC is
       new String'("MR3_TANDBERG_B.264"), new String'("MR9_BT_B.h264"), new String'("LS_SVA_D.264"),
       new String'("FRExt_MMCO4_Sony_B.264"), new String'("BA3_SVA_C.264")];
 
+   ------------------------------------------------------------------------------------------------------------
+   --  The conformance streams as files without a container (M24)
+
+   procedure Check_Files (Part, Parts : Positive) is
+      R       : Readers.Reader;
+      D       : Decoders.Decoder;
+      P       : Packets.Packet;
+      F       : Frames.Frame;
+      S       : Status_Code;
+      Context : GNAT.MD5.Context;
+      Last    : Tick;
+      Ordered : Boolean;
+      Count   : Natural := 0;
+
+      procedure Take is
+         G : Status_Code;
+      begin
+         loop
+            Decoders.Receive (D, F, G);
+            exit when G /= Ok;
+            declare
+               Ignored : constant String := MD5_Of (Context, F);
+            begin
+               Ordered := Ordered and then Frames.Info (F).PTS.Known and then Frames.Info (F).PTS.Value > Last;
+               Last := Frames.Info (F).PTS.Value;
+            end;
+         end loop;
+      end Take;
+   begin
+      if not Require_Corpus then
+         return;
+      end if;
+      for E of External.AVC_Streams loop
+         Count := Count + 1;
+         if Count mod Parts + 1 = Part then
+            Context := GNAT.MD5.Initial_Context;
+            Last := Tick'First;
+            Ordered := True;
+            Readers.Open_File
+              (R, "fixtures/external/" & External.AVC_Directory & "/" & E.Name.all, Readers.Default_Options, Defaults,
+               S);
+            Check_Status (S, Ok, E.Name.all & ": open as a file");
+            Check (Readers.Container (R) = Elementary_Video, E.Name.all & ": a bare stream");
+            if S = Ok then
+               Decoders.Configure
+                 (D, Readers.Inspect (R).Tracks.First_Element, Readers.Container (R), Defaults, S,
+                  Workers => (if Count mod 2 = 0 then 4 else 1));
+               while S = Ok loop
+                  Readers.Next_Packet (R, P, S);
+                  exit when S /= Ok;
+                  Decoders.Submit (D, P, S);
+                  Take;
+               end loop;
+               Check_Status (S, End_Of_Stream, E.Name.all & ": read to the end");
+               Decoders.Drain (D, S);
+               Take;
+               Check (GNAT.MD5.Digest (Context) = E.Digest, E.Name.all & ": differs from the ITU's pictures");
+               Check (Ordered, E.Name.all & ": every picture later than the one before");
+               Decoders.Close (D);
+            end if;
+            Readers.Close (R);
+         end if;
+      end loop;
+   end Check_Files;
+
+   procedure Files_1 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Files (1, 4);
+   end Files_1;
+
+   procedure Files_2 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Files (2, 4);
+   end Files_2;
+
+   procedure Files_3 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Files (3, 4);
+   end Files_3;
+
+   procedure Files_4 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Files (4, 4);
+   end Files_4;
+
    procedure Order_And_Drain (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Reordered : Natural := 0;
@@ -2238,6 +2327,10 @@ package body Videolib.Testing.Test_AVC is
       Register_Routine (T, Partitions_And_Switching'Access,
                         "M13-12 data partitions, SI slices and switching SP slices: exact");
       Register_Routine (T, Lost_Partitions'Access, "M13-12 a lost data partition is reported");
+      Register_Routine (T, Files_1'Access, "M24-01 conformance streams opened as files, part 1");
+      Register_Routine (T, Files_2'Access, "M24-01 conformance streams opened as files, part 2");
+      Register_Routine (T, Files_3'Access, "M24-01 conformance streams opened as files, part 3");
+      Register_Routine (T, Files_4'Access, "M24-01 conformance streams opened as files, part 4");
       Register_Routine (T, Order_And_Drain'Access, "M13-05 every picture once, in order, with its packet's time");
       Register_Routine (T, Reset_And_Starts'Access, "M13-05 reset, and starts at I pictures of open groups");
       Register_Routine (T, Containers'Access, "M13-06 MP4, QuickTime, Matroska and AVI: pictures, times and seeks");

@@ -129,6 +129,14 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `mp4_bad_segment_index` | A segment index (sidx) disagrees with the fragments it indexes (warning; it is not used). |
 | `ivf_bad_header` | The IVF file header is invalid. |
 | `ivf_bad_frame` | An IVF frame header is invalid. |
+| `mpeg_sync_lost` | Bytes between the packets of a transport or program stream were skipped (warning). |
+| `mpeg_bad_table` | A program table is damaged or says what is not supported (warning). |
+| `mpeg_bad_packet` | A packet header is invalid; the packet was dropped (warning). |
+| `mpeg_packets_lost` | Transport packets are missing; the track goes on at its next access point (warning). |
+| `mpeg_scrambled` | Scrambled packets were dropped (warning). |
+| `mpeg_bad_unit` | Data that is no picture or sound frame, or is of another form than before (warning). |
+| `mpeg_streams_changed` | The streams of a program changed (information). |
+| `mpeg_clock_jump` | The clock of a program jumped; the times go on without a gap (information). |
 | `codec_bad_configuration` | Codec configuration (private data, sequence header) is invalid. |
 | `codec_bad_bitstream` | The bitstream violates its specification. |
 | `codec_missing_reference` | A frame needs a reference that is not available. |

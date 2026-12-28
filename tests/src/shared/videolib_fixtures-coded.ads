@@ -16,7 +16,9 @@ package Videolib_Fixtures.Coded is
    --  @enum H263 H.263 and Sorenson's variant (M23).
    --  @enum Microsoft Microsoft's MPEG-4 variants (M23).
    --  @enum MPEG12 MPEG-1 and MPEG-2 video (M14).
-   type Group is (MPEG4, H263, Microsoft, MPEG12);
+   --  @enum Streams MPEG transport and program streams and bare pictures (M24), but for H.264.
+   --  @enum AVC_Streams The same with H.264, which a build may leave out.
+   type Group is (MPEG4, H263, Microsoft, MPEG12, Streams, AVC_Streams);
 
    --  How a file is made and checked.
    --  @enum FFmpeg Encoded by FFmpeg; no sample differs from its decoder's by more than Allowed.

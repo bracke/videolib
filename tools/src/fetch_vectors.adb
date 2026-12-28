@@ -143,6 +143,8 @@ begin
    Downloaded_Corpus (External.MPEG4_Directory, External.Microsoft_Base_URL, External.Microsoft_Files);
    Downloaded_Corpus (External.MPEG2_Directory, External.MPEG1_Base_URL, External.MPEG1_Files);
    Downloaded_Corpus (External.MPEG2_Directory, External.MPEG2_Base_URL, External.MPEG2_Files);
+   Downloaded_Corpus (External.Streams_Directory, External.MPEG_TS_Base_URL, External.Transport_Files);
+   Downloaded_Corpus (External.Streams_Directory, External.MPEG2_Base_URL, External.Recording_Files);
    if Failures > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    end if;

@@ -35,6 +35,24 @@ package body Videolib.Decoders is
       Item.Failed_With := Status;
    end Fail;
 
+   --  The codec failed. Go on at the next access point when the damage is in the data, else fail.
+   procedure Recover_Or_Fail (Item : in out Decoder; Status : in out Status_Code) is
+   begin
+      if Item.Tolerant and then Item.Current = Decoding and then Status in Malformed | Truncated then
+         Item.Codec.Reset (Item.Env);
+         Item.Skipping := True;
+         Item.Damaged := Item.Damaged + 1;
+         if Item.Damaged = 1 then
+            Videolib.Diagnostics.Add
+              (Item.Env.Diagnostics, Videolib.Diagnostics.Codec_Bad_Bitstream, Videolib.Diagnostics.Warning,
+               "damaged picture dropped; decoding goes on at the next access point", Track => Item.Config.Id);
+         end if;
+         Status := Ok;
+      else
+         Fail (Item, Status);
+      end if;
+   end Recover_Or_Fail;
+
    procedure Configure
      (Item      : in out Decoder;
       Track     : Videolib.Tracks.Track_Info;
@@ -74,6 +92,9 @@ package body Videolib.Decoders is
                    Container   => Container,
                    Pool        => null);
       Item.Config := Track;
+      Item.Tolerant := Container in MPEG_TS | MPEG_PS;
+      Item.Skipping := False;
+      Item.Damaged := 0;
       if Workers > 1 and then Item.Codec.Uses_Workers then
          Item.Pool := new Worker_Pools.Pool;
          Worker_Pools.Start (Item.Pool.all, Workers - 1);
@@ -118,8 +139,27 @@ package body Videolib.Decoders is
          Status := Need_Output;
          return;
       end if;
+      if Item.Skipping then
+         if not Videolib.Packets.Info (Packet).Random_Access then
+            Status := Ok;
+            return;
+         end if;
+         Item.Skipping := False;
+      end if;
       Work_Budget.Restart (Item.Env.Work);
       begin
+         if Videolib.Packets.Info (Packet).Discontinuity and then Item.Current = Decoding then
+            --  What came before is shown; nothing of it may be referred to.
+            Item.Codec.Flush (Item.Env, Sink, Status);
+            if Status /= Ok then
+               Recover_Or_Fail (Item, Status);
+               if Status /= Ok then
+                  return;
+               end if;
+               Item.Skipping := False;
+            end if;
+            Item.Codec.Reset (Item.Env);
+         end if;
          Item.Codec.Decode (Packet, Item.Env, Sink, Status);
       exception
          when Storage_Error =>
@@ -128,7 +168,7 @@ package body Videolib.Decoders is
       if Status = Ok then
          Item.Current := Decoding;
       else
-         Fail (Item, Status);
+         Recover_Or_Fail (Item, Status);
       end if;
    end Submit;
 
@@ -189,7 +229,7 @@ package body Videolib.Decoders is
             Status := Out_Of_Memory;
       end;
       if Status /= Ok then
-         Fail (Item, Status);
+         Recover_Or_Fail (Item, Status);
       end if;
    end Catch_Up;
 
@@ -209,10 +249,11 @@ package body Videolib.Decoders is
                when Storage_Error =>
                   Status := Out_Of_Memory;
             end;
+            if Status /= Ok then
+               Recover_Or_Fail (Item, Status);
+            end if;
             if Status = Ok then
                Item.Current := Draining;
-            else
-               Fail (Item, Status);
             end if;
       end case;
    end Drain;
@@ -229,6 +270,8 @@ package body Videolib.Decoders is
       Item.Gen := Item.Gen + 1;
       Item.Sequence := 0;
       Item.Failed_With := Ok;
+      Item.Skipping := False;
+      Item.Damaged := 0;
       Item.Current := Ready;
       Status := Ok;
    end Reset;
@@ -254,6 +297,8 @@ package body Videolib.Decoders is
    function Queued (Item : Decoder) return Natural is (Natural (Item.Queue.Length));
 
    function Failure (Item : Decoder) return Status_Code is (Item.Failed_With);
+
+   function Damaged_Pictures (Item : Decoder) return Natural_64 is (Item.Damaged);
 
    function Diagnostics (Item : Decoder) return Videolib.Diagnostics.Diagnostic_List is (Item.Env.Diagnostics);
 

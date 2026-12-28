@@ -20,6 +20,7 @@ with Videolib.Seeking;
 with Videolib.Testing.Support;
 with Videolib.Thumbnails;
 with Videolib.Timestamps;
+with Videolib.Testing.Build_Options;
 with Videolib.Tracks;
 with Videolib_Fixtures.AVI;
 with Videolib_Fixtures.Coded;
@@ -41,6 +42,10 @@ package body Videolib.Testing.Test_Coded is
    package Readers renames Videolib.Readers;
 
    use type Coded.Group;
+
+   --  Whether this build decodes the case.
+   function Playable (Item : Coded.Case_Info) return Boolean is
+     (Item.Kind /= Coded.AVC_Streams or else Build_Options.With_AVC);
 
    package Data_Vectors is new Ada.Containers.Indefinite_Vectors (Positive, Byte_Array);
 
@@ -256,7 +261,7 @@ package body Videolib.Testing.Test_Coded is
       Files : Natural := 0;
    begin
       for Item of Coded.Cases loop
-         if Item.Kind = Kind then
+         if Item.Kind = Kind and then Playable (Item) then
             Files := Files + 1;
             declare
                Data : constant Byte_Array := Load (Path (Item));
@@ -294,7 +299,7 @@ package body Videolib.Testing.Test_Coded is
             end;
          end if;
       end loop;
-      Check (Files > 0, "files of " & Kind'Image);
+      Check (Files > 0 or else Kind = Coded.AVC_Streams, "files of " & Kind'Image);
    end Check_Group;
 
    procedure MPEG4_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -314,6 +319,13 @@ package body Videolib.Testing.Test_Coded is
    begin
       Check_Group (Coded.MPEG12);
    end MPEG_Pictures;
+
+   procedure Stream_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (Coded.Streams);
+      Check_Group (Coded.AVC_Streams);
+   end Stream_Pictures;
 
    procedure Microsoft_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -509,6 +521,44 @@ package body Videolib.Testing.Test_Coded is
       end loop;
    end Foreign_MPEG;
 
+   procedure Check_Seeks (Data : Byte_Array; Want : Picture_Vectors.Vector; Label : String);
+
+   procedure Foreign_Recordings (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Folder : constant String := "fixtures/external/" & External.Streams_Directory;
+      Bad    : constant String :=
+        (if Ada.Directories.Exists (Folder)
+         then External.Mismatches (Folder, External.Recording_Files)
+              & External.Mismatches (Folder, External.Transport_Files)
+         else "missing at " & Folder);
+   begin
+      Check (Bad = "", "recordings (run fetch_vectors): " & Bad);
+      if Bad /= "" then
+         return;
+      end if;
+      for Item of External.Recordings loop
+         if Item.Name.all /= "h264small.ts" or else Build_Options.With_AVC then
+            declare
+               Data  : constant Byte_Array := Load (Folder & "/" & Item.Name.all);
+               Got   : constant Outcome := Decode (Data, 4);
+               Early : Natural := 0;
+            begin
+               Check_Status (Got.Status, Ok, Item.Name.all & ": decoded");
+               Check (Natural (Got.Pictures.Length) = Item.Frames and then Got.Whole = Item.Pictures,
+                      Item.Name.all & ":" & Got.Pictures.Length'Image & " pictures, " & Got.Whole);
+               for I in 2 .. Got.Pictures.Last_Index loop
+                  Early := Early + Boolean'Pos (Got.Pictures (I).Time <= Got.Pictures (I - 1).Time);
+               end loop;
+               --  The recording t.mpg has one picture whose time is wrong in the file.
+               Check (Early = Boolean'Pos (Item.Name.all = "t.mpg"), Item.Name.all & ": times" & Early'Image);
+               if Item.Name.all /= "t.mpg" then
+                  Check_Seeks (Data, Got.Pictures, Item.Name.all);
+               end if;
+            end;
+         end if;
+      end loop;
+   end Foreign_Recordings;
+
    ------------------------------------------------------------------------------------------------------------
    --  Every container that is claimed for a format
 
@@ -597,7 +647,7 @@ package body Videolib.Testing.Test_Coded is
    procedure Seeks (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
    begin
-      for Item of Coded.Cases loop
+      for Item of Coded.Cases when Playable (Item) loop
          declare
             Data : constant Byte_Array := Load (Path (Item));
          begin
@@ -628,7 +678,7 @@ package body Videolib.Testing.Test_Coded is
       pragma Unreferenced (T);
       use type Imagelib.Image;
    begin
-      for Item of Coded.Cases loop
+      for Item of Coded.Cases when Playable (Item) loop
          declare
             P             : Videolib.Playback.Session;
             F             : Frames.Frame;
@@ -660,7 +710,7 @@ package body Videolib.Testing.Test_Coded is
    begin
       for Item of Coded.Cases loop
          if Item.Name.all in "xvid_packed.avi" | "h263_baseline.3gp" | "microsoft_v3.avi" | "mpeg1_odd.mkv"
-                             | "mpeg2_fields.mkv"
+                             | "mpeg2_fields.mkv" | "ts_mpeg2_wrap.ts" | "ps_mpeg1.mpg" | "es_mpeg2.m2v"
          then
             declare
                Data : constant Byte_Array := Load (Path (Item));
@@ -746,7 +796,7 @@ package body Videolib.Testing.Test_Coded is
          elsif Item.Name (1 .. 12) = "microsoft_v2" then "MP42"
          else "DIV3");
    begin
-      for Item of Coded.Cases loop
+      for Item of Coded.Cases when Item.Kind not in Coded.Streams | Coded.AVC_Streams loop
          declare
             Whole : constant Data_Vectors.Vector := Packets_Of (Load (Path (Item)));
          begin
@@ -1012,6 +1062,9 @@ package body Videolib.Testing.Test_Coded is
       Register_Routine (T, H263_Pictures'Access, "M23-03 H.263 and Sorenson H.263: pictures and times");
       Register_Routine (T, MPEG_Pictures'Access,
                         "M14-01, M14-02 MPEG-1 and MPEG-2, 4:2:0 and 4:2:2, frames of fields: pictures and times");
+      Register_Routine (T, Foreign_Recordings'Access, "M24-01, M24-02 recordings of broadcasts, discs: pictures, seek");
+      Register_Routine (T, Stream_Pictures'Access,
+                        "M24-01 transport, disc and bare streams: pictures, and times across a wrap");
       Register_Routine (T, Foreign_MPEG'Access,
                         "M14-01, M14-02 streams of other encoders: field pictures, 16x8, dual prime, 4:2:2");
       Register_Routine (T, Coarse_Pictures'Access, "M14-01 D pictures");
@@ -1020,7 +1073,7 @@ package body Videolib.Testing.Test_Coded is
       Register_Routine (T, Microsoft_Pictures'Access, "M23-03 Microsoft MPEG-4: pictures and times");
       Register_Routine (T, Foreign_Files'Access, "M23-01, M23-02, M23-03 files of other encoders");
       Register_Routine (T, Containers'Access, "M14-03, M23-03 AVI, Matroska and QuickTime carry every format");
-      Register_Routine (T, Seeks'Access, "M14-03, M23-03 seeks to every picture");
+      Register_Routine (T, Seeks'Access, "M14-03, M23-03, M24-02 seeks to every picture");
       Register_Routine (T, False_Marks'Access, "M23-03 seeks in files that mark predicted pictures as sync points");
       Register_Routine (T, Thumbnail_Pictures'Access, "M14-03, M23-03 thumbnails");
       Register_Routine (T, Playback_Sessions'Access, "M14-03, M23-02, M23-03 playback shows every picture once");

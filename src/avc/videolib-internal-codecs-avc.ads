@@ -2,6 +2,7 @@ with Interfaces;
 with Videolib.Internal.Buffers;
 with Videolib.Internal.Codecs.AVC_Planes;
 with Videolib.Internal.Codecs.AVC_Syntax;
+with Videolib.Timestamps;
 
 --  @summary
 --  The AVC (Rec. ITU-T H.264) decoder: progressive and interlaced video of 8 to 14 bits, gray, 4:2:0,
@@ -289,6 +290,7 @@ private
       --  the latter in output order are dropped: they refer to pictures before it.
       Started       : Boolean := False;
       Open_Start    : Boolean := False;
+      Next_Time     : Videolib.Timestamps.Timestamp;   --  of a picture without one
       Start_POC     : Integer := 0;
       Dropping      : Boolean := False;
 

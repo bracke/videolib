@@ -65,6 +65,10 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
   `Max_Metadata_Field`.
 - MPEG-1 and MPEG-2: three frames of 384 bytes per macroblock (512 for 4:2:2) and one byte per macroblock that notes
   whether it was decoded, reserved when the first picture or a new size comes.
+- MPEG transport and program streams: each stream collects one picture or sound frame, at most `Max_Packet_Bytes`;
+  programs, streams (`Max_Tracks`) and table sections are bounded, a table is used only when its check value is right,
+  and the pictures held back for their sound are within 16 MiB. Opening reads at most 8 MiB from the start and 16 MiB
+  from the end, a seek at most `Max_Seek_Scan_Bytes`.
 - MPEG-4 Part 2, H.263 and Microsoft MPEG-4: four pictures of 384 bytes per macroblock with its motion and prediction
   state, and with data partitions one more record per macroblock, reserved when the first picture or a new size comes.
 - AVC: each picture of the decoded picture buffer (at most 16, and the one being decoded) reserves 384 bytes (256 for gray and 512 for

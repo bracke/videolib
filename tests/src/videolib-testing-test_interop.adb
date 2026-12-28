@@ -296,7 +296,8 @@ package body Videolib.Testing.Test_Interop is
    --  encoder for MPEG audio Layer I either; audiolib checks that decoder against the ISO streams. No encoder writes
    --  Microsoft's first MPEG-4 any more: the pictures of the fetched AVI file are put into the other containers.
    Generated_Only : constant array (Positive range <>) of Binding :=
-     [(MP4, VP8), (Matroska, MP1), (Matroska, MS_MPEG4_V1), (QuickTime, MS_MPEG4_V1)];
+     [(MP4, VP8), (Matroska, MP1), (MPEG_TS, MP1), (MPEG_PS, MP1), (MPEG_PS, AAC),
+      (Matroska, MS_MPEG4_V1), (QuickTime, MS_MPEG4_V1)];
 
    type Binding_Set is array (Container_Kind, Codec_Id) of Boolean;
 
@@ -305,24 +306,26 @@ package body Videolib.Testing.Test_Interop is
       Result : Binding_Set := [others => [others => False]];
    begin
       for Item of Videolib_Fixtures.Coded.Cases loop
-         declare
-            Data  : Bytes_Access := Load ("fixtures/coded/" & Item.Name.all);
-            R     : Readers.Reader;
-            S     : Status_Code;
-            Found : Boolean := False;
-            Track : Videolib.Tracks.Track_Info;
-         begin
-            Readers.Open_Memory (R, Data.all, Readers.Default_Options, Defaults, S);
-            Check_Status (S, Ok, Item.Name.all & ": open");
-            if S = Ok then
-               Track := Videolib.Metadata.Find_Track (Readers.Inspect (R), Readers.Selected_Video (R), Found);
-               if Found then
-                  Result (Readers.Container (R), Track.Codec) := True;
+         if Item.Kind not in Videolib_Fixtures.Coded.AVC_Streams or else Build_Options.With_AVC then
+            declare
+               Data  : Bytes_Access := Load ("fixtures/coded/" & Item.Name.all);
+               R     : Readers.Reader;
+               S     : Status_Code;
+               Found : Boolean := False;
+               Track : Videolib.Tracks.Track_Info;
+            begin
+               Readers.Open_Memory (R, Data.all, Readers.Default_Options, Defaults, S);
+               Check_Status (S, Ok, Item.Name.all & ": open");
+               if S = Ok then
+                  Track := Videolib.Metadata.Find_Track (Readers.Inspect (R), Readers.Selected_Video (R), Found);
+                  if Found then
+                     Result (Readers.Container (R), Track.Codec) := True;
+                  end if;
+                  Readers.Close (R);
                end if;
-               Readers.Close (R);
-            end if;
-            Free (Data);
-         end;
+               Free (Data);
+            end;
+         end if;
       end loop;
       return Result;
    end Coded_Bindings;
@@ -334,7 +337,8 @@ package body Videolib.Testing.Test_Interop is
       return
         ((case Item.Box is
              when A.Matroska_File => Matroska, when A.WebM_File => WebM, when A.AVI_File => AVI,
-             when A.MP4_File => MP4, when A.MOV_File => QuickTime),
+             when A.MP4_File => MP4, when A.MOV_File => QuickTime,
+             when A.TS_File .. A.M2TS_File => MPEG_TS, when A.VOB_File => MPEG_PS),
          (case Item.Audio is
              when A.PCM_U8 .. A.PCM_Mu_Law => PCM_Audio,
              when A.FLAC_Codec => FLAC, when A.Opus_Codec => Opus, when A.Vorbis_Codec => Vorbis,
@@ -382,7 +386,7 @@ package body Videolib.Testing.Test_Interop is
             --  AVC is claimed only in a build with its decoder.
             Check (Codec /= AVC
                    or else Caps.Binding_Support (Kind, Codec) =
-                     (if Kind not in AVI | Matroska | MP4 | QuickTime
+                     (if Kind not in AVI | Matroska | MP4 | QuickTime | MPEG_TS | MPEG_PS | Elementary_Video
                       then (if Kind in Demuxed_Container then Caps.Planned else Caps.Unsupported)
                       elsif Build_Options.With_AVC then Caps.Verified
                       else Caps.Optional),

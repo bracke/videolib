@@ -228,6 +228,7 @@ package body Videolib.Internal.Codecs.AVC is
       Codec.Decoded_MBs := 0;
       Codec.Started := False;
       Codec.Open_Start := False;
+      Codec.Next_Time := Videolib.Timestamps.Unknown;
       Codec.Dropping := False;
       Codec.Previous_Reference_Num := 0;
       Codec.Previous_Num := 0;
@@ -445,6 +446,18 @@ package body Videolib.Internal.Codecs.AVC is
          Info.Display := V.Display;
          Info.Colour := Merge (Coded, V.Colour, Env.Diagnostics);
          Info.PTS := (if Pic.Info.PTS.Known then Pic.Info.PTS else Pic.Info.DTS);
+         if Info.PTS.Known then
+            Codec.Next_Time := Videolib.Timestamps.Unknown;
+            if Pic.Info.Duration.Known then
+               Codec.Next_Time := Videolib.Timestamps.At_Tick (Info.PTS.Value + Pic.Info.Duration.Value);
+            end if;
+         elsif Codec.Next_Time.Known then
+            --  A packet header told no time for it: it follows the picture before.
+            Info.PTS := Codec.Next_Time;
+            if Pic.Info.Duration.Known then
+               Codec.Next_Time := Videolib.Timestamps.At_Tick (Info.PTS.Value + Pic.Info.Duration.Value);
+            end if;
+         end if;
          Info.Duration := Pic.Info.Duration;
          Info.Time_Base := Pic.Info.Time_Base;
          Info.Keyframe := Pic.Key;

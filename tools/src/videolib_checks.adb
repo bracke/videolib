@@ -1,6 +1,7 @@
 with Ada.Characters.Handling;
 with Ada.Containers;
 with Ada.Directories;
+with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Videolib;
@@ -41,6 +42,24 @@ package body Videolib_Checks is
       return False;
    end Is_Foreign_Source;
 
+   --  Whether a file is an MPEG transport stream, which shares its ".ts" with a programming language: packets of
+   --  188 bytes that begin with the byte 47 hexadecimal.
+   function Is_Transport_Stream (Path : String) return Boolean is
+      use Ada.Streams;
+      File  : Stream_IO.File_Type;
+      Bytes : Stream_Element_Array (1 .. 377);
+      Last  : Stream_Element_Offset;
+   begin
+      if not Ends_With (Ada.Characters.Handling.To_Lower (Path), ".ts") then
+         return False;
+      end if;
+      Stream_IO.Open (File, Stream_IO.In_File, Path);
+      Stream_IO.Read (File, Bytes, Last);
+      Stream_IO.Close (File);
+      return Last = Bytes'Last and then Bytes (1) = 16#47# and then Bytes (189) = 16#47#
+        and then Bytes (377) = 16#47#;
+   end Is_Transport_Stream;
+
    function Foreign_Sources (Root : String) return Findings is
       Result : Findings;
       --  Fetched third-party corpora: ignored by git, never committed (docs/TESTING.md).
@@ -65,7 +84,9 @@ package body Videolib_Checks is
                   null;
                elsif Kind (Item) = Directory then
                   Walk (Full_Name (Item));
-               elsif Kind (Item) = Ordinary_File and then Is_Foreign_Source (Name) then
+               elsif Kind (Item) = Ordinary_File and then Is_Foreign_Source (Name)
+                 and then not Is_Transport_Stream (Full_Name (Item))
+               then
                   Result.Append (Full_Name (Item));
                end if;
             end;

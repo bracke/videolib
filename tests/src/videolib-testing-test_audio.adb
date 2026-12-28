@@ -89,7 +89,9 @@ package body Videolib.Testing.Test_Audio is
          when Audio.WebM_File => WebM,
          when Audio.AVI_File => AVI,
          when Audio.MP4_File => MP4,
-         when Audio.MOV_File => QuickTime);
+         when Audio.MOV_File => QuickTime,
+         when Audio.TS_File .. Audio.M2TS_File => MPEG_TS,
+         when Audio.VOB_File => MPEG_PS);
 
    function Codec_Of (Encoding : Audio.Encoding) return Codec_Id is
      (case Encoding is
@@ -328,7 +330,9 @@ package body Videolib.Testing.Test_Audio is
                         --  follows the previous one to the nanosecond (rounded Matroska times continue).
                         Check (Got.Has_First and then Got.First = Tick (Item.First_Us) * 1_000,
                                Tag & ": first sample at" & Got.First'Image);
-                        Check (Got.Worst_Gap <= 1, Tag & ": packets contiguous within" & Got.Worst_Gap'Image);
+                        --  FFmpeg times the packets of DVD PCM one packet late, all but the first two.
+                        Check (Got.Worst_Gap <= (if Item.Audio = Audio.PCM_DVD then 11 * Ms else 1),
+                               Tag & ": packets contiguous within" & Got.Worst_Gap'Image);
                      end if;
                   end;
                end if;
@@ -1032,7 +1036,8 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
                         At_Time : constant Integer :=
                           Integer ((Long_Long_Integer (Start - Ref.First) * Long_Long_Integer (Item.Rate)
                                     + 500_000_000) / 1_000_000_000);
-                        Slack   : constant Integer := Item.Rate / 1_000 + 1;
+                        Slack   : constant Integer :=
+                          (if Item.Audio = Audio.PCM_DVD then 11 * Item.Rate / 1_000 else Item.Rate / 1_000 + 1);
                         Found   : Boolean := False;
 
                         function Same (First : Integer) return Boolean is
@@ -1379,7 +1384,8 @@ if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
             Check ((Caps.Binding_Support (Kind, Codec) = Caps.Verified)
                    = ((for some Item of Audio.Cases =>
                          Kind_Of (Item.Box) = Kind and then Codec_Of (Item.Audio) = Codec)
-                      or else (Kind = Matroska and then Codec = MP1)),
+                      or else (Kind in Matroska | MPEG_TS | MPEG_PS and then Codec = MP1)
+                      or else (Kind = MPEG_PS and then Codec = AAC)),
                    Kind'Image & "/" & Codec'Image & ": advertised exactly when a sample verifies it");
          end loop;
       end loop;

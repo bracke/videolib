@@ -93,6 +93,14 @@ procedure Make_Audio_Samples is
             Add ("-c:v"); Add ("rawvideo"); Add ("-pix_fmt"); Add ("rgb24");
          when Audio.MP4_File =>
             Add ("-c:v"); Add ("mjpeg"); Add ("-pix_fmt"); Add ("yuvj420p"); Add ("-q:v"); Add ("2");
+         when Audio.MPEG_File =>
+            --  MPEG-2 knows no 10 pictures a second.
+            Add ("-r"); Add ("25"); Add ("-c:v"); Add ("mpeg2video"); Add ("-q:v"); Add ("3");
+            if Item.Box = Audio.LATM_File then
+               Add ("-mpegts_flags"); Add ("+latm");
+            elsif Item.Box = Audio.M2TS_File then
+               Add ("-mpegts_m2ts_mode"); Add ("1");
+            end if;
       end case;
       Add ("-c:a"); Add (Audio.Encoder_Name (Item.Audio));
       case Item.Audio is
@@ -130,7 +138,8 @@ procedure Make_Audio_Samples is
       Add ("-f");
       Add (case Item.Box is
               when Audio.Matroska_File => "matroska", when Audio.WebM_File => "webm",
-              when Audio.AVI_File => "avi", when Audio.MP4_File => "mp4", when Audio.MOV_File => "mov");
+              when Audio.AVI_File => "avi", when Audio.MP4_File => "mp4", when Audio.MOV_File => "mov",
+              when Audio.TS_File .. Audio.M2TS_File => "mpegts", when Audio.VOB_File => "vob");
       Add (Output);
       Run ("write " & Item.Name.all, Args);
       Ada.Directories.Delete_File (Video);
@@ -142,6 +151,7 @@ procedure Make_Audio_Samples is
          Add ("-c:a"); Add (if Item.Audio = Audio.Opus_Codec then "libopus"
                            elsif Item.Audio in Audio.Companded | Audio.ADPCM_Encoding
                            then Audio.Encoder_Name (Item.Audio)
+                           elsif Item.Box = Audio.LATM_File then "aac_latm"
                            elsif Item.Audio in Audio.AAC_Encoding then "aac"
                            elsif Item.Audio = Audio.AC3_Codec then "ac3"
                            elsif Item.Audio = Audio.EAC3_Codec then "eac3"
@@ -187,7 +197,11 @@ procedure Make_Audio_Samples is
 begin
    Ada.Directories.Create_Path (Target);
    for Item of Audio.Cases loop
-      if not Check then
+      if not Check
+        and then (Ada.Command_Line.Argument_Count = 0
+                  or else (for some I in 1 .. Ada.Command_Line.Argument_Count =>
+                             Ada.Command_Line.Argument (I) = Item.Name.all))
+      then
          Encode (Item);
       end if;
       Report (Item.Name.all, Item.Digest.all);

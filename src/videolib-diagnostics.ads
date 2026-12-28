@@ -107,6 +107,14 @@ is
    --  @enum Mp4_Bad_Segment_Index A segment index (sidx) that disagrees with the movie fragments it indexes.
    --  @enum Ivf_Bad_Header The IVF file header is invalid.
    --  @enum Ivf_Bad_Frame An IVF frame header is invalid.
+   --  @enum Mpeg_Sync_Lost Bytes between the packets of a transport or program stream were skipped (warning).
+   --  @enum Mpeg_Bad_Table A program table is damaged or says what is not supported (warning).
+   --  @enum Mpeg_Bad_Packet A packet header is invalid; the packet was dropped (warning).
+   --  @enum Mpeg_Packets_Lost Transport packets are missing; the track goes on at its next access point (warning).
+   --  @enum Mpeg_Scrambled Scrambled packets were dropped (warning).
+   --  @enum Mpeg_Bad_Unit Data that is no picture or sound frame, or is of another form than before (warning).
+   --  @enum Mpeg_Streams_Changed The streams of a program changed (information).
+   --  @enum Mpeg_Clock_Jump The clock of a program jumped; the times go on without a gap (information).
    --  @enum Codec_Bad_Configuration Codec configuration (private data, sequence header) is invalid.
    --  @enum Codec_Bad_Bitstream The bitstream violates its specification.
    --  @enum Codec_Missing_Reference A frame needs a reference that is not available.
@@ -168,6 +176,9 @@ is
       Mp4_Unsupported_Sample_Entry, Mp4_Bad_Matrix, Mp4_Bad_Segment_Index,
       --  IVF.
       Ivf_Bad_Header, Ivf_Bad_Frame,
+      --  MPEG transport, program and elementary streams.
+      Mpeg_Sync_Lost, Mpeg_Bad_Table, Mpeg_Bad_Packet, Mpeg_Packets_Lost, Mpeg_Scrambled, Mpeg_Bad_Unit,
+      Mpeg_Streams_Changed, Mpeg_Clock_Jump,
       --  Codec bitstreams.
       Codec_Bad_Configuration, Codec_Bad_Bitstream, Codec_Missing_Reference, Codec_Unsupported_Tool,
       Codec_Checksum_Mismatch, Codec_Dimension_Change, Codec_Format_Changed,
