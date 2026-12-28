@@ -35,6 +35,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | avi | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| avi | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
+| avi | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
 | avi | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
 | avi | h263 | ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo; YUV420_8 |
 | avi | sorenson_h263 | I, P and disposable P pictures, all size codes, coefficients of 7 and 11 bits, deblocking flag accepted; YUV420_8 |
@@ -55,6 +57,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | matroska | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | matroska | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| matroska | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
+| matroska | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
 | matroska | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
 | matroska | h263 | ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo; YUV420_8 |
 | matroska | sorenson_h263 | I, P and disposable P pictures, all size codes, coefficients of 7 and 11 bits, deblocking flag accepted; YUV420_8 |
@@ -81,6 +85,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | mp4 | vp9 | profile 0 (8-bit 4:2:0): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; YUV420_8 cropped to the frame size, one picture per packet |
 | mp4 | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| mp4 | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
+| mp4 | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
 | mp4 | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
 | mp4 | h263 | ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo; YUV420_8 |
 | mp4 | pcm_audio | ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib |
@@ -95,6 +101,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | quicktime | raw_video | 'raw ' 24-bit RGB, rows padded to an even length |
 | quicktime | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | quicktime | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| quicktime | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
+| quicktime | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
 | quicktime | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
 | quicktime | h263 | ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo; YUV420_8 |
 | quicktime | sorenson_h263 | I, P and disposable P pictures, all size codes, coefficients of 7 and 11 bits, deblocking flag accepted; YUV420_8 |
@@ -227,7 +235,8 @@ through `Videolib.Packets.Create`.
   (`Mkv_Encrypted`). Tracks so marked deliver no packets.
 - Codecs: `V_UNCOMPRESSED` (ColourSpace I420, IYUV, YV12, YUY2, Y800, GREY), `V_MJPEG`, `V_VP8` (M12), `V_VP9`
   (M15) and FFV1 as `V_FFV1` or `V_MS/VFW/FOURCC` 'FFV1' (M11) decode, AVC (M13), and MPEG-4 Part 2, H.263 and Microsoft
-  MPEG-4 as `V_MPEG4/ISO/SP`, `V_MPEG4/ISO/ASP`, `V_MPEG4/MS/V3` or by their Windows header (M23). AV1, MPEG-1/2, HEVC,
+  MPEG-4 as `V_MPEG4/ISO/SP`, `V_MPEG4/ISO/ASP`, `V_MPEG4/MS/V3` or by their Windows header (M23), and MPEG-1 and
+  MPEG-2 video as `V_MPEG1` and `V_MPEG2` (M14). AV1, HEVC,
   Theora and the audio and subtitle CodecIDs are mapped and
   their packets delivered, without claiming decode; unknown CodecIDs are `Unsupported_Codec`
   (`Mkv_Unknown_Codec`).
@@ -457,8 +466,7 @@ through `Videolib.Packets.Create`.
 ### Compatibility closure (M17)
 
 - Fragmented MP4: see the MP4 section above.
-- Every required binding of IMPLEMENTATION_PLAN.md §3.2 that remains after the owner dropped MPEG-1/2
-  decoding is verified and has an independent sample: the libvpx test vectors (IVF VP8 and VP9, fetched at
+- Every required binding of IMPLEMENTATION_PLAN.md §3.2 is verified and has an independent sample: the libvpx test vectors (IVF VP8 and VP9, fetched at
   test time), the FFV1 offline oracle (Matroska FFV1) and 20 interoperability samples written offline by
   FFmpeg 6.1.1 from this project's frames (tests/fixtures/interop/): raw video in YUV4MPEG2 (4:2:0, mono),
   AVI (BGR 24-bit, YUY2), Matroska and QuickTime (RGB 24-bit); MJPEG in AVI, Matroska, MP4 (`mp4v` with the
@@ -468,7 +476,7 @@ through `Videolib.Packets.Create`.
   FFmpeg's own decoder.
 - Every verified binding of the table above has such a sample except VP8 in MP4, which FFmpeg cannot write and
   for which no independent sample with clear terms is known: it stays verified by this project's generated
-  files and the M7-04 golden digests only. The formats of M23 have theirs in tests/fixtures/coded/ (H.263 in MP4 as a
+  files and the M7-04 golden digests only. The formats of M14 and M23 have theirs in tests/fixtures/coded/ (H.263 in MP4 as a
   3GP file); Microsoft's first MPEG-4, which no encoder writes any more, has a fetched AVI file, whose pictures the
   tests put into Matroska and QuickTime. MPEG audio Layer I in Matroska has none either, because FFmpeg has no
   encoder for it: generated frames check the container (M22-01), and audiolib checks its decoder against the ISO

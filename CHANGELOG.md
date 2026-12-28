@@ -11,6 +11,12 @@
 - The first picture no longer waits for the sound output to open, which can take a while on macOS, and the pictures wait
   for the first sound to be heard, so that they do not run ahead of it.
 
+### MPEG-1 and MPEG-2 video
+
+- MPEG-1 video and MPEG-2 video of the Main and 4:2:2 profiles are decoded, progressive and interlaced, with pictures of
+  frames and of fields, from AVI, Matroska, MP4 and QuickTime. Frames repeated for television keep their longer time.
+- The names that cameras and editing programs give MPEG-2 in QuickTime files (HDV, XDCAM, IMX) are recognised.
+
 ### Older video: Xvid, DivX, H.263
 
 - MPEG-4 Part 2 is decoded (Simple and Advanced Simple profiles, as Xvid and DivX 4 to 6 write it), with B pictures packed

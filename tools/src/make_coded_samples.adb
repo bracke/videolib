@@ -78,9 +78,12 @@ procedure Make_Coded_Samples is
       end if;
    end Run;
 
-   --  The bytes of a picture in 4:2:0.
+   --  The bytes of a picture.
    function Picture_Size (Item : Coded.Case_Info) return Offset is
-     (Offset (Item.Width * Item.Height + 2 * ((Item.Width + 1) / 2) * ((Item.Height + 1) / 2)));
+     (Offset (Item.Width * Item.Height + 2 * ((Item.Width + 1) / 2)
+              * (if Item.Tall_Chroma then Item.Height else (Item.Height + 1) / 2)));
+
+   function Format (Item : Coded.Case_Info) return String is (if Item.Tall_Chroma then "yuv422p" else "yuv420p");
 
    --  Decode a file with videolib. Last is the end of its pictures in Result.
    procedure Decode (Path : String; Result : out Bytes; Last : out Offset) is
@@ -167,12 +170,12 @@ procedure Make_Coded_Samples is
       Videolib_Tool_Support.Write_Bytes (Work & "/source.yuv", Source);
       Run ("encode " & Item.Name.all,
            (if Item.By = Coded.FFmpeg_Reversible then First else Processes.Locate_Command ("ffmpeg")),
-           "-hide_banner -loglevel error -y -f rawvideo -pix_fmt yuv420p -s " & Image (Item.Width) & "x"
+           "-hide_banner -loglevel error -y -f rawvideo -pix_fmt " & Format (Item) & " -s " & Image (Item.Width) & "x"
            & Image (Item.Height) & " -r 25 -i source.yuv -threads 1 " & Item.Options.all
            & " -flags:v +bitexact -fflags +bitexact " & Path);
       Run ("decode " & Item.Name.all, Processes.Locate_Command ("ffmpeg"),
            "-hide_banner -loglevel error -y -flags:v +bitexact -idct simple -i " & Path
-           & " -fps_mode passthrough -pix_fmt yuv420p -f rawvideo decoded.yuv");
+           & " -fps_mode passthrough -pix_fmt " & Format (Item) & " -f rawvideo decoded.yuv");
       Decode (Path, Mine, Last);
       declare
          Theirs : constant Bytes := Read_File (Work & "/decoded.yuv");

@@ -36,9 +36,18 @@ package body Videolib.Internal.Video_Tags is
          return VP9;
       elsif Upper = "FFV1" then
          return FFV1;
-      elsif Upper = "MPG1" then
+      elsif Upper in "MPG1" | "PIM1" | "BW10" | "XMPG" | "MP1V" | "M1V " | "M1V1"
+        or else Tag = [Character'Val (1), Character'Val (0), Character'Val (0), Character'Val (16)]
+      then
          return MPEG1_Video;
-      elsif Upper in "MPG2" | "MPEG" then
+      elsif Upper in "MPG2" | "MPEG" | "PIM2" | "VCR2" | "DVR " | "MMES" | "LMP2" | "SLIF" | "EM2V" | "M701" | "M702"
+                   | "M703" | "M704" | "M705" | "MPGV" | "MP2V" | "M2V1" | "AVMP"
+        or else (Upper (1 .. 3) = "HDV" and then Upper (4) in '1' .. '9' | 'A')
+        or else (Upper (1 .. 2) = "MX" and then Upper (3) in '3' .. '5' and then Upper (4) in 'N' | 'P')
+        or else (Upper (1 .. 3) in "XD5" | "XDV" and then Upper (4) in '1' .. '9' | 'A' .. 'F')
+        or else Upper in "XDHD" | "XDH2"
+        or else Tag = [Character'Val (2), Character'Val (0), Character'Val (0), Character'Val (16)]
+      then
          return MPEG2_Video;
       elsif Upper in "HEVC" | "H265" | "HEV1" then
          return HEVC;

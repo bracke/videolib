@@ -15,7 +15,8 @@ package Videolib_Fixtures.Coded is
    --  @enum MPEG4 MPEG-4 Part 2 (M23).
    --  @enum H263 H.263 and Sorenson's variant (M23).
    --  @enum Microsoft Microsoft's MPEG-4 variants (M23).
-   type Group is (MPEG4, H263, Microsoft);
+   --  @enum MPEG12 MPEG-1 and MPEG-2 video (M14).
+   type Group is (MPEG4, H263, Microsoft, MPEG12);
 
    --  How a file is made and checked.
    --  @enum FFmpeg Encoded by FFmpeg; no sample differs from its decoder's by more than Allowed.
@@ -31,6 +32,7 @@ package Videolib_Fixtures.Coded is
    --  @field Width The pictures' width.
    --  @field Height The pictures' height.
    --  @field Woven Whether the source is interlaced, its fields at different times.
+   --  @field Tall_Chroma Whether chroma has a row for each luma row, 4:2:2 instead of 4:2:0.
    --  @field Frames The number of pictures.
    --  @field Allowed The largest difference of a sample to FFmpeg's.
    --  @field Options The encoder's arguments apart from the common ones, separated by blanks.
@@ -43,6 +45,7 @@ package Videolib_Fixtures.Coded is
       By            : Maker;
       Width, Height : Positive;
       Woven         : Boolean;
+      Tall_Chroma   : Boolean;
       Frames        : Positive;
       Allowed       : Natural;
       Options       : not null access constant String;
@@ -57,7 +60,7 @@ package Videolib_Fixtures.Coded is
    --  @return The cases.
    function Cases return Case_List;
 
-   --  The source pictures of a case, in 4:2:0: planes in order, rows without padding.
+   --  The source pictures of a case: planes in order, rows without padding.
    --  @param Item The case.
    --  @return The bytes.
    function Raw_Frames (Item : Case_Info) return Byte_Array;

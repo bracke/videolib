@@ -102,8 +102,8 @@ source agree with videolib there), so the switching stream is held to the encode
 
 ## Files of the later formats
 
-`tools/bin/make_coded_samples` writes the 30 files of `Videolib_Fixtures.Coded` (tests/fixtures/coded/) offline: FFmpeg
-6.1.1, or Xvid through it, encodes pictures of closed-form formulas. The formats of M23 do not define the inverse
+`tools/bin/make_coded_samples` writes the 39 files of `Videolib_Fixtures.Coded` (tests/fixtures/coded/) offline: FFmpeg
+6.1.1, or Xvid through it, encodes pictures of closed-form formulas. The formats of M14 and M23 do not define the inverse
 transform bit by bit, so the tool decodes each file with videolib and with FFmpeg and refuses it when a sample differs
 by more than the case allows (2). The MD5 pinned in the case table is that of videolib's pictures. In
 `h263_overlapped.avi` FFmpeg's decoder departs from its own encoder; there videolib must be at least as near to the
@@ -137,7 +137,7 @@ matched libvpx's `test/test-data.sha1` at the pinned commit.
 ## Fuzzing
 
 `tools/bin/fuzz_video [--iterations N] [--seed S]` mutates every catalogue fixture, the 15 committed FFV1
-oracle files, the 20 interoperability samples, the 30 files of the later formats and a fragmented MP4 file (`Videolib_Fixtures.MP4.Fragments.Example`:
+oracle files, the 20 interoperability samples, the 39 files of the later formats and a fragmented MP4 file (`Videolib_Fixtures.MP4.Fragments.Example`:
 two tracks, a segment index, every base rule) twice per input and runs
 the reader and decoder under `Fuzz_Limits` (the VP8 IVF and WebM fixtures included); each input is also read
 packet by packet from a forward-only source, parsed

@@ -4,15 +4,15 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M13, M15–M18, M22 and M23 of
+**Status: 0.1.0-dev (milestones M0–M18, M22 and M23 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video; AVI with raw video,
-Motion JPEG, AVC (H.264), MPEG-4 Part 2 (Xvid, DivX), H.263 and Microsoft MPEG-4 (DivX 3); GIF animations; Matroska with raw video, Motion JPEG, VP8, VP9, FFV1 and AVI's other codecs; WebM and IVF
-with VP8 and VP9; MP4 with Motion JPEG, VP8, VP9, AVC, MPEG-4 Part 2 and H.263 (also 3GP); QuickTime with raw RGB and AVI's other codecs. Audio tracks
+Motion JPEG, AVC (H.264), MPEG-1, MPEG-2, MPEG-4 Part 2 (Xvid, DivX), H.263 and Microsoft MPEG-4 (DivX 3); GIF animations; Matroska with raw video, Motion JPEG, VP8, VP9, FFV1 and AVI's other codecs; WebM and IVF
+with VP8 and VP9; MP4 with Motion JPEG, VP8, VP9, AVC, MPEG-1, MPEG-2, MPEG-4 Part 2 and H.263 (also 3GP); QuickTime with raw RGB and AVI's other codecs. Audio tracks
 (PCM, A-law, mu-law, ADPCM, FLAC, ALAC, Vorbis, Opus, AAC (LC, Main, SSR and LTP), AC-3, E-AC-3, DTS (the core), MP3, MP2, MP1) are decoded too, and there are RGBA rendering, frame-exact seeking and stepping,
 thumbnails, headless playback, subtitles and fragmented MP4. Read the patent notes below before you ship AVC, AAC, AC-3 or DTS.
-HEVC, AV1 and MPEG-1/2 video are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
+HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
 ## What it does now
 

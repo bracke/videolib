@@ -1540,8 +1540,11 @@ package body Videolib.Internal.Containers.MP4 is
                   Track.Codec := H263;
                elsif Format = "3IVD" then
                   Track.Codec := MS_MPEG4_V3;
+               elsif Format = "mpeg" then
+                  --  In capitals, as in AVI files, it may be either.
+                  Track.Codec := MPEG1_Video;
                elsif Videolib.Internal.Video_Tags.Codec_Of (Format)
-                 in MPEG4_Part2 | H263 | Sorenson_H263 | MS_MPEG4_V1 .. MS_MPEG4_V3
+                 in MPEG1_Video | MPEG2_Video | MPEG4_Part2 | H263 | Sorenson_H263 | MS_MPEG4_V1 .. MS_MPEG4_V3
                then
                   Track.Codec := Videolib.Internal.Video_Tags.Codec_Of (Format);
                elsif Format = "raw " then

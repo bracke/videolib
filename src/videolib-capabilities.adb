@@ -39,7 +39,10 @@ package body Videolib.Capabilities is
       (QuickTime, Sorenson_H263, Verified),
       (AVI, MS_MPEG4_V1, Verified), (AVI, MS_MPEG4_V2, Verified), (AVI, MS_MPEG4_V3, Verified),
       (Matroska, MS_MPEG4_V1, Verified), (Matroska, MS_MPEG4_V2, Verified), (Matroska, MS_MPEG4_V3, Verified),
-      (QuickTime, MS_MPEG4_V1, Verified), (QuickTime, MS_MPEG4_V2, Verified), (QuickTime, MS_MPEG4_V3, Verified)];
+      (QuickTime, MS_MPEG4_V1, Verified), (QuickTime, MS_MPEG4_V2, Verified), (QuickTime, MS_MPEG4_V3, Verified),
+      (AVI, MPEG1_Video, Verified), (Matroska, MPEG1_Video, Verified), (MP4, MPEG1_Video, Verified),
+      (QuickTime, MPEG1_Video, Verified), (AVI, MPEG2_Video, Verified), (Matroska, MPEG2_Video, Verified),
+      (MP4, MPEG2_Video, Verified), (QuickTime, MPEG2_Video, Verified)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
@@ -101,6 +104,13 @@ package body Videolib.Capabilities is
               & " long-term references,"
               & " frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420,"
               & " YUV422 and YUV444 of 8 or 16 bits, cropped as signalled",
+            when MPEG1_Video =>
+              "ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows;"
+              & " YUV420_8",
+            when MPEG2_Video =>
+              "ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as"
+              & " frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables,"
+              & " loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused",
             when MPEG4_Part2 =>
               "Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures,"
               & " four vectors, quarter-sample and global motion, both quantization methods, video packets, data"

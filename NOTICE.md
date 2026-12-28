@@ -27,6 +27,6 @@ licence of each. No third-party media file is committed; the external conformanc
 ## Patents and codec licensing
 
 An MIT code licence does not settle patent or licensing obligations of a codec. Before a compressed codec
-(in particular AVC/H.264, MPEG-1/2 video, HEVC) is released, its distribution review is recorded in
+(in particular AVC/H.264, MPEG-2 video, HEVC) is released, its distribution review is recorded in
 docs/CODEC_REVIEW.md, as docs/IMPLEMENTATION_PLAN.md §1.1 requires. The AVC decoder is part of the default build, comes
 with no patent licence and can be left out (`VIDEOLIB_AVC=disabled`).

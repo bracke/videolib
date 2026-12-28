@@ -64,7 +64,8 @@ package body Videolib.Testing.Test_Coded is
    Defaults : constant Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
    Ms       : constant := 1_000_000;
 
-   function Name (T : Test) return AUnit.Message_String is (AUnit.Format ("M23 MPEG-4 Part 2 and H.263"));
+   function Name (T : Test) return AUnit.Message_String is
+     (AUnit.Format ("Later video formats: MPEG-1, MPEG-2, MPEG-4 Part 2, H.263"));
 
    function Path (Item : Coded.Case_Info) return String is ("fixtures/coded/" & Item.Name.all);
 
@@ -308,6 +309,12 @@ package body Videolib.Testing.Test_Coded is
       Check_Group (Coded.H263);
    end H263_Pictures;
 
+   procedure MPEG_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (Coded.MPEG12);
+   end MPEG_Pictures;
+
    procedure Microsoft_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
    begin
@@ -336,6 +343,87 @@ package body Videolib.Testing.Test_Coded is
       Result.Append (Data (First .. Data'Last));
       return Result;
    end Split;
+
+   --  The frames of an MPEG-1 or MPEG-2 elementary stream, each with the headers before it; the two fields of a frame
+   --  stay together.
+   function Split_Frames (Data : Byte_Array) return Data_Vectors.Vector is
+      Result  : Data_Vectors.Vector;
+      First   : Byte_Offset := Data'First;
+      Inside  : Boolean := False;
+      Fields  : Natural := 0;
+      Section : Byte_Offset := Data'First;
+   begin
+      for P in Data'First .. Data'Last - 7 loop
+         if Data (P) = 0 and then Data (P + 1) = 0 and then Data (P + 2) = 1 then
+            if Data (P + 3) in 0 | 16#B3# | 16#B8# and then Inside then
+               --  What comes before a picture belongs to it.
+               Section := P;
+               Inside := False;
+               if Fields /= 1 then
+                  Result.Append (Data (First .. P - 1));
+                  First := P;
+                  Fields := 0;
+               end if;
+            end if;
+            if Data (P + 3) = 0 then
+               Inside := True;
+            elsif Data (P + 3) = 16#B5# and then Data (P + 4) / 16 = 8 then
+               --  picture_structure: a field, or both.
+               if Data (P + 6) mod 4 = 3 then
+                  if Fields = 1 then
+                     Result.Append (Data (First .. Section - 1));
+                     First := Section;
+                  end if;
+                  Fields := 2;
+               else
+                  Fields := Fields + 1;
+               end if;
+            end if;
+         end if;
+      end loop;
+      Result.Append (Data (First .. Data'Last));
+      return Result;
+   end Split_Frames;
+
+   --  The first place of a start code with the given last byte and, for an extension, its identifier; 0 if there is
+   --  none.
+   function Place_Of (Data : Byte_Array; Code : Byte; Extension : Natural := 0) return Byte_Offset is
+   begin
+      for P in Data'First .. Data'Last - 4 loop
+         if Data (P .. P + 3) = [0, 0, 1, Code] and then (Code /= 16#B5# or else Data (P + 4) / 16 = Byte (Extension))
+         then
+            return P;
+         end if;
+      end loop;
+      return 0;
+   end Place_Of;
+
+   --  The video of a transport stream (H.222.0): the payload of the packets with one identifier, without the headers
+   --  of the PES packets.
+   function Video_Of (Stream : Byte_Array; Identifier : Natural) return Byte_Array is
+      Result : Byte_Array (1 .. Stream'Length);
+      Last   : Byte_Offset := 0;
+      Place  : Byte_Offset := Stream'First;
+      From   : Byte_Offset;
+   begin
+      while Place + 187 <= Stream'Last loop
+         if (Natural (Stream (Place + 1)) mod 32) * 256 + Natural (Stream (Place + 2)) = Identifier
+           and then Stream (Place + 3) / 16 mod 2 = 1
+         then
+            From := Place + 4;
+            if Stream (Place + 3) / 32 mod 2 = 1 then
+               From := From + 1 + Byte_Offset (Stream (From));
+            end if;
+            if Stream (Place + 1) / 64 mod 2 = 1 then
+               From := From + 9 + Byte_Offset (Stream (From + 8));
+            end if;
+            Result (Last + 1 .. Last + Place + 188 - From) := Stream (From .. Place + 187);
+            Last := Last + Place + 188 - From;
+         end if;
+         Place := Place + 188;
+      end loop;
+      return Result (1 .. Last);
+   end Video_Of;
 
    procedure Foreign_Files (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -366,6 +454,60 @@ package body Videolib.Testing.Test_Coded is
          end;
       end loop;
    end Foreign_Files;
+
+   procedure Foreign_MPEG (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Folder : constant String := "fixtures/external/" & External.MPEG2_Directory;
+      Bad    : constant String :=
+        (if Ada.Directories.Exists (Folder)
+         then External.Mismatches (Folder, External.MPEG1_Files)
+              & External.Mismatches (Folder, External.MPEG2_Files)
+         else "missing at " & Folder);
+
+      function Frames_Of (Name : String) return Data_Vectors.Vector is
+         Data   : constant Byte_Array := Load (Folder & "/" & Name);
+         Result : Data_Vectors.Vector;
+      begin
+         if Name (Name'Last - 2 .. Name'Last) = ".ts" then
+            --  It starts within a group of pictures.
+            declare
+               Video : constant Byte_Array := Video_Of (Data, 16#1023#);
+            begin
+               Result := Split_Frames (Video (Place_Of (Video, 16#B3#) .. Video'Last));
+               Result.Delete_Last;
+               return Result;
+            end;
+         end if;
+         return Split_Frames (Data);
+      end Frames_Of;
+   begin
+      Check (Bad = "", "MPEG-1 and MPEG-2 files (run fetch_vectors): " & Bad);
+      if Bad /= "" then
+         return;
+      end if;
+      for Item of External.MPEG2_Streams loop
+         declare
+            Tag  : constant String := (if Item.Name.all = "full_pel.m1v" then "MPG1" else "MPG2");
+            File : constant Byte_Array := AVI_Of (Frames_Of (Item.Name.all), Tag, Item.Width, Item.Height);
+         begin
+            for Workers in 1 .. 4 loop
+               if Workers in 1 | 4 then
+                  declare
+                     Got : constant Outcome := Decode (File, Workers);
+                  begin
+                     Check_Status (Got.Status, Ok, Item.Name.all & ": decoded");
+                     Check (Natural (Got.Pictures.Length) = Item.Frames and then Got.Whole = Item.Pictures,
+                            Item.Name.all & ":" & Got.Pictures.Length'Image & " pictures, " & Got.Whole);
+                     for I in 2 .. Got.Pictures.Last_Index loop
+                        Check (Got.Pictures (I).Time > Got.Pictures (I - 1).Time,
+                               Item.Name.all & ": time of picture" & I'Image);
+                     end loop;
+                  end;
+               end if;
+            end loop;
+         end;
+      end loop;
+   end Foreign_MPEG;
 
    ------------------------------------------------------------------------------------------------------------
    --  Every container that is claimed for a format
@@ -411,6 +553,8 @@ package body Videolib.Testing.Test_Coded is
       Check_Format ("fixtures/coded/sorenson_h263.avi", "FLV1", Sorenson_H263);
       Check_Format ("fixtures/coded/microsoft_v2.avi", "MP42", MS_MPEG4_V2);
       Check_Format ("fixtures/coded/microsoft_v3.avi", "DIV3", MS_MPEG4_V3);
+      Check_Format ("fixtures/coded/mpeg1_simple.avi", "MPG1", MPEG1_Video);
+      Check_Format ("fixtures/coded/mpeg2_fields.mkv", "MPG2", MPEG2_Video);
       --  No encoder writes the first version any more.
       if Ada.Directories.Exists ("fixtures/external/" & External.MPEG4_Directory & "/mpg4.avi") then
          Check_Format ("fixtures/external/" & External.MPEG4_Directory & "/mpg4.avi", "MPG4", MS_MPEG4_V1);
@@ -515,7 +659,9 @@ package body Videolib.Testing.Test_Coded is
       use Videolib.Playback;
    begin
       for Item of Coded.Cases loop
-         if Item.Name.all in "xvid_packed.avi" | "h263_baseline.3gp" | "microsoft_v3.avi" then
+         if Item.Name.all in "xvid_packed.avi" | "h263_baseline.3gp" | "microsoft_v3.avi" | "mpeg1_odd.mkv"
+                             | "mpeg2_fields.mkv"
+         then
             declare
                Data : constant Byte_Array := Load (Path (Item));
                Want : constant Picture_Vectors.Vector := Decode (Data).Pictures;
@@ -595,6 +741,8 @@ package body Videolib.Testing.Test_Coded is
         (if Item.Kind = Coded.MPEG4 then "XVID"
          elsif Item.Name (1 .. 8) = "sorenson" then "FLV1"
          elsif Item.Kind = Coded.H263 then "H263"
+         elsif Item.Name (1 .. 5) = "mpeg1" then "MPG1"
+         elsif Item.Kind = Coded.MPEG12 then "MPG2"
          elsif Item.Name (1 .. 12) = "microsoft_v2" then "MP42"
          else "DIV3");
    begin
@@ -643,6 +791,169 @@ package body Videolib.Testing.Test_Coded is
       Check (Failed > Runs / 8, "the damage was noticed" & Failed'Image & " times of" & Runs'Image);
    end Damage;
 
+   --  Profiles that are refused, damage at chosen places, and frames shown for three fields.
+   procedure Changed_Headers (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Whole  : constant Data_Vectors.Vector := Packets_Of (Load ("fixtures/coded/mpeg2_simple.avi"));
+      Woven  : constant Data_Vectors.Vector := Packets_Of (Load ("fixtures/coded/mpeg2_fields.mkv"));
+      Old    : constant Data_Vectors.Vector := Packets_Of (Load ("fixtures/coded/mpeg1_simple.avi"));
+      First  : constant Byte_Array := Whole (1);
+
+      --  Decoding with another first packet.
+      function Outcome_Of (Data : Byte_Array; Tag : String := "MPG2") return Status_Code is
+         Packets : Data_Vectors.Vector := (if Tag = "MPG2" then Whole else Old);
+      begin
+         Packets.Replace_Element (1, Data);
+         return Decode (AVI_Of (Packets, Tag, 128, 96)).Status;
+      end Outcome_Of;
+
+      Sequence : constant Byte_Offset := Place_Of (First, 16#B5#, 1);
+      Coding   : constant Byte_Offset := Place_Of (First, 16#B5#, 8);
+      Row_3    : constant Byte_Offset := Place_Of (First, 3);
+      Row_4    : constant Byte_Offset := Place_Of (First, 4);
+      Changed  : Byte_Array := First;
+   begin
+      Check (Sequence > 0 and then Coding > 0 and then Row_3 > 0 and then Row_4 > Row_3, "the headers are there");
+      Check_Status (Outcome_Of (First), Ok, "unchanged");
+
+      --  chroma_format 3.
+      Changed (Sequence + 5) := Changed (Sequence + 5) or 6;
+      Check_Status (Outcome_Of (Changed), Unsupported_Feature, "4:4:4 is refused");
+
+      --  A scalable extension, for each scalable mode, after the sequence extension's ten bytes.
+      for Mode in Byte range 0 .. 3 loop
+         Check_Status
+           (Outcome_Of (First (First'First .. Sequence + 9) & Byte_Array'[0, 0, 1, 16#B5#, 16#50# + 4 * Mode, 0, 0, 0]
+                        & First (Sequence + 10 .. First'Last)),
+            Unsupported_Feature, "scalable mode" & Mode'Image & " is refused");
+      end loop;
+
+      --  A row missing, cut in the middle, out of the picture; no slice at all; a header cut off.
+      Check_Status (Outcome_Of (First (First'First .. Row_3 - 1) & First (Row_4 .. First'Last)), Malformed,
+                    "a row is missing");
+      Check_Status (Outcome_Of (First (First'First .. (Row_3 + Row_4) / 2) & First (Row_4 .. First'Last)), Malformed,
+                    "a slice is cut");
+      Changed := First;
+      Changed (Row_3 + 3) := 16#90#;
+      Check_Status (Outcome_Of (Changed), Malformed, "a slice below the picture");
+      Check (Outcome_Of (First (First'First .. Coding + 5)) in Malformed | Truncated, "a cut picture header");
+      Check (Outcome_Of (Old (1) (1 .. 40), "MPG1") /= Ok, "MPEG-1 without a slice");
+
+      --  A vector out of the reference, in the first predicted picture: every motion code one of 16 steps.
+      declare
+         Packets : Data_Vectors.Vector := Whole;
+         Data    : Byte_Array := Packets (2);
+         P       : constant Byte_Offset := Place_Of (Data, 16#B5#, 8);
+      begin
+         --  f_code 9 for both forward components.
+         Data (P + 4) := 16#89#;
+         Data (P + 5) := (Data (P + 5) and 16#0F#) or 16#90#;
+         Packets.Replace_Element (2, Data);
+         Check_Status (Decode (AVI_Of (Packets, "MPG2", 128, 96)).Status, Malformed, "vectors out of range");
+      end;
+
+      --  progressive_frame and repeat_first_field in an interlaced sequence: three fields, 60 ms at 25 frames a second.
+      declare
+         Packets : Data_Vectors.Vector := Woven;
+         R       : Readers.Reader;
+         D       : Decoders.Decoder;
+         P       : Videolib.Packets.Packet;
+         F       : Frames.Frame;
+         S       : Status_Code;
+         Data    : Byte_Array := Packets (1);
+         At_C    : constant Byte_Offset := Place_Of (Data, 16#B5#, 8);
+      begin
+         Data (At_C + 7) := Data (At_C + 7) or 2;
+         Data (At_C + 8) := Data (At_C + 8) or 16#80#;
+         Packets.Replace_Element (1, Data);
+         Readers.Open_Memory (R, Matroska_Of (Packets, "MPG2", 128, 96), Readers.Default_Options, Defaults, S);
+         Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S, Workers => 1);
+         for I in 1 .. 4 loop
+            Readers.Next_Packet (R, P, S);
+            Decoders.Submit (D, P, S);
+            Check_Status (S, Ok, "a frame of three fields");
+            Decoders.Receive (D, F, S);
+            exit when S = Ok;
+         end loop;
+         Check_Status (S, Ok, "the first frame comes out");
+         if S = Ok then
+            Check (Frames.Info (F).Duration.Known and then Frames.Info (F).Duration.Value = 60 * Ms,
+                   "shown for three fields:" & Frames.Info (F).Duration.Value'Image);
+            Check (not Frames.Info (F).Interlaced, "a progressive frame of an interlaced sequence");
+         end if;
+      end;
+   end Changed_Headers;
+
+   --  MPEG-1's D pictures, which hold one value per block and which no encoder at hand writes: one of 32x16, bit by
+   --  bit after the syntax of H.262 with Annex D.9.
+   procedure Coarse_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+
+      function To_Bytes (Bits : String) return Byte_Array is
+         Result : Byte_Array (1 .. Byte_Offset ((Bits'Length + 7) / 8)) := [others => 0];
+      begin
+         for I in Bits'Range loop
+            if Bits (I) = '1' then
+               Result (Byte_Offset ((I - Bits'First) / 8) + 1) :=
+                 Result (Byte_Offset ((I - Bits'First) / 8) + 1) + 2 ** (7 - (I - Bits'First) mod 8);
+            end if;
+         end loop;
+         return Result;
+      end To_Bytes;
+
+      --  32 wide, 16 high, square samples, 25 a second; bit rate, marker, buffer size, no matrices.
+      Sequence : constant Byte_Array :=
+        [0, 0, 1, 16#B3#]
+        & To_Bytes ("000000100000" & "000000010000" & "0001" & "0011" & "111111111111111111" & "1" & "0000000001"
+                    & "000");
+      --  Temporal reference, type 4, delay.
+      Header   : constant Byte_Array :=
+        [0, 0, 1, 0] & To_Bytes ("0000000000" & "100" & "1111111111111111" & "0");
+      --  Quantizer 1. Each macroblock: address 1, type, four blocks of Y, one of Cb and Cr, end. The first Y is 5
+      --  above 128 and Cb 1 above, the second macroblock's first Y 2 below the last one and its Cr 3 below.
+      Slice    : constant Byte_Array :=
+        [0, 0, 1, 1]
+        & To_Bytes ("00001" & "0"
+                    & "1" & "1" & "101" & "101" & "100" & "100" & "100" & "01" & "1" & "00" & "1"
+                    & "1" & "1" & "01" & "01" & "100" & "100" & "100" & "00" & "10" & "00" & "1");
+      Packets  : Data_Vectors.Vector;
+      R        : Readers.Reader;
+      D        : Decoders.Decoder;
+      P        : Videolib.Packets.Packet;
+      F        : Frames.Frame;
+      S        : Status_Code;
+
+      procedure Check_Plane (Index : Videolib.Pixel_Formats.Plane_Number; Left, Right : Byte) is
+         procedure Look (Data : Byte_Array; Layout : Videolib.Pixel_Formats.Plane_Layout) is
+         begin
+            for Y in 0 .. Layout.Height - 1 loop
+               for X in 0 .. Layout.Width - 1 loop
+                  Check (Data (Data'First + Byte_Offset (Byte_Count (Y) * Layout.Stride) + Byte_Offset (X))
+                         = (if X < Layout.Width / 2 then Left else Right),
+                         "plane" & Index'Image & " at" & X'Image & Y'Image);
+               end loop;
+            end loop;
+         end Look;
+      begin
+         Frames.Read_Plane (F, Index, Look'Access);
+      end Check_Plane;
+   begin
+      Packets.Append (Sequence & Header & Slice);
+      Readers.Open_Memory (R, AVI_Of (Packets, "MPG1", 32, 16), Readers.Default_Options, Defaults, S);
+      Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S, Workers => 1);
+      Readers.Next_Packet (R, P, S);
+      Decoders.Submit (D, P, S);
+      Check_Status (S, Ok, "a D picture");
+      Decoders.Drain (D, S);
+      Decoders.Receive (D, F, S);
+      Check_Status (S, Ok, "the D picture comes out");
+      if S = Ok then
+         Check_Plane (1, 133, 131);
+         Check_Plane (2, 129, 129);
+         Check_Plane (3, 128, 125);
+      end if;
+   end Coarse_Pictures;
+
    procedure Resource_Limits (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
 
@@ -654,7 +965,9 @@ package body Videolib.Testing.Test_Coded is
       end Check_Limited;
    begin
       for Item of Coded.Cases loop
-         if Item.Name.all in "mpeg4_weighted.mp4" | "h263_baseline.3gp" | "h263_slices.avi" | "microsoft_v3.avi" then
+         if Item.Name.all in "mpeg4_weighted.mp4" | "h263_baseline.3gp" | "h263_slices.avi" | "microsoft_v3.avi"
+                             | "mpeg1_simple.avi" | "mpeg2_422.mov"
+         then
             declare
                Data : constant Byte_Array := Load (Path (Item));
             begin
@@ -697,15 +1010,23 @@ package body Videolib.Testing.Test_Coded is
       Register_Routine (T, MPEG4_Pictures'Access,
                         "M23-01, M23-02 MPEG-4 Part 2, packed B pictures: every picture once, in order, on time");
       Register_Routine (T, H263_Pictures'Access, "M23-03 H.263 and Sorenson H.263: pictures and times");
+      Register_Routine (T, MPEG_Pictures'Access,
+                        "M14-01, M14-02 MPEG-1 and MPEG-2, 4:2:0 and 4:2:2, frames of fields: pictures and times");
+      Register_Routine (T, Foreign_MPEG'Access,
+                        "M14-01, M14-02 streams of other encoders: field pictures, 16x8, dual prime, 4:2:2");
+      Register_Routine (T, Coarse_Pictures'Access, "M14-01 D pictures");
+      Register_Routine (T, Changed_Headers'Access,
+                        "M14-03, M14-04 refused profiles, repeated fields, missing and damaged slices");
       Register_Routine (T, Microsoft_Pictures'Access, "M23-03 Microsoft MPEG-4: pictures and times");
       Register_Routine (T, Foreign_Files'Access, "M23-01, M23-02, M23-03 files of other encoders");
-      Register_Routine (T, Containers'Access, "M23-03 AVI, Matroska and QuickTime carry every format");
-      Register_Routine (T, Seeks'Access, "M23-03 seeks to every picture");
+      Register_Routine (T, Containers'Access, "M14-03, M23-03 AVI, Matroska and QuickTime carry every format");
+      Register_Routine (T, Seeks'Access, "M14-03, M23-03 seeks to every picture");
       Register_Routine (T, False_Marks'Access, "M23-03 seeks in files that mark predicted pictures as sync points");
-      Register_Routine (T, Thumbnail_Pictures'Access, "M23-03 thumbnails");
-      Register_Routine (T, Playback_Sessions'Access, "M23-02, M23-03 playback shows every picture once");
-      Register_Routine (T, Damage'Access, "M23-04 damaged packets end with a status, alike on every worker count");
-      Register_Routine (T, Resource_Limits'Access, "M23-04 limits and cancellation");
+      Register_Routine (T, Thumbnail_Pictures'Access, "M14-03, M23-03 thumbnails");
+      Register_Routine (T, Playback_Sessions'Access, "M14-03, M23-02, M23-03 playback shows every picture once");
+      Register_Routine (T, Damage'Access,
+                        "M14-04, M23-04 damaged packets end with a status, alike on every worker count");
+      Register_Routine (T, Resource_Limits'Access, "M14-04, M23-04 limits and cancellation");
    end Register_Tests;
 
 end Videolib.Testing.Test_Coded;

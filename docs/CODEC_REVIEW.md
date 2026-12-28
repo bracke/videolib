@@ -99,6 +99,17 @@ decoder, `Optional` without.
 | Test data | Eight committed samples of this project's own signal, encoded offline |
 | Owner's approval for distribution | **Open** |
 
+## MPEG-1 and MPEG-2 video
+
+| Question | Record |
+|---|---|
+| Source of the code | videolib, written in Ada from ITU-T H.262 (02/2000), its code tables included. The sample heights of MPEG-1's aspect codes were read in FFmpeg's source (LGPL 2.1 or later, owner decision 2026-12-28); no code was copied |
+| In the default build | **Yes**, with no option to leave it out |
+| Patent licence included | **None** |
+| Patents | The formats date from 1992 and 1995, and the patent pool for MPEG-2 has said that its last patents outside Malaysia and the Philippines ran out in 2018. This was not checked for any country |
+| Test data | Nine committed files of this project's own pictures, encoded offline by FFmpeg; five published streams are fetched and not redistributed |
+| Owner's approval for distribution | **Open** |
+
 ## MPEG-4 Part 2, H.263 and Microsoft MPEG-4
 
 | Question | Record |

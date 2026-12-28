@@ -176,7 +176,7 @@ package body Videolib.Testing.Test_Recognition is
          Check (Ada.Strings.Unbounded.To_String (Got.Codec_Tag) = Tag, Tag & " is kept as the codec tag");
          if Codec = AVC and then Build_Options.With_AVC then
             Check (Got.Support = Ok, Tag & " is supported in this build");
-         elsif Codec in AVC | HEVC | AV1 | MPEG1_Video | MPEG2_Video | Other_Video then
+         elsif Codec in AVC | HEVC | AV1 | Other_Video then
             Check (Got.Support /= Ok, Tag & " is not advertised as supported");
          end if;
       end Video;
@@ -202,7 +202,14 @@ package body Videolib.Testing.Test_Recognition is
       Video ("FFV1", FFV1);
       Video ("MPG1", MPEG1_Video);
       Video ("mpg2", MPEG2_Video);
-      Video ("MPEG", MPEG2_Video);
+      for Tag of Tag_List'["MPEG", "MPG2", "PIM2", "hdv3", "mx5p", "xd5b", "xdvc", "m2v1", "AVmp"] loop
+         Video (Tag, MPEG2_Video);
+      end loop;
+      for Tag of Tag_List'["PIM1", "mp1v", "m1v "] loop
+         Video (Tag, MPEG1_Video);
+      end loop;
+      Video ("hdvx", Other_Video);
+      Video ("mx6p", Other_Video);
       Video ("AV01", AV1);
       Video ("ZZZZ", Other_Video);
       Audio (16#0050#, MP2);

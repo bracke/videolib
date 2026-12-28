@@ -1381,6 +1381,30 @@ package Videolib_Fixtures.External is
       (new String'("xvid_vlc_trac7411.h263"), True, 720, 576, 20, "107b4423979c24b365ebfece34f5d927"),
       (new String'("mpg4.avi"), False, 352, 240, 50, "307955250ac2e3975fce6dd8dc5284f7")];
 
+   --  MPEG-1 and MPEG-2 video of other encoders, from FFmpeg's test suite: vectors in whole samples; pictures of
+   --  fields and of frames with 16x8 prediction, concealment vectors and every scan and code table; 4:2:2 at a high
+   --  rate; and dual-prime prediction in a transport stream.
+   MPEG1_Base_URL : constant String := "https://fate-suite.ffmpeg.org/mpeg1/";
+   MPEG2_Base_URL : constant String := "https://fate-suite.ffmpeg.org/mpeg2/";
+   MPEG2_Directory : constant String := "mpeg2";
+
+   MPEG1_Files : constant Corpus_Files :=
+     [1 => (new String'("full_pel.m1v"), "82c95b95069d16d037beb1b792b9de9d")];
+
+   MPEG2_Files : constant Corpus_Files :=
+     [(new String'("sony-ct3.bs"), "eb0c953d05da832739748649a81249c7"),
+      (new String'("tcela-6.bits"), "771b6756a63793e05b74e645794908a2"),
+      (new String'("hhi_burst_422_short.bits"), "e0c2fdd9baeba0c5ba5839a8cd7a72d3"),
+      (new String'("mpeg2_field_encoding.ts"), "66f0a668713955d370aa4050b63088c3")];
+
+   --  How each of them is wrapped and what decoding gives; the last picture of the transport stream is cut off.
+   MPEG2_Streams : constant MPEG4_Stream_List :=
+     [(new String'("full_pel.m1v"), True, 176, 144, 7, "11d989a8ae52cca1f207d592d28c5687"),
+      (new String'("sony-ct3.bs"), True, 720, 480, 7, "cd47119f6771f9ae632ff45f23412563"),
+      (new String'("tcela-6.bits"), True, 720, 480, 4, "3a77d8aa0f389e2c9d28668c2871ac33"),
+      (new String'("hhi_burst_422_short.bits"), True, 720, 608, 4, "37ebe651c357bc24667cd809e86a0aa4"),
+      (new String'("mpeg2_field_encoding.ts"), True, 720, 576, 30, "e770a6426fd64ff158176c50e3c301c2")];
+
    --  Check one file of a corpus.
    --  @param Directory The directory holding the file.
    --  @param File The expected file.

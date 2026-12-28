@@ -279,8 +279,7 @@ package body Videolib.Testing.Test_Interop is
       end loop;
    end Samples_Decode;
 
-   --  The required bindings of IMPLEMENTATION_PLAN.md §3.2 that remain after the owner dropped MPEG-1/2 video
-   --  (M14) decoding and made AVC (M13) an option.
+   --  The required bindings of IMPLEMENTATION_PLAN.md §3.2, apart from AVC (M13), which the owner made an option.
    type Binding is record
       Kind  : Container_Kind;
       Codec : Codec_Id;
@@ -289,7 +288,8 @@ package body Videolib.Testing.Test_Interop is
    Required : constant array (Positive range <>) of Binding :=
      [(Y4M, Raw_Video), (IVF, VP8), (IVF, VP9), (AVI, Raw_Video), (AVI, MJPEG), (GIF, GIF_Animation),
       (Matroska, VP8), (Matroska, VP9), (Matroska, FFV1), (Matroska, MJPEG), (WebM, VP8), (WebM, VP9),
-      (MP4, MJPEG), (QuickTime, MJPEG)];
+      (MP4, MJPEG), (QuickTime, MJPEG), (Matroska, MPEG1_Video), (Matroska, MPEG2_Video), (AVI, MPEG1_Video),
+      (AVI, MPEG2_Video), (QuickTime, MPEG1_Video), (QuickTime, MPEG2_Video)];
 
    --  Verified beyond the required matrix with only this project's generated fixtures: FFmpeg cannot put VP8
    --  in MP4, and no independent VP8-in-MP4 sample with clear terms is known (docs/FORMAT_SUPPORT.md). It has no
@@ -360,7 +360,8 @@ package body Videolib.Testing.Test_Interop is
       for B of Required loop
          Check (Caps.Binding_Support (B.Kind, B.Codec) = Caps.Verified,
                 "required binding " & B.Kind'Image & "/" & B.Codec'Image & " verified");
-         Check (Independent (B), "required binding " & B.Kind'Image & "/" & B.Codec'Image & " has a sample");
+         Check (Independent (B) or else Coded (B.Kind, B.Codec),
+                "required binding " & B.Kind'Image & "/" & B.Codec'Image & " has a sample");
       end loop;
       for Kind in Container_Kind loop
          for Codec in Codec_Id loop
@@ -378,7 +379,7 @@ package body Videolib.Testing.Test_Interop is
                          Kind'Image & "/" & Codec'Image & ": listed as generated only but has a sample");
                end;
             end if;
-            --  The dropped decoders are never claimed, and AVC only in a build with its decoder.
+            --  AVC is claimed only in a build with its decoder.
             Check (Codec /= AVC
                    or else Caps.Binding_Support (Kind, Codec) =
                      (if Kind not in AVI | Matroska | MP4 | QuickTime
@@ -386,9 +387,6 @@ package body Videolib.Testing.Test_Interop is
                       elsif Build_Options.With_AVC then Caps.Verified
                       else Caps.Optional),
                    Kind'Image & "/AVC: claimed as this build decodes it");
-            Check (Codec not in MPEG1_Video | MPEG2_Video
-                   or else Caps.Binding_Support (Kind, Codec) /= Caps.Verified,
-                   Kind'Image & "/" & Codec'Image & ": a dropped decoder is not claimed");
          end loop;
       end loop;
       Check (Caps.Feature_Support (Caps.Fragmented_MP4) = Caps.Verified, "fragmented MP4 verified");

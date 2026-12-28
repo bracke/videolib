@@ -27,7 +27,8 @@ available here; an inaccessible normative document is recorded as a blocker in R
 | Sorenson H.263, H.263 of Intel and ZyGo | No public specification; as above (`flvdec.c`, `intelh263dec.c`, `ituh263dec.c`) | FFmpeg, read 2026-12 | Used (M23); no code copied |
 | Microsoft MPEG-4 versions 1 to 3 | No public specification; as above (`msmpeg4dec.c`, `msmpeg4data.c`) | FFmpeg, read 2026-12 | Used (M23); no code copied |
 | Audio codecs | The specifications of PCM, A-law and mu-law, ADPCM, FLAC, Vorbis, Opus, AAC (LC, Main, SSR and LTP), AC-3, DTS, ALAC and MPEG audio are registered in audiolib's docs/STANDARDS.md; the container mappings are those of the container rows above | — | Used (M22) |
-| MPEG-1/2 video | ISO/IEC 11172-2; ITU-T H.262 | — | Not used yet: M14, planned after 0.1 |
+| MPEG-2 video | ITU-T H.262: Main and 4:2:2 profiles at every level; the scalable extensions and 4:4:4 are refused | H.262 (02/2000) | Used (M14) |
+| MPEG-1 video | ISO/IEC 11172-2 is not freely available. Written from H.262, whose Annex D.9 lists the differences to it; the sample heights of its aspect codes, which H.262 does not repeat, from FFmpeg (`mpeg12data.c`), read under the owner decision of 2026-12-28 | H.262 (02/2000); FFmpeg, read 2026-12 | Used (M14); no code copied |
 | WebVTT | W3C WebVTT: The Web Video Text Tracks Format (file structure, timestamps, cue settings as text, cue text tags and character references) | W3C Candidate Recommendation, 4 April 2019 | Used (M16) |
 | SRT | No normative standard; the SubRip convention (numbered blocks, `HH:MM:SS,mmm --> HH:MM:SS,mmm`, blank-line separated) as recorded in SPECIFICATION.md | — | Used (M16) |
 | Matroska subtitles | Matroska Media Container Codec Specifications, draft-ietf-cellar-codec-14 §5.2 (S_TEXT/UTF8) and §5.4 (S_TEXT/WEBVTT: CodecPrivate header, BlockAdditional settings and identifier); RFC 9559 BlockAdditions | draft 14, December 2024 | Used (M16) |
