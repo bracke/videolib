@@ -1131,7 +1131,7 @@ package body Videolib.Internal.Containers.Matroska is
       then
          --  Every packet is one block of AAC, or one frame of DTS, which mostly has 512 samples.
          State.Default_Duration :=
-           Natural_64 (Audio_Lead.Packet_Samples (Track.Codec)) * 1_000_000_000 / Track.Audio.Sample_Rate;
+           Natural_64 (Audio_Lead.Packet_Samples (Track)) * 1_000_000_000 / Track.Audio.Sample_Rate;
       end if;
       D.Tracks.Append (State);
       Info.Tracks.Append (Track);

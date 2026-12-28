@@ -219,6 +219,30 @@ package body Videolib_Fixtures.Audio_Interop is
       (S ("ts_mpeg2_aac_latm.ts"), LATM_File, AAC_Codec, 48_000, 2, S ("A_AAC"), Decoder_Output,
        S ("c23b4c5446703032ce77aae6ca6df30a0ba57d8469c562f814fcdf73eaa6ccf5"),
        S ("02d804bf5ea53267dd2777c0e09c4067ebe295b3947c53fb49f24a1d74866d1e"), 0),
+      (S ("mp4_mjpeg_heaac_stereo.mp4"), MP4_File, HE_AAC_Codec, 48_000, 2, S ("mp4a"), Decoder_Output,
+       S ("d0a22e2156e6a2aad72820a6a6ca1ff4f1e25f6360b9083be51a1006c5817faf"),
+       S ("cbd8d8904fc7c33ff3d93a30f7f3c2838ac5a57ae45a10a473e3ec4585eb2acd"), 0),
+      (S ("mov_raw_heaac_mono.mov"), MOV_File, HE_AAC_Codec, 44_100, 1, S ("mp4a"), Decoder_Output,
+       S ("83837310f37c9ecd1f0bda35893d80a732943222ca462c68e54a6b03a380b6b9"),
+       S ("218f48ea1efa0d0f8b1a23fd2c700ce14ad9134193e6a710c65448fac004c5cf"), 0),
+      (S ("mp4_mjpeg_heaac_v2.mp4"), MP4_File, HE_AAC_V2_Codec, 44_100, 2, S ("mp4a"), Decoder_Output,
+       S ("41b9e0818804376dc2d0b475049dc5b2c645c346b02517a9c4595f8093eebb4b"),
+       S ("ab5b44e6600bdab387f4d9cd277e0baede30d92a7b8c173d6a4653de36bbfe2c"), 0),
+      (S ("mkv_raw_heaac_51.mkv"), Matroska_File, HE_AAC_Codec, 48_000, 6, S ("A_AAC"), Decoder_Output,
+       S ("3bfe30adc46bc508b802af31f45461ce08c957091066bb3a17ecb4c98cdc6f3c"),
+       S ("fb2b1096ddd58f2d86f0d510895342bc2db3ef793fb8c08b15f018a385cac98a"), 0),
+      (S ("mkv_raw_heaac_v2.mkv"), Matroska_File, HE_AAC_V2_Codec, 48_000, 2, S ("A_AAC"), Decoder_Output,
+       S ("cbfa8733951820979608427a2d6dd332ff1c33b96262b9922c73cd0a2494fe6b"),
+       S ("75b257274e14ad3013f5de3e2c3a0ee9d077f9432f2e1c4350e37e5c724cfcf2"), 0),
+      (S ("avi_raw_heaac_stereo.avi"), AVI_File, HE_AAC_Codec, 44_100, 2, S ("A_MS/ACM"), Decoder_Output,
+       S ("116b6979c08522e7a706f546d19f72d259404dd4ab2b1c058c4b07b82fc614ec"),
+       S ("0b9f99187eb7bf27469106463b5f5152592b3eb7306d027260972a116950bc05"), 0),
+      (S ("ts_mpeg2_heaac.ts"), TS_File, HE_AAC_Codec, 48_000, 2, S ("A_AAC"), Decoder_Output,
+       S ("11f27e0ff29a215f0664e8f8ab4fe67ee54ab7eb79886e72fc5f06112ff71e97"),
+       S ("958611238cf9de216a805f346eb54422d83eac10507aae87b0d57abf86e4919f"), 0),
+      (S ("ts_mpeg2_heaac_v2_latm.ts"), LATM_File, HE_AAC_V2_Codec, 48_000, 2, S ("A_AAC"), Decoder_Output,
+       S ("ec6194fe8344b4ecfa98044d0bdc81e2d14d1bea41761d6c19cc2341c5c86e96"),
+       S ("fd9a70debca0b1c21d2eb858a04fd587658cd4442087b2972535d7573d16b20f"), 0),
       (S ("ts_mpeg2_mp2.ts"), TS_File, MP2_Codec, 48_000, 2, S ("A_MPEG/L2"), Decoder_Output,
        S ("8e7592ee06e16ddbc9a7fded47944b10cef998843d27dd19afdb8ca64e9bcb1c"),
        S ("0c4d812070b6765fd785ba86044b7e6a9ba413abef2ced59ed88bac9060d070d"), 0),
@@ -316,7 +340,8 @@ package body Videolib_Fixtures.Audio_Interop is
          when FLAC_Codec => "flac",
          when Opus_Codec => "libopus",
          when Vorbis_Codec => "libvorbis",
-         when AAC_Encoding => "aac",
+         when AAC_Codec .. AAC_LTP_Codec => "aac",
+         when HE_AAC_Encoding => "libfdk_aac",
          when AC3_Codec => "ac3",
          when EAC3_Codec => "eac3",
          when DTS_Codec => "dca",
@@ -350,6 +375,8 @@ package body Videolib_Fixtures.Audio_Interop is
             when AAC_Codec => "AAC-LC",
             when AAC_Main_Codec => "AAC Main",
             when AAC_LTP_Codec => "AAC LTP",
+            when HE_AAC_Codec => "HE-AAC",
+            when HE_AAC_V2_Codec => "HE-AAC v2",
             when AC3_Codec => "AC-3",
             when EAC3_Codec => "Enhanced AC-3",
             when DTS_Codec => "DTS",
@@ -374,7 +401,8 @@ package body Videolib_Fixtures.Audio_Interop is
       & (case Item.Oracle is
             when Exact => "exact",
             when Decoder_Output => "decoder output " & Oracle_Name (Item))
-      & " | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |");
+      & " | MIT (videolib_fixtures signal and frames; encoded offline by "
+      & (if Item.Audio in HE_AAC_Encoding then "FFmpeg 9.1 with libfdk-aac 2.0.2" else "FFmpeg 6.1.1") & ") |");
 
    function Oracle_Manifest_Row (Item : Case_Info; Size : Natural) return String is
      ("| " & Oracle_Name (Item) & " | " & Image (Size) & " | " & Item.Oracle_Digest.all & " | "
@@ -388,7 +416,8 @@ package body Videolib_Fixtures.Audio_Interop is
             when MP3_Codec => "mp3float",
             when MP2_Codec => "mp2float",
             when others => "libvorbis 1.3.7")
-      & " decoder output of " & Item.Name.all & " through FFmpeg 6.1.1, 32-bit float interleaved"
+      & " decoder output of " & Item.Name.all & " through FFmpeg "
+      & (if Item.Audio in HE_AAC_Encoding then "9.1" else "6.1.1") & ", 32-bit float interleaved"
       & (if Item.Audio in Companded | ADPCM_Encoding then ""
          elsif Item.Audio in AAC_Codec .. DTS_Codec | MP3_Codec | MP2_Codec then ", codec delay removed"
          else ", codec delay and end padding removed")

@@ -15,14 +15,14 @@ reviewed ones. Publication needs released versions or pinned Git revisions in pl
 | `imagelib` | 0.1.0-dev | b327a26d4fe10f7bb74295f3708f525a6e5b5c49 | MIT | RGBA image type, Scale/Fit at the presentation boundary (M8) | Ada only (`src/`); its Python files under `tests/` and `tools/` are development scripts of that repository, not built or linked |
 | `jpeglib` | 0.1.0-dev | e66fcfc309d47e63cf882f4d2f4b338e8e54d6dd | MIT | MJPEG frames (M4) | Ada only; `config/*.h` are Alire-generated headers, not compiled |
 | `giflib` | 0.1.0-dev | 5e32483138acb54cfe2c1e54c01e698ef38d8ff3 | MIT | GIF animation (M5) | Ada only |
-| `audiolib` | 0.1.0-dev | c0c6cf248dff248d088e9a236884e8cb7ab3e8dc | MIT | audio decoding: PCM, A-law, mu-law, ADPCM, FLAC, Vorbis, Opus, AAC (LC, Main, SSR and LTP), AC-3, Enhanced AC-3, DTS, ALAC, MP3, MP2, MP1 (M22; owner decision 2026-12-26) | Ada only, no dependency but the toolchain; its tools run FFmpeg only offline to make test oracles, never from the library |
-| `zlib` | 0.1.0 | c6cee13f1ee50335819f40b6e2936dfaaa3d07c3 | MIT | direct since M31: zlib content compression of Matroska, progressive DVB objects | Ada only; imports the C library calls `utimes` and `rename` of the operating system in `src/platform/posix` (no foreign source) |
-| `textrender` | 1.1.0 | 3db6a70dff43a1fabcf95c437deeb0f76f0e1dc7 | MIT OR Apache-2.0 WITH LLVM-exception | direct since M31: outlines and measures of fonts for drawing subtitles | Ada only; `tests/make_collection.py` is a development script of that repository |
+| `audiolib` | 0.1.0-dev | b46aac9b5f4fd0fc64f039549d20839d702ea616 | MIT | audio decoding: PCM, A-law, mu-law, ADPCM, FLAC, Vorbis, Opus, AAC (LC, Main, SSR, LTP, HE-AAC and HE-AAC v2), AC-3, Enhanced AC-3, DTS, ALAC, MP3, MP2, MP1 (M22; owner decision 2026-12-26) | Ada only, no dependency but the toolchain; its tools run FFmpeg only offline to make test oracles, never from the library |
+| `zlib` | 0.1.0 | 46fb5585bfbdadaaf160a0ca68938e01b285f126 | MIT | direct since M31: zlib content compression of Matroska, progressive DVB objects | Ada only; imports only calls of the operating system in `src/platform` (`utimes`, `rename` and, on macOS, `clock_gettime_nsec_np`) and compiler intrinsics (no foreign source); its Perl and shell files under `tools/` are development scripts |
+| `textrender` | 1.1.0 | b41fb5eea780a153e2fe2627dc3d7b44d0c14b87 | MIT OR Apache-2.0 WITH LLVM-exception | direct since M31: outlines and measures of fonts for drawing subtitles | Ada only; imports the operating system's file mapping calls (`open`, `lseek`, `mmap`, `munmap`, `close`) outside Windows; `tests/make_collection.py` is a development script of that repository |
 | `cryptolib` | 0.1.0-dev | b37c4c1426e9c5726b75984ff495727e96bab895 | MIT | transitive (zlib) | Ada only; imports `getrandom` of the operating system |
-| `hostkit` | 0.2.0-dev | c1306acb35021afdda19cbb5caba4d105bd0ca93 | MIT | the system's sound output for `Videolib.Players`, through audiolib's `Playback` (transitive) | Ada only; loads the platform's sound library by name at run time (libpulse-simple on Linux, AudioToolbox on macOS) and imports winmm's waveOut calls on Windows; links none at build time |
+| `hostkit` | 0.2.0-dev | 0117c6eb3a0739474af39e9b9d110452c9aeea54 | MIT | the system's sound output for `Videolib.Players`, through audiolib's `Playback` (transitive) | Ada only; loads the platform's sound library by name at run time (libpulse-simple on Linux, AudioToolbox on macOS) and imports winmm's waveOut calls on Windows; links none at build time |
 
 No crate of the closure contains or links foreign source code. The only foreign symbols are operating-system
-library calls of zlib, cryptolib and hostkit named above.
+library calls of zlib, textrender, cryptolib and hostkit named above.
 
 ## Library kinds
 

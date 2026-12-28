@@ -1942,7 +1942,7 @@ package body Videolib.Playback is
                   Status := Invalid_State;
                   return;
                end if;
-               Item.Audio_Dec.Configure (T, Status);
+               Item.Audio_Dec.Configure (T, Packet, Status);
                if Status /= Ok then
                   return;
                end if;

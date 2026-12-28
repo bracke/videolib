@@ -45,7 +45,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | ms_mpeg4_v2 | I and P pictures, slices ('MP42', 'DIV2'); YUV420_8 |
 | avi | ms_mpeg4_v3 | I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others); YUV420_8 |
 | avi | pcm_audio | WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, A-law and mu-law (ITU-T G.711), and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib |
-| avi | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like |
+| avi | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like |
 | avi | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; format tag 0x0055, chunks cut anywhere |
 | avi | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; format tag 0x0050, chunks cut anywhere |
 | avi | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; format tag 0x2000 |
@@ -67,7 +67,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | ms_mpeg4_v2 | I and P pictures, slices ('MP42', 'DIV2'); YUV420_8 |
 | matroska | ms_mpeg4_v3 | I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others); YUV420_8 |
 | matroska | pcm_audio | A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and float samples; A_MS/ACM with the PCM formats of AVI |
-| matroska | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; A_AAC with CodecDelay and DiscardPadding applied |
+| matroska | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; A_AAC with CodecDelay and DiscardPadding applied |
 | matroska | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; A_MPEG/L3 with CodecDelay and DiscardPadding applied |
 | matroska | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; A_MPEG/L2 with CodecDelay and DiscardPadding applied |
 | matroska | mp1 | MPEG audio Layer I via audiolib: 16 to 48 kHz, mono and stereo; A_MPEG/L1 with CodecDelay and DiscardPadding applied |
@@ -91,7 +91,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
 | mp4 | h263 | ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo; YUV420_8 |
 | mp4 | pcm_audio | ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib |
-| mp4 | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
+| mp4 | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; mp4a with its esds, the encoder delay removed by the edit list |
 | mp4 | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; mp4a with an MPEG audio object type, which also covers Layer II |
 | mp4 | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); Opus with its dOps, the pre-skip removed by the edit list |
 | mp4 | flac | RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; fLaC with dfLa |
@@ -111,7 +111,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | quicktime | ms_mpeg4_v2 | I and P pictures, slices ('MP42', 'DIV2'); YUV420_8 |
 | quicktime | ms_mpeg4_v3 | I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others); YUV420_8 |
 | quicktime | pcm_audio | sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order), alaw and ulaw (ITU-T G.711) via audiolib, 1 to 8 channels |
-| quicktime | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; mp4a with its esds, the encoder delay removed by the edit list |
+| quicktime | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; mp4a with its esds, the encoder delay removed by the edit list |
 | quicktime | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; .mp3, or mp4a with an MPEG audio object type |
 | quicktime | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; .mp2 |
 | quicktime | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; ac-3 with its dac3 |
@@ -124,7 +124,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mpeg_ts | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
 | mpeg_ts | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
 | mpeg_ts | pcm_audio | LPCM of Blu-ray discs, 16 to 24-bit, 1 to 8 channels, via audiolib |
-| mpeg_ts | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; ADTS and LATM |
+| mpeg_ts | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; ADTS and LATM |
 | mpeg_ts | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; whole frames cut out of the stream |
 | mpeg_ts | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; whole frames cut out of the stream |
 | mpeg_ts | mp1 | MPEG audio Layer I via audiolib: 16 to 48 kHz, mono and stereo; whole frames cut out of the stream |
@@ -136,7 +136,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mpeg_ps | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
 | mpeg_ps | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
 | mpeg_ps | pcm_audio | LPCM of DVDs, 16 to 24-bit, 1 to 8 channels, via audiolib |
-| mpeg_ps | aac | AAC-LC, Main, SSR and LTP via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; HE-AAC is not decoded; ADTS |
+| mpeg_ps | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; ADTS |
 | mpeg_ps | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; whole frames cut out of the stream |
 | mpeg_ps | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; whole frames cut out of the stream |
 | mpeg_ps | mp1 | MPEG audio Layer I via audiolib: 16 to 48 kHz, mono and stereo; whole frames cut out of the stream |
@@ -574,7 +574,7 @@ through `Videolib.Packets.Create`.
 - Codecs, as audiolib verifies them: PCM with A-law and mu-law (ITU-T G.711), FLAC (RFC 9639), Vorbis I, Opus (RFC 6716 SILK, CELT and hybrid,
   channel mapping families 0, 1 and 255), AAC-LC, AC-3, Enhanced AC-3, DTS (the core), ALAC, MP3, MP2 and ADPCM (Microsoft, IMA in WAVE blocks and
   `ima4`). Bindings: the `pcm_audio`, `flac`, `opus`,
-  `vorbis`, `aac`, `ac3`, `eac3`, `dts`, `alac`, `mp3`, `mp2` and `adpcm` rows of the table above. Each has an independent sample written offline by FFmpeg 6.1.1 (67 files in
+  `vorbis`, `aac`, `ac3`, `eac3`, `dts`, `alac`, `mp3`, `mp2` and `adpcm` rows of the table above. Each has an independent sample written offline by FFmpeg 6.1.1, those of HE-AAC by FFmpeg 9.1 with libfdk-aac 2.0.2 (88 files in
   tests/fixtures/interop/audio/): PCM, FLAC and ALAC decode exactly to the source signal, Opus and Vorbis within
   2**-14 of libopus 1.4 and libvorbis 1.3.7, with the same length, AAC, DTS and
   Microsoft and QuickTime ADPCM within 2**-14 of FFmpeg's decoders, and IMA ADPCM in WAVE blocks within 2**-8: FFmpeg
@@ -585,8 +585,10 @@ through `Videolib.Packets.Create`.
 - AAC: the encoder's delay is removed by the edit list or the CodecDelay; the padding of the last block stays.
   The Main and LTP profiles predict from earlier blocks: a seek gives their decoder 360 or 128 of them before the time
   reached, so the sound after it is that of a linear decode; SSR needs 2.
-  HE-AAC signalled explicitly is refused; signalled compatibly, its AAC-LC part is decoded, without the upper
-  frequencies. No patent licence is included (docs/CODEC_REVIEW.md).
+  HE-AAC and HE-AAC v2 are found from the configuration or, where it says nothing, from the first packet; the lag of
+  their filters, 962 samples, is taken off the times. After a seek the noise they add may differ from that of a linear
+  decode. The track description gives the rate and channels the container states, which may be those of the coded
+  part; `Audio_Decoder.Description` gives those of the sound. No patent licence is included (docs/CODEC_REVIEW.md).
 - DTS: of DTS-ES, DTS 96/24 and DTS-HD tracks only the core is decoded, and tracks without one (DTS Express, some lossless
   tracks) are refused. In MP4 and QuickTime the first frame, not the sample entry, says how many channels there are. AVI and WAVE
   sound that holds DTS under the format tag of PCM is taken for PCM. The dynamic range gain is not applied. A seek gives

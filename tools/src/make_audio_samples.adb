@@ -118,8 +118,18 @@ procedure Make_Audio_Samples is
             elsif Item.Audio = Audio.AAC_LTP_Codec then
                Add ("-profile:a"); Add ("aac_ltp"); Add ("-aac_ltp"); Add ("1"); Add ("-strict"); Add ("-2");
             end if;
-            Add ("-b:a"); Add (if Item.Channels = 6 then "256k" else "128k");
-            Add ("-aac_pns"); Add ("0");
+            if Item.Audio in Audio.HE_AAC_Encoding then
+               Add ("-profile:a"); Add (if Item.Audio = Audio.HE_AAC_Codec then "aac_he" else "aac_he_v2");
+               if Item.Box in Audio.MOV_File | Audio.AVI_File then
+                  --  The configuration does not tell of band replication.
+                  Add ("-signaling"); Add ("implicit");
+               end if;
+               Add ("-b:a"); Add (if Item.Channels = 6 then "160k" elsif Item.Channels = 1 then "32k"
+                                  elsif Item.Audio = Audio.HE_AAC_V2_Codec then "32k" else "64k");
+            else
+               Add ("-b:a"); Add (if Item.Channels = 6 then "256k" else "128k");
+               Add ("-aac_pns"); Add ("0");
+            end if;
          when Audio.AC3_Codec | Audio.EAC3_Codec =>
             Add ("-b:a"); Add (if Item.Channels = 6 then "448k" else "192k");
          when Audio.DTS_Codec =>
@@ -134,7 +144,10 @@ procedure Make_Audio_Samples is
          when others =>
             null;
       end case;
-      Add ("-fflags"); Add ("+bitexact"); Add ("-flags:v"); Add ("+bitexact"); Add ("-flags:a"); Add ("+bitexact");
+      Add ("-fflags"); Add ("+bitexact"); Add ("-flags:v"); Add ("+bitexact"); Add ("-flags:a");
+      --  Without a configuration apart, the FDK encoder puts ADTS headers into the packets.
+      Add (if Item.Audio in Audio.HE_AAC_Encoding and then Item.Box in Audio.AVI_File | Audio.LATM_File
+           then "+bitexact+global_header" else "+bitexact");
       Add ("-f");
       Add (case Item.Box is
               when Audio.Matroska_File => "matroska", when Audio.WebM_File => "webm",
@@ -158,17 +171,31 @@ procedure Make_Audio_Samples is
                            elsif Item.Audio = Audio.DTS_Codec then "dca"
                            elsif Item.Audio = Audio.MP3_Codec then "mp3float"
                            elsif Item.Audio = Audio.MP2_Codec then "mp2float" else "libvorbis");
+         if Item.Audio in Audio.HE_AAC_Encoding and then Item.Box in Audio.MP4_File | Audio.MOV_File then
+            --  FFmpeg 9.1 also cuts the end of the sound at the end of the edit, which FFmpeg 6.1.1 did not.
+            Add ("-ignore_editlist"); Add ("1");
+         end if;
          Add ("-i"); Add (Output); Add ("-map"); Add ("0:a"); Add ("-c:a"); Add ("pcm_f32le");
          if Item.Audio in Audio.AAC_Encoding | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.MP3_Codec | Audio.MP2_Codec
-           and then Item.Box = Audio.Matroska_File
+           and then ((Item.Box = Audio.Matroska_File and then Item.Audio not in Audio.HE_AAC_Encoding)
+                     or else (Item.Audio in Audio.HE_AAC_Encoding
+                              and then Item.Box /= Audio.Matroska_File))
          then
-            --  FFmpeg removes a Matroska CodecDelay for Opus only.
+            --  FFmpeg 6.1.1 removes a Matroska CodecDelay for Opus only; 9.1 always does.
             Add ("-af"); Add ("atrim=start_sample="
                                 & (case Item.Audio is
-                                      when Audio.AAC_Encoding => "1024",
+                                      when Audio.HE_AAC_Codec =>
+                                         --  Other containers tell of no delay; the decoder has its own.
+                                         (if Item.Box in Audio.MP4_File | Audio.MOV_File then "6020" else "962"),
+                                      when Audio.HE_AAC_V2_Codec =>
+                                         (if Item.Box in Audio.MP4_File | Audio.MOV_File then "8068" else "962"),
+                                      when Audio.AAC_Codec .. Audio.AAC_LTP_Codec => "1024",
                                       when Audio.MP3_Codec => "1105",
                                       when Audio.MP2_Codec => "481",
-                                      when others => "256"));
+                                      when others => "256")
+                                --  FFmpeg makes two equal channels of one that may have parametric stereo.
+                                & (if Item.Audio in Audio.HE_AAC_Encoding and then Item.Channels = 1
+                                   then ",pan=mono|c0=c0" else ""));
          end if;
          Add ("-f"); Add ("f32le"); Add (Target & "/" & Audio.Oracle_Name (Item));
          Run ("decode " & Item.Name.all, Args);

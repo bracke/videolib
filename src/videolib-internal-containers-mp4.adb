@@ -2230,7 +2230,7 @@ package body Videolib.Internal.Containers.MP4 is
                Frames : constant Natural_64 :=
                  (case Track.Codec is
                      when AAC | DTS =>
-                       Natural_64 (Audio_Lead.Packet_Samples (Track.Codec)) * Natural_64 (Audio_Lead.History (Track)),
+                       Natural_64 (Audio_Lead.Packet_Samples (Track)) * Natural_64 (Audio_Lead.History (Track)),
                      when MP2 => 1_152,
                      when MP3 => 3 * 1_152,
                      when others => 1_536);

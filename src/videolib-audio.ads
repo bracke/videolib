@@ -60,6 +60,18 @@ package Videolib.Audio is
       Track  : Videolib.Tracks.Track_Info;
       Status : out Status_Code);
 
+   --  Configure the decoder with a packet at hand. Many HE-AAC tracks do not say that they are ones: only their
+   --  packets show it. Prefer this to the other Configure, which plays such a track without its upper frequencies.
+   --  @param Item The decoder.
+   --  @param Track The track's descriptor.
+   --  @param First A packet of the track, best the first to be decoded; it is not decoded here. Null: none is at hand.
+   --  @param Status As for the other Configure.
+   procedure Configure
+     (Item   : in out Audio_Decoder;
+      Track  : Videolib.Tracks.Track_Info;
+      First  : Videolib.Packets.Packet;
+      Status : out Status_Code);
+
    --  Whether Configure succeeded.
    --  @param Item The decoder.
    --  @return True when configured.
@@ -116,6 +128,8 @@ private
       --  The packets are pieces of a stream (AVI): the decoder finds the frames in them.
       Streamed      : Boolean := False;
       Delay_Ns      : Tick := 0;
+      --  How many frames the decoded sound lags behind its packets (HE-AAC); Delay_Ns includes them.
+      Latency       : Natural := 0;
       Anchor_Ns     : Tick := 0;
       Anchor_Frames : Wide := 0;
       Continuing    : Boolean := False;

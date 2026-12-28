@@ -113,6 +113,17 @@ package body Videolib.Audio is
       Track  : Videolib.Tracks.Track_Info;
       Status : out Status_Code)
    is
+      None : Videolib.Packets.Packet;
+   begin
+      Item.Configure (Track, None, Status);
+   end Configure;
+
+   procedure Configure
+     (Item   : in out Audio_Decoder;
+      Track  : Videolib.Tracks.Track_Info;
+      First  : Videolib.Packets.Packet;
+      Status : out Status_Code)
+   is
       Config : Audiolib.Decoders.Configuration;
       Result : Audiolib.Status_Code;
       Delay_Status : Status_Code;
@@ -122,6 +133,9 @@ package body Videolib.Audio is
       Configuration_Of (Track, Config, Item.Diags, Status);
       if Status /= Ok then
          return;
+      end if;
+      if not Videolib.Packets.Is_Null (First) then
+         Audiolib.Decoders.Examine (Config, Videolib.Packets.Payload (First));
       end if;
       Item.Core.Configure (Config, Result);
       Item.Diags := Item.Core.Diagnostics;
@@ -142,6 +156,12 @@ package body Videolib.Audio is
             return;
          end if;
       end if;
+      Item.Latency := Audiolib.Decoders.Latency (Config);
+      if Item.Delay_Ns > Tick'Last - Tick (Second) then
+         Status := Over_Limit;
+         return;
+      end if;
+      Item.Delay_Ns := Item.Delay_Ns + Tick ((Wide (Item.Latency) * Second + Wide (Item.Rate) / 2) / Wide (Item.Rate));
       Item.Track := Track.Id;
       Item.Anchor_Ns := 0;
       Item.Anchor_Frames := 0;
@@ -327,7 +347,9 @@ package body Videolib.Audio is
       if Info.Discard_Padding < 0 then
          Front := Natural (Wide'Min (Frames_In (-Info.Discard_Padding), Wide (Total)));
       elsif Info.Discard_Padding > 0 then
-         Back := Natural (Wide'Min (Frames_In (Info.Discard_Padding), Wide (Total)));
+         --  The last frames of a packet are still in the decoder when it lags.
+         Back := Natural
+           (Wide'Min (Wide'Max (Frames_In (Info.Discard_Padding) - Wide (Item.Latency), 0), Wide (Total)));
       end if;
       if Begin_Ns < 0 then
          declare

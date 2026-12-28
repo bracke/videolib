@@ -2,6 +2,13 @@
 
 ## 0.1.0-dev (unreleased)
 
+### More audio formats
+
+- HE-AAC and HE-AAC v2 play in full, with the upper frequencies and in stereo, in MP4, QuickTime, Matroska, AVI and MPEG
+  streams; before, they were refused or played without them.
+- `Audio_Decoder.Configure` takes the first packet as well: a track whose configuration does not announce HE-AAC is
+  recognised by it. Sessions and players do this by themselves.
+
 ### Styled and picture subtitles
 
 - New package `Videolib.Subtitles.Scripts`: ASS and SSA (styles, places, clips, karaoke, animation, drawings), WebVTT

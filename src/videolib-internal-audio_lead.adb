@@ -63,24 +63,73 @@ package body Videolib.Internal.Audio_Lead is
       return Box (P .. P + Length - 1);
    end Specific_Configuration;
 
-   function History (Track : Videolib.Tracks.Track_Info) return Positive is
-      Tag  : constant String := Ada.Strings.Unbounded.To_String (Track.Codec_Tag);
+   --  The AudioSpecificConfig of an AAC track; empty when it has none.
+   function Setup_Of (Track : Videolib.Tracks.Track_Info) return Byte_Array is
       Data : Byte_Array (0 .. Byte_Offset (Track.Codec_Private.Length) - 1);
-
-      Main      : constant := Max_History;
-      Long_Term : constant := 128;
-      Scalable  : constant := 2;
-      DTS_Lead  : constant := 32;
-
-      --  By the object type that starts an AudioSpecificConfig: 1 is Main, 3 Scalable Sampling Rate, 4 Long Term
-      --  Prediction.
-      function Of_Type (Setup : Byte_Array) return Positive is
-        (if Setup'Length = 0 then 1
-         else (case Setup (Setup'First) / 8 is
-                 when 1 => Main, when 3 => Scalable, when 4 => Long_Term, when others => 1));
 
       --  The bytes of a WAVEFORMATEX before its extension.
       Format_Bytes : constant := 18;
+   begin
+      for K in Data'Range loop
+         Data (K) := Track.Codec_Private.Element (Natural (K));
+      end loop;
+      return
+        (if Ada.Strings.Unbounded.To_String (Track.Codec_Tag) = "mp4a" then Specific_Configuration (Data)
+         elsif Ada.Strings.Unbounded.Index (Track.Codec_Tag, "wFormatTag") = 1
+         then Data (Byte_Offset'Min (Format_Bytes, Data'Length) .. Data'Last)
+         else Data);
+   end Setup_Of;
+
+   --  The coded sampling rate that an AudioSpecificConfig names by its index; 0 when it has none.
+   function Coded_Rate (Setup : Byte_Array) return Natural_64 is
+     (if Setup'Length < 2 then 0
+      else (case (Setup (Setup'First) mod 8) * 2 + Setup (Setup'First + 1) / 128 is
+              when 0 => 96_000, when 1 => 88_200, when 2 => 64_000, when 3 => 48_000, when 4 => 44_100,
+              when 5 => 32_000, when 6 => 24_000, when 7 => 22_050, when 8 => 16_000, when 9 => 12_000,
+              when 10 => 11_025, when 11 => 8_000, when 12 => 7_350, when others => 0));
+
+   --  Whether a track of the Low Complexity profile has band replication, or may have it without saying so: that is
+   --  usual up to 24 kHz only.
+   function Replicates (Track : Videolib.Tracks.Track_Info; Setup : Byte_Array) return Boolean is
+      Tag  : constant String := Ada.Strings.Unbounded.To_String (Track.Codec_Tag);
+      Rate : constant Natural_64 := Coded_Rate (Setup);
+      At_0 : constant Byte_Offset := Setup'First;
+   begin
+      if Tag in "A_AAC/MPEG2/LC/SBR" | "A_AAC/MPEG4/LC/SBR" then
+         return True;
+      elsif Setup'Length = 0 then
+         return Track.Audio.Rate_Known and then Track.Audio.Sample_Rate <= 24_000;
+      end if;
+      return Setup (At_0) / 8 in 5 | 29
+        or else Rate in 1 .. 24_000
+        --  The compatible extension: 11 bits of synchronisation, object type 5 and the flag, behind the 16 bits of a
+        --  configuration of the Low Complexity profile.
+        or else (Setup'Length >= 5 and then Setup (At_0 + 2) = 16#56# and then Setup (At_0 + 3) = 16#E5#
+                 and then Setup (At_0 + 4) >= 128);
+   end Replicates;
+
+   function Packet_Samples (Track : Videolib.Tracks.Track_Info) return Positive is
+   begin
+      if Track.Codec = DTS then
+         return 512;
+      end if;
+      declare
+         Rate : constant Natural_64 := Coded_Rate (Setup_Of (Track));
+      begin
+         --  A track timed by the rate of its output counts two samples for each coded one.
+         return (if Track.Audio.Rate_Known and then Rate > 0 and then Track.Audio.Sample_Rate >= 2 * Rate then 2_048
+                 else 1_024);
+      end;
+   end Packet_Samples;
+
+   function History (Track : Videolib.Tracks.Track_Info) return Positive is
+      Tag  : constant String := Ada.Strings.Unbounded.To_String (Track.Codec_Tag);
+
+      Main       : constant := Max_History;
+      Long_Term  : constant := 128;
+      Scalable   : constant := 2;
+      DTS_Lead   : constant := 32;
+      Replicated : constant := 32;
    begin
       if Track.Codec = DTS then
          return DTS_Lead;
@@ -93,14 +142,18 @@ package body Videolib.Internal.Audio_Lead is
       elsif Tag in "A_AAC/MPEG2/SSR" | "A_AAC/MPEG4/SSR" then
          return Scalable;
       end if;
-      for K in Data'Range loop
-         Data (K) := Track.Codec_Private.Element (Natural (K));
-      end loop;
-      return
-        (if Tag = "mp4a" then Of_Type (Specific_Configuration (Data))
-         elsif Ada.Strings.Unbounded.Index (Track.Codec_Tag, "wFormatTag") = 1 then
-           (if Data'Length > Format_Bytes then Of_Type (Data (Format_Bytes .. Data'Last)) else 1)
-         else Of_Type (Data));
+      declare
+         Setup : constant Byte_Array := Setup_Of (Track);
+      begin
+         --  By the object type that starts an AudioSpecificConfig: 1 is Main, 3 Scalable Sampling Rate, 4 Long Term
+         --  Prediction.
+         return
+           (case (if Setup'Length = 0 then 2 else Setup (Setup'First) / 8) is
+               when 1      => Main,
+               when 3      => Scalable,
+               when 4      => Long_Term,
+               when others => (if Replicates (Track, Setup) then Replicated else 1));
+      end;
    end History;
 
    procedure Take (Item : in out Lead; Size : Natural_64) is

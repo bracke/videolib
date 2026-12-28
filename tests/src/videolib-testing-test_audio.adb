@@ -192,10 +192,17 @@ package body Videolib.Testing.Test_Audio is
          Readers.Close (R);
          return;
       end if;
-      Result.Format := D.Description;
       loop
          Readers.Next_Packet (R, P, S);
          exit when S /= Ok;
+         if Result.Packets = 0 then
+            D.Configure (Track_Out, P, S);
+            if S /= Ok then
+               Result.Failure := Ada.Strings.Unbounded.To_Unbounded_String ("configure with a packet " & S'Image);
+               exit;
+            end if;
+            Result.Format := D.Description;
+         end if;
          Result.Packets := Result.Packets + 1;
          D.Decode (P, Buffer, Start, S);
          if S /= Ok then
@@ -250,8 +257,11 @@ package body Videolib.Testing.Test_Audio is
       Worst : Long_Float := 0.0;
       Error : Long_Float;
       Sum   : Long_Float;
-      Total : constant Natural :=
+      Given : constant Natural :=
         (if Item.Oracle = Audio.Exact then Audio.Frame_Count (Item) else Oracle'Length / (4 * Item.Channels));
+      Total : constant Natural :=
+        (if Item.Audio in Audio.HE_AAC_Encoding and then Given = Frame_Total (Got) + Audio.HE_AAC_Tail
+         then Frame_Total (Got) else Given);
    begin
       if Frame_Total (Got) /= Total then
          return Long_Float'Last;
@@ -934,11 +944,20 @@ package body Videolib.Testing.Test_Audio is
                   Got := (others => <>);
                   Play_Audio (S, C, Got, Status);
                   Check_Status (Status, Ok, Tag & ": play the selected audio");
-                  Check (Frame_Total (Got) = Frame_Total (Ref) and then Got.First = Ref.First
-                         and then (for all Ch in 1 .. Item.Channels =>
-                                     (for all N in 0 .. Frame_Total (Ref) - 1 =>
-                                        Got.Samples (Ch).Element (N) = Ref.Samples (Ch).Element (N))),
-                         Tag & ": the selected audio is the reader path's," & Frame_Total (Got)'Image & " frames");
+                  declare
+                     --  The encoder's delay of HE-AAC, more than a packet, goes before the first picture of a
+                     --  transport stream, and what ends before it is not delivered.
+                     Before : constant Integer := Frame_Total (Ref) - Frame_Total (Got);
+                  begin
+                     Check ((if Item.Audio in Audio.HE_AAC_Encoding and then Item.Box in Audio.MPEG_File
+                             then Before in 0 .. 3 * 2_048 else Before = 0 and then Got.First = Ref.First),
+                            Tag & ": the selected audio begins at" & Got.First'Image);
+                     Check (Before >= 0
+                            and then (for all Ch in 1 .. Item.Channels =>
+                                        (for all N in 0 .. Frame_Total (Got) - 1 =>
+                                           Got.Samples (Ch).Element (N) = Ref.Samples (Ch).Element (Before + N))),
+                            Tag & ": the selected audio is the reader path's," & Frame_Total (Got)'Image & " frames");
+                  end;
                   PB.Close (S);
                end if;
                Free (Data);
@@ -1009,13 +1028,16 @@ package body Videolib.Testing.Test_Audio is
                   --  80 ms an Opus pre-roll needs.
                   --  Matroska continues with the blocks after the landing, the first of which leads in for AAC and
                   --  AC-3.
-if Item.Audio in Audio.AAC_Main_Codec | Audio.AAC_LTP_Codec then
+                  if Item.Audio in Audio.AAC_Main_Codec .. Audio.HE_AAC_V2_Codec then
                      --  Nothing that ends before the frame found, whatever was decoded to get there; the codec delay
-                     --  of Matroska makes it one block more.
+                     --  of Matroska makes it one block more, or four for HE-AAC.
                      declare
-                        Length : constant Tick := 1_024 * 1_000 * Ms / Tick (Item.Rate);
+                        Length : constant Tick :=
+                          (if Item.Audio in Audio.HE_AAC_Encoding then 2_048 else 1_024) * 1_000 * Ms
+                          / Tick (Item.Rate);
+                        Blocks : constant Tick := (if Item.Audio in Audio.HE_AAC_Encoding then 5 else 2);
                      begin
-                        Check (Start <= Shown + 1 * Ms and then Start + 2 * Length >= Shown - 1 * Ms,
+                        Check (Start <= Shown + 1 * Ms and then Start + Blocks * Length >= Shown - 1 * Ms,
                                Tag & ": first sample after the seek at" & Start'Image & ", frame at" & Shown'Image);
                      end;
                   else

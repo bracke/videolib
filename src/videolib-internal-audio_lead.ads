@@ -49,15 +49,18 @@ package Videolib.Internal.Audio_Lead is
    --  How many packets an AAC decoder needs before one it is to decode exactly: Long Term Prediction reads the last two
    --  blocks of output, and what a wrong start left there is gone after 128; the predictors of the Main profile settle
    --  when the stream resets them, all within 300 blocks; the merge filter of Scalable Sampling Rate reaches back two.
-   --  The predictors of a DTS stream that keeps them from frame to frame fade in about 24 frames.
+   --  The predictors of a DTS stream that keeps them from frame to frame fade in about 24 frames. Band replication
+   --  holds its last parameters and codes levels as differences in time: 32 blocks bring at least one full set.
    --  @param Track The track.
-   --  @return The number of packets: 32 for DTS, 1 for the Low Complexity profile of AAC and for other codecs.
+   --  @return The number of packets: 32 for DTS and for the Low Complexity profile of AAC where it has band
+   --  replication or may have it, 1 for that profile otherwise and for other codecs.
    function History (Track : Videolib.Tracks.Track_Info) return Positive;
 
    --  The usual length of a packet of a codec with a History.
-   --  @param Codec AAC or DTS.
-   --  @return Its samples for each channel; a DTS frame may be longer or shorter.
-   function Packet_Samples (Codec : Codec_Id) return Positive is (if Codec = DTS then 512 else 1_024);
+   --  @param Track The track: AAC or DTS.
+   --  @return Its samples for each channel, counted at the rate of the track: 2048 for AAC with band replication whose
+   --  container gives the rate of the output; a DTS frame may be longer or shorter.
+   function Packet_Samples (Track : Videolib.Tracks.Track_Info) return Positive;
 
    --  The longest History.
    Max_History : constant := 360;

@@ -190,7 +190,7 @@ package body Videolib.Internal.Containers.MPEG is
          return 0;
       end if;
       Needs := Lead_Of (Track.Codec, Track.Audio.Sample_Rate, Track.Audio.Channels = 1, History => History (Track));
-      Samples := (if Track.Codec in AAC | DTS then Natural_64 (Packet_Samples (Track.Codec)) else 1_536);
+      Samples := (if Track.Codec in AAC | DTS then Natural_64 (Packet_Samples (Track)) else 1_536);
       --  One more for the packet that the target lies in, and some for the bytes an MP3 frame refers back to.
       return Tick
         ((Natural_64 (Needs.Packets) + 1 + (if Needs.Bytes > 0 then 9 else 0)) * Samples * Clock_Rate
