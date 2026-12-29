@@ -560,7 +560,7 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
          Info.Form := MPEG_Units.ADTS_Sound;
       end if;
       if Info.Kind = Videolib.Tracks.Other_Track and then not S.Started and then Data'Length >= 4 then
-         --  Private streams that nothing describes: DTS and AC-3 show by their sync words.
+         --  Private streams that nothing describes: DTS, AC-3 and TrueHD show by their sync words.
          if (Number (Data, 0) = 16#7F# and then Number (Data, 1) = 16#FE# and then Number (Data, 2) = 16#80#
              and then Number (Data, 3) = 1)
            or else (Number (Data, 0) = 16#64# and then Number (Data, 1) = 16#58# and then Number (Data, 2) = 16#20#
@@ -573,6 +573,10 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
             Info.Kind := Videolib.Tracks.Audio_Track;
             Info.Codec := AC3;
             Info.Form := MPEG_Units.AC3_Sound;
+         elsif MPEG_Audio_Frames.Read_Frame (MPEG_Audio_Frames.MLP_Units, Data).Valid then
+            Info.Kind := Videolib.Tracks.Audio_Track;
+            Info.Codec := TrueHD;
+            Info.Form := MPEG_Units.MLP_Sound;
          end if;
       end if;
       Prepare (W, Env, Stream);
@@ -648,10 +652,10 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
             end if;
          when 16#81#             => Set (Audio_Track, AC3, AC3_Sound);
          when 16#83#             =>
+            --  Dolby TrueHD, with an AC-3 stream for other decoders between its packets.
+            Info.Left_Out := 16#76#;
             if Is_Disc then
-               --  Dolby TrueHD, with an AC-3 stream for other decoders between its packets.
-               Set (Audio_Track, AC3, AC3_Sound);
-               Info.Extension := 16#76#;
+               Set (Audio_Track, TrueHD, MLP_Sound);
             end if;
          when 16#84# | 16#87#    => Set (Audio_Track, EAC3, AC3_Sound);
          when 16#A1#             => Set (Audio_Track, EAC3, AC3_Sound);
@@ -1100,7 +1104,8 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
                S.Left := (if Length = 0 then -1
                           else Long_Long_Integer'Max (0, Long_Long_Integer (Length + 6 - S.Head_Fill)));
                S.Skipped := Header.Scrambled or else Is_Plain (Number (Head, 3))
-                 or else (Info.Extension /= 0 and then Header.Extension /= Info.Extension);
+                 or else (Info.Extension /= 0 and then Header.Extension /= Info.Extension)
+                 or else (Info.Left_Out /= 0 and then Header.Extension = Info.Left_Out);
                if Header.Scrambled then
                   Info.Scrambled := True;
                   Interrupt (W, Stream);
@@ -1251,8 +1256,10 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
                Info.Codec := PCM_Audio;
                Info.Form := Disc_PCM;
             when 16#B0# .. 16#BF# =>
+               --  HD DVD.
                Info.Kind := Audio_Track;
-               Info.Codec := Other_Audio;
+               Info.Codec := TrueHD;
+               Info.Form := MLP_Sound;
             when others =>
                return;
          end case;
@@ -1364,8 +1371,10 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
          else
             Full := Private_1 * 256 + Number (Data, Place);
             case Number (Data, Place) is
-               when 16#80# .. 16#9F# | 16#B0# .. 16#CF# =>
+               when 16#80# .. 16#9F# | 16#C0# .. 16#CF# =>
                   Skip := 4;
+               when 16#B0# .. 16#BF# =>
+                  Skip := 5;
                when 16#A0# .. 16#AF# =>
                   Skip := 7;
                   if Place + 7 <= Data'Length then

@@ -134,6 +134,11 @@ package body Videolib.Internal.Audio_Lead is
                        elsif Track.Audio.Sample_Rate <= 96_000 then 2
                        elsif Track.Audio.Sample_Rate <= 192_000 then 4
                        else 8);
+      elsif Track.Codec in TrueHD | MLP then
+         --  Units of 1/1200 second at 48, 96 and 192 kHz, and 40, 80 and 160 samples at the rates of the other family.
+         return 40 * (if not Track.Audio.Rate_Known or else Track.Audio.Sample_Rate <= 48_000 then 1
+                      elsif Track.Audio.Sample_Rate <= 96_000 then 2
+                      else 4);
       elsif Track.Codec in Speex | AMR_NB | AMR_WB | TTA | WavPack then
          declare
             Rate : constant Positive :=
@@ -163,12 +168,15 @@ package body Videolib.Internal.Audio_Lead is
       Long_Term  : constant := 128;
       Scalable   : constant := 2;
       DTS_Lead   : constant := 32;
+      Units_Lead : constant := 128;
       Replicated : constant := 32;
       Speex_Lead : constant := 25;
       AMR_Lead   : constant := 100;
    begin
       if Track.Codec = DTS then
          return DTS_Lead;
+      elsif Track.Codec in TrueHD | MLP then
+         return Units_Lead;
       elsif Track.Codec = Speex then
          return Speex_Lead;
       elsif Track.Codec in AMR_NB | AMR_WB then

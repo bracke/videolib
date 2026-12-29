@@ -294,10 +294,11 @@ package body Videolib.Testing.Test_Interop is
    --  Verified beyond the required matrix with only this project's generated fixtures: FFmpeg cannot put VP8
    --  in MP4, and no independent VP8-in-MP4 sample with clear terms is known (docs/FORMAT_SUPPORT.md). It has no
    --  encoder for MPEG audio Layer I either; audiolib checks that decoder against the ISO streams. No encoder writes
-   --  Microsoft's first MPEG-4 any more: the pictures of the fetched AVI file are put into the other containers.
+   --  Microsoft's first MPEG-4 any more: the pictures of the fetched AVI file are put into the other containers. Nor
+   --  does it write TrueHD into program streams, as HD DVDs have it.
    Generated_Only : constant array (Positive range <>) of Binding :=
      [(MP4, VP8), (Matroska, MP1), (MPEG_TS, MP1), (MPEG_PS, MP1), (MPEG_PS, AAC),
-      (Matroska, MS_MPEG4_V1), (QuickTime, MS_MPEG4_V1)];
+      (Matroska, MS_MPEG4_V1), (QuickTime, MS_MPEG4_V1), (MPEG_PS, TrueHD)];
 
    type Binding_Set is array (Container_Kind, Codec_Id) of Boolean;
 
@@ -344,6 +345,8 @@ package body Videolib.Testing.Test_Interop is
              when A.FLAC_Codec => FLAC, when A.Opus_Codec => Opus, when A.Vorbis_Codec => Vorbis,
              when A.AAC_Encoding => AAC, when A.AC3_Codec => AC3, when A.EAC3_Codec => EAC3,
              when A.DTS_Codec | A.DTS_Express_Codec => DTS,
+             when A.TrueHD_Codec => TrueHD,
+             when A.MLP_Codec => MLP,
              when A.ALAC_Codec => ALAC, when A.TTA_Codec => TTA, when A.WavPack_Codec => WavPack,
              when A.Speex_Codec => Speex, when A.AMR_Codec => AMR_NB, when A.AMR_WB_Codec => AMR_WB,
              when A.MP3_Codec => MP3, when A.MP2_Codec => MP2,

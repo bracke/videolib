@@ -25,15 +25,15 @@ package Videolib.Internal.Audio_Lead is
    --  @param Rate The sampling rate in hertz, 0 when it is unknown.
    --  @param Mono Whether the track has one channel.
    --  @param Cut Whether packets are pieces of a stream that start inside frames (AVI): one more is needed then.
-   --  @param History The packets an AAC, DTS, Speex or AMR decoder needs before the packet it is to decode exactly
-   --  (History).
+   --  @param History The packets that the decoder of AAC, DTS, TrueHD, MLP, Speex or AMR needs before the packet it
+   --  is to decode exactly (History).
    --  @return The lead; nothing for a codec whose packets stand alone, and for Opus, whose container says it.
    function Lead_Of (Codec : Codec_Id; Rate : Natural_64; Mono : Boolean; Cut : Boolean := False;
                      History : Positive := 1) return Lead is
      (if Cut then (declare Whole : constant Lead := Lead_Of (Codec, Rate, Mono, History => History);
                    begin (Whole with delta Packets => Whole.Packets + (if Whole.Packets > 0 then 1 else 0)))
       else (case Codec is
-         when AAC | DTS | Speex | AMR_NB | AMR_WB => (Packets => History, others => 0),
+         when AAC | DTS | TrueHD | MLP | Speex | AMR_NB | AMR_WB => (Packets => History, others => 0),
          when AC3 | EAC3 | MP2 => (Packets => 1, others => 0),
          --  MPEG-2 frames of Layer III are half as long as those of MPEG-1, and refer back half as far.
          when MP3 =>
@@ -50,6 +50,7 @@ package Videolib.Internal.Audio_Lead is
    --  How many packets an AAC decoder needs before one it is to decode exactly: Long Term Prediction reads the last two
    --  blocks of output, and what a wrong start left there is gone after 128; the predictors of the Main profile settle
    --  when the stream resets them, all within 300 blocks; the merge filter of Scalable Sampling Rate reaches back two.
+   --  A decoder of MLP and TrueHD can begin at every 128th access unit at the latest.
    --  The predictors of a DTS stream that keeps them from frame to frame fade in about 24 frames. Band replication
    --  holds its last parameters and codes levels as differences in time: 32 blocks bring at least one full set. The
    --  filters of Speex forget what came before within half a second, the predictors of AMR within two. Packets
@@ -57,12 +58,12 @@ package Videolib.Internal.Audio_Lead is
    --  one a seek ends in has to be found: 2 brings it.
    --  @param Track The track.
    --  @return The number of packets: 32 for DTS and for the Low Complexity profile of AAC where it has band
-   --  replication or may have it, 25 for Speex, 100 for AMR, 2 for TTA and WavPack, 1 for that profile
-   --  otherwise and for other codecs.
+   --  replication or may have it, 128 for TrueHD and MLP, 25 for Speex, 100 for AMR, 2 for TTA and WavPack, 1 for that
+   --  profile otherwise and for other codecs.
    function History (Track : Videolib.Tracks.Track_Info) return Positive;
 
    --  The usual length of a packet of a codec with a History.
-   --  @param Track The track: AAC, DTS, Speex, AMR, TTA or WavPack.
+   --  @param Track The track: AAC, DTS, TrueHD, MLP, Speex, AMR, TTA or WavPack.
    --  @return Its samples for each channel, counted at the rate of the track: 2048 for AAC with band replication whose
    --  container gives the rate of the output; a DTS frame may be longer or shorter, and a WavPack
    --  packet, which says how long it is, is never longer but mostly shorter.

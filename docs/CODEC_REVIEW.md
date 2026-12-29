@@ -88,6 +88,15 @@ decoder, `Optional` without.
 | Test data | Committed samples of this project's own signal, encoded offline, and of DTS Express frames from audiolib's generator; the tests here and audiolib's fetch published streams, which are not redistributed |
 | Owner's approval for distribution | **Open** |
 
+## Dolby TrueHD and MLP
+
+| Question | Finding |
+|---|---|
+| Source of the code | audiolib, written in Ada. No complete description of the formats is freely available: they were learnt from FFmpeg's decoder (LGPL), whose source the owner allowed to be read on 2026-12-28. No code was copied; numbers that belong to the format, such as its table of noise, were taken over (audiolib's docs/STANDARDS.md) |
+| What is decoded | Every channel of up to three substreams, bit for bit. The sound objects of Dolby Atmos and the settings for dynamic range and dialogue level are passed over |
+| Patents | Not checked for any country. MLP was published in 1999, **TrueHD in 2005, so patents on it may still be in force**. "Dolby", "TrueHD" and "Atmos" are trademarks |
+| Test data | Committed samples of this project's own signal, encoded offline by FFmpeg; the tests fetch two published streams, which are not redistributed |
+
 ## ADPCM (Microsoft and IMA)
 
 | Question | Record |

@@ -923,9 +923,9 @@ Acceptance:
 
 ### M33 — Decoding on the graphics card with Vulkan
 
-**Depends:** M10, M13, M15, M18. **Entry:** a new optional crate `videolib_vulkan`; in videolib only the interface that a decoder on a device implements.
+**Depends:** M10, M13, M15, M18. **Entry:** a build option of videolib; the interface that a decoder on a device implements.
 
-The core stays pure Ada without a driver. An application that adds the crate gets the card; without it, or without a suitable card, everything decodes as today. This needs an exception by the owner to the rules on platform decoders and foreign bindings (§1.1), limited to that crate. The driver is loaded by name at run time, as model_runner's Vulkan device already does from Ada, with no C code and no link dependency; the shared loading code moves to a crate both use.
+Part of videolib behind a build option (`VIDEOLIB_VULKAN`), as H.264 is: a program needs no other crate, a build without the option holds no code for it, and without a driver or a suitable card everything decodes as before. **Owner decision 2026-12-28:** an exception to the rules on platform decoders and foreign bindings (§1.1), for the system's Vulkan library alone, for decoding and for encoding (M38). Every codec keeps its decoder in Ada. The driver is loaded by name at run time, as model_runner's Vulkan device already does from Ada, with no C code and no link dependency.
 
 Tasks:
 1. Load Vulkan, choose a device and a video decode queue; ask for the profiles, sizes, depths and reference counts of `VK_KHR_video_queue` and `VK_KHR_video_decode_queue`. Never set or require a driver's debugging switch.
@@ -1004,7 +1004,7 @@ Acceptance:
 
 ### M38 — Encoding on the graphics card
 
-**Depends:** M33, M37. **Entry:** `videolib_vulkan`.
+**Depends:** M33, M37. **Entry:** the build option of M33.
 
 Tasks: H.264 with `VK_KHR_video_encode_h264` behind M36's interface, frames from memory or already on the card, and the software encoder when the card cannot.
 
@@ -1146,7 +1146,7 @@ An implementation agent may not weaken requirements, fake test runs, replace exp
 | Audio expectation mismatch | Explicit video-only mode, audio packet/clock interface, future separate audio library. |
 | GUI/backend dependency creep | No GUI or OS codec calls in core; application-owned rendering. |
 | Platform differences | Cross-platform actual gates and no claim without evidence. |
-| Extensions that need a driver, a network or write access | Crates of their own (M33 to M38); each exception to §1.1 is decided by the owner before the work starts and is limited to that crate. |
+| Extensions that need a driver, a network or write access | The graphics card: a build option (M33, M38; owner decision 2026-12-28). Network and writing: crates of their own (M34 to M37). Each exception to §1.1 is decided by the owner before the work starts and covers nothing else. |
 | Formats without a public specification (DivX 3, VP6, WMV 7/8, WMA, parts of TrueHD) | Owner decision 2026-12-28: the source of open decoders may be read where no specification is freely available; no code is copied, and each use is recorded in STANDARDS.md. |
 | Later codec scope | M20 and M21 require separate concrete subtool plans, not proof of implemented functionality. |
 

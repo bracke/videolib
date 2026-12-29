@@ -618,6 +618,10 @@ package body Videolib.Internal.Containers.Matroska is
          return EAC3;
       elsif Id = "A_DTS" or else Starts ("A_DTS/") then
          return DTS;
+      elsif Id = "A_TRUEHD" then
+         return TrueHD;
+      elsif Id = "A_MLP" then
+         return MLP;
       elsif Id = "A_ALAC" then
          return ALAC;
       elsif Id = "A_TTA1" then
@@ -1136,7 +1140,8 @@ package body Videolib.Internal.Containers.Matroska is
       if Track.Codec /= WavPack and then State.History > 1 and then State.Default_Duration = 0
         and then Track.Audio.Rate_Known and then Track.Audio.Sample_Rate > 0
       then
-         --  Every packet is one block of AAC, or one frame of DTS, which mostly has 512 samples, or has a known length.
+         --  Every packet is one block of AAC, one unit of TrueHD, or one frame of DTS, which mostly has 512
+         --  samples, or has a known length.
          State.Default_Duration :=
            Natural_64 (Audio_Lead.Packet_Samples (Track)) * 1_000_000_000 / Track.Audio.Sample_Rate;
       end if;

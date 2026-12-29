@@ -11,6 +11,8 @@ and `docs/FORMAT_SUPPORT.md` what is verified today.
   are single commands that run the Ada tools.
 - No third-party codec source, translations of existing implementations, bindings, platform decoders,
   plugins or subprocesses. Codec behaviour comes from the normative specifications in `docs/STANDARDS.md`.
+  One exception (owner decision 2026-12-28): the system's Vulkan library, loaded at run time, for decoding and encoding
+  on the graphics card (M33, M38), behind a build option.
 - Correctness and security before speed. Never remove assertion, range, validity or overflow checks.
 - Public specs carry GNATdoc comments in the leading style (`@summary`, `@description`, `@param`, `@return`,
   `@field`, `@enum`); zero GNATdoc and compiler warnings. Lines at most 120 characters.

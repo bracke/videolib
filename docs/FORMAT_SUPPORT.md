@@ -83,6 +83,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | dts | DTS via audiolib: the core with DTS-ES and DTS 96/24, DTS-HD High Resolution, lossless DTS-HD Master Audio and DTS Express, 8 to 192 kHz, 1 to 8 channels; A_DTS |
 | matroska | tta | TTA via audiolib: 8, 16 and 24 bits, 1 to 8 channels, lossless; A_TTA1 |
 | matroska | wavpack | WavPack via audiolib: 8 to 32-bit integers and 32-bit float, 1 to 8 channels, lossless, and lossy without its correction; A_WAVPACK4 |
+| matroska | truehd | Dolby TrueHD via audiolib: 24 bits, 44.1 to 192 kHz, 1 to 8 channels, lossless; A_TRUEHD |
+| matroska | mlp | MLP via audiolib: 16, 20 and 24 bits, 44.1 to 192 kHz, 1 to 6 channels, lossless; A_MLP |
 | matroska | speex | Speex via audiolib: narrow, wide and ultra-wide band, mono and stereo, variable bit rate and silence; format tag 0xA109 in A_MS/ACM |
 | matroska | amr_nb | AMR via audiolib: every bit rate, comfort noise, one channel; format tag 0x0057 or 0x0038 in A_MS/ACM |
 | matroska | amr_wb | AMR-WB via audiolib: every bit rate, comfort noise, one channel; format tag 0x0058 in A_MS/ACM |
@@ -107,6 +109,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | eac3 | Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; ec-3 with its dec3 |
 | mp4 | alac | ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; alac with its magic cookie |
 | mp4 | dts | DTS via audiolib: the core with DTS-ES and DTS 96/24, DTS-HD High Resolution, lossless DTS-HD Master Audio and DTS Express, 8 to 192 kHz, 1 to 8 channels; dtsc, dtsh, dtsl and dtse, or mp4a with a DTS object type |
+| mp4 | truehd | Dolby TrueHD via audiolib: 24 bits, 44.1 to 192 kHz, 1 to 8 channels, lossless; mlpa |
 | mp4 | amr_nb | AMR via audiolib: every bit rate, comfort noise, one channel; samr |
 | mp4 | amr_wb | AMR-WB via audiolib: every bit rate, comfort noise, one channel; sawb |
 | quicktime | raw_video | 'raw ' 24-bit RGB, rows padded to an even length |
@@ -143,6 +146,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mpeg_ts | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; stream types 0x81 and 0x06 |
 | mpeg_ts | eac3 | Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; stream types 0x84, 0x87 and 0x06 |
 | mpeg_ts | dts | DTS via audiolib: the core with DTS-ES and DTS 96/24, DTS-HD High Resolution, lossless DTS-HD Master Audio and DTS Express, 8 to 192 kHz, 1 to 8 channels; stream types 0x82, 0x85, 0x86, 0x8A, 0x06 |
+| mpeg_ts | truehd | Dolby TrueHD via audiolib: 24 bits, 44.1 to 192 kHz, 1 to 8 channels, lossless; stream type 0x83 of Blu-ray discs |
 | mpeg_ps | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | mpeg_ps | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | mpeg_ps | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
@@ -154,6 +158,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mpeg_ps | mp1 | MPEG audio Layer I via audiolib: 16 to 48 kHz, mono and stereo; whole frames cut out of the stream |
 | mpeg_ps | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; private stream 1 |
 | mpeg_ps | dts | DTS via audiolib: the core with DTS-ES and DTS 96/24, DTS-HD High Resolution, lossless DTS-HD Master Audio and DTS Express, 8 to 192 kHz, 1 to 8 channels; private stream 1 |
+| mpeg_ps | truehd | Dolby TrueHD via audiolib: 24 bits, 44.1 to 192 kHz, 1 to 8 channels, lossless; private stream 1 of HD DVDs |
 | elementary_video | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | elementary_video | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | elementary_video | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
@@ -556,8 +561,10 @@ through `Videolib.Packets.Create`.
   (`Mpeg_Packets_Lost`, `Mpeg_Bad_Unit`, `Mpeg_Sync_Lost`), and `Decoders.Damaged_Pictures` counts.
 - Scrambled streams are `Protected_Content` (`Mpeg_Scrambled`). H.264 that never sends a key picture but refreshes
   piece by piece has no point to start at and gives no picture.
-- Sound: MP1, MP2, MP3, AAC in ADTS and (transport streams) LATM, AC-3, Enhanced AC-3, the DTS core and the PCM of
-  DVD and Blu-ray. TrueHD tracks play their AC-3 core; a change of an AAC stream's configuration is not followed.
+- Sound: MP1, MP2, MP3, AAC in ADTS and (transport streams) LATM, AC-3, Enhanced AC-3, DTS with its extensions,
+  Dolby TrueHD (Blu-ray, HD DVD) and the PCM of DVD and Blu-ray. A TrueHD track plays its channels, not the sound
+  objects of Dolby Atmos, and the AC-3 frames beside it are passed over. A change of an AAC stream's configuration is
+  not followed.
 - The menus, chapters and title lists of discs (IFO files, the BDMV folder) are not read.
 
 ### Styled and picture subtitles (M31)

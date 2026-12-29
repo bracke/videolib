@@ -20,6 +20,8 @@ package Videolib_Fixtures.MPEG is
    --  @field Later_PID The identifier from unit Changes_At on.
    --  @field Changes_At The unit before which the map changes; 0 for never.
    --  @field Scrambled Whether its packets are marked as scrambled.
+   --  @field Extension The stream_id_extension of its packets; 0 for none. 16#76#, the AC-3 packets
+   --  inside a TrueHD stream, leaves it out of the map.
    type Stream is record
       Program    : Positive := 1;
       PID        : Positive := 16#100#;
@@ -29,6 +31,7 @@ package Videolib_Fixtures.MPEG is
       Later_PID  : Positive := 16#100#;
       Changes_At : Natural := 0;
       Scrambled  : Boolean := False;
+      Extension  : Natural := 0;
    end record;
    type Stream_List is array (Positive range <>) of Stream;
 

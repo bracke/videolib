@@ -150,6 +150,7 @@ begin
    Downloaded_Corpus (External.Streams_Directory, External.MPEG2_Base_URL, External.Recording_Files);
    Downloaded_Corpus (External.DTS_Directory, External.DTS_Base_URL, External.DTS_Files);
    Downloaded_Corpus (External.DTS_Directory, External.DTS_HD_Base_URL, External.DTS_HD_Files);
+   Downloaded_Corpus (External.MLP_Directory, External.MLP_Base_URL, External.MLP_Files);
    if Failures > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    end if;

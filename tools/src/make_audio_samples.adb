@@ -143,8 +143,11 @@ procedure Make_Audio_Samples is
             --  For the sound alone: it would change how QuickTime names raw video.
             Add ("-strict:a"); Add ("-2");
             Add ("-b:a"); Add (if Item.Channels = 6 then "768k" else "384k");
-         when Audio.DTS_Express_Codec =>
+         when Audio.DTS_Express_Codec | Audio.MLP_Codec =>
             Add ("-strict:a"); Add ("-2");
+         when Audio.TrueHD_Codec =>
+            --  For the MP4 writer too.
+            Add ("-strict"); Add ("-2");
          when Audio.MP3_Codec | Audio.MP2_Codec =>
             Add ("-b:a"); Add (if Item.Rate < 32_000 then "48k" elsif Item.Channels = 1 then "96k" else "128k");
          when Audio.Speex_Codec =>

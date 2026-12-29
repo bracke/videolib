@@ -29,11 +29,12 @@ package Videolib.Internal.MPEG_Units is
    --  @enum LATM_Sound AAC frames in LATM.
    --  @enum AC3_Sound AC-3 or Enhanced AC-3 frames, with their dependent substreams.
    --  @enum DTS_Sound DTS frames, with their extension substreams.
+   --  @enum MLP_Sound Access units of MLP or Dolby TrueHD.
    --  @enum Disc_PCM Samples as DVDs have them: 20 and 24 bits in groups of two samples.
    --  @enum Blu_Ray_PCM Samples as Blu-ray discs have them.
    type Stream_Form is
      (Whole_Packets, MPEG_Video, MPEG4_Video, AVC_Video, MPEG_Sound, ADTS_Sound, LATM_Sound, AC3_Sound, DTS_Sound,
-      Disc_PCM, Blu_Ray_PCM);
+      MLP_Sound, Disc_PCM, Blu_Ray_PCM);
 
    subtype Video_Form is Stream_Form range MPEG_Video .. AVC_Video;
    subtype Sound_Form is Stream_Form range MPEG_Sound .. Blu_Ray_PCM;
@@ -295,8 +296,9 @@ private
       Time_From   : Tick := 0;
       Samples     : Natural_64 := 0;
       Keep_Header : Boolean := False;
-      Lone_Rate   : Natural := 0;       --  the clock and length of DTS frames without a core, once told
+      Lone_Rate   : Natural := 0;       --  the clock and length of frames that do not all tell them, once told
       Lone_Length : Natural := 0;
+      Streams     : Natural := 0;       --  the substreams of MLP and TrueHD, once told
       Mux         : LATM.Mux_Config;
       PCM         : PCM_Shape;
    end record;

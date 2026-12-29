@@ -1475,6 +1475,14 @@ package Videolib_Fixtures.External is
    DTS_HD_Files : constant Corpus_Files :=
      [1 => (new String'("master_audio_7.1_24bit.dts"), "de2c322ffdf8849498855e21e2c44cdb")];
 
+   --  Bare streams of Dolby TrueHD and MLP from FFmpeg's test suite.
+   MLP_Base_URL  : constant String := "https://fate-suite.ffmpeg.org/lossless-audio/";
+   MLP_Directory : constant String := "mlp-samples";
+
+   MLP_Files : constant Corpus_Files :=
+     [(new String'("truehd_5.1.raw"), "d03ed3672323390e09cfc186184ae6d3"),
+      (new String'("luckynight-partial.mlp"), "b90ae9a7e43cf772b77c930dd9c595cb")];
+
    --  Check one file of a corpus.
    --  @param Directory The directory holding the file.
    --  @param File The expected file.

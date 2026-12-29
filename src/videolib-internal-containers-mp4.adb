@@ -5,7 +5,7 @@ with Videolib.Frames;
 with Videolib.Pixel_Formats;
 with Videolib.Sources;
 with Videolib.Tracks;
-with Videolib.Internal.DTS_Streams;
+with Videolib.Internal.Sound_Streams;
 with Videolib.Internal.Video_Tags;
 with Videolib.Internal.Packet_Bridge;
 
@@ -1685,6 +1685,17 @@ package body Videolib.Internal.Containers.MP4 is
                   Track.Codec := EAC3;
                elsif Format in "dtsc" | "dtsh" | "dtsl" | "dtse" then
                   Track.Codec := DTS;
+               elsif Format = "mlpa" then
+                  --  Its rate has all 32 bits, but some write it like others.
+                  Track.Codec := TrueHD;
+                  A.Sample_Rate := BE (Data, 32, 4);
+                  if A.Sample_Rate >= 65_536 * 8_000 then
+                     A.Sample_Rate := A.Sample_Rate / 65_536;
+                  end if;
+                  A.Rate_Known := A.Sample_Rate in 8_000 .. 768_000;
+                  if not A.Rate_Known then
+                     A.Sample_Rate := 0;
+                  end if;
                elsif Format = "alac" then
                   Track.Codec := ALAC;
                elsif Format in ".mp3" | "ms" & Character'Val (0) & Character'Val (16#55#) then
@@ -2227,7 +2238,7 @@ package body Videolib.Internal.Containers.MP4 is
             end if;
          end if;
 
-         if Track.Codec in AAC | AC3 | EAC3 | DTS | MP2 | MP3 | AMR_NB | AMR_WB and then P.Scale > 0 then
+         if Track.Codec in AAC | AC3 | EAC3 | DTS | TrueHD | MP2 | MP3 | AMR_NB | AMR_WB and then P.Scale > 0 then
             declare
                --  The 16 bits of a sample entry leave out rates from 65536 Hz on; the time scale of such a track is its
                --  rate.
@@ -2236,7 +2247,7 @@ package body Videolib.Internal.Containers.MP4 is
                   else P.Scale);
                Frames : constant Natural_64 :=
                  (case Track.Codec is
-                     when AAC | DTS | AMR_NB | AMR_WB =>
+                     when AAC | DTS | TrueHD | AMR_NB | AMR_WB =>
                        Natural_64 (Audio_Lead.Packet_Samples (Track)) * Natural_64 (Audio_Lead.History (Track)),
                      when MP2 => 1_152,
                      when MP3 => 3 * 1_152,
@@ -2572,18 +2583,21 @@ package body Videolib.Internal.Containers.MP4 is
          end if;
       end Open_Fragments;
 
-      --  A DTS track's sample entry often states a channel count that is not the stream's, and nothing audiolib could
-      --  read instead: the first frame becomes the codec private data, when it is one, and tells the rate and channels.
-      procedure Read_DTS_Headers (Result : out Status_Code) is
-         Largest_DTS_Frame : constant := 65_536;
+      --  The sample entry of a DTS or TrueHD track often states a channel count that is not the stream's, and nothing
+      --  audiolib could read instead: the first frame becomes the codec private data, when it is one, and tells the
+      --  rate and channels.
+      procedure Read_Sound_Headers (Result : out Status_Code) is
+         Largest_Frame : constant := 65_536;
          Size   : Natural_64;
       begin
          Result := Ok;
          for I in 1 .. Natural (D.Tracks.Length) loop
-            if Info.Tracks (I).Codec = DTS and then D.Tracks (I).Active and then D.Tracks (I).Next.Sample = 0 then
+            if Info.Tracks (I).Codec in DTS | TrueHD and then D.Tracks (I).Active
+              and then D.Tracks (I).Next.Sample = 0
+            then
                Sample_Size (Env, D.Tracks (I).all, 0, Size, Result);
                if Result = Ok and then Size > 0
-                 and then Size <= Natural_64'Min (Largest_DTS_Frame, Natural_64 (Env.Bounds.Max_Metadata_Field))
+                 and then Size <= Natural_64'Min (Largest_Frame, Natural_64 (Env.Bounds.Max_Metadata_Field))
                  and then Media_Holds (D, D.Tracks (I).Next.Offset, Size)
                then
                   declare
@@ -2592,7 +2606,7 @@ package body Videolib.Internal.Containers.MP4 is
                   begin
                      Read_Exact (Env, D.Tracks (I).Next.Offset, Frame, Result);
                      if Result = Ok then
-                        DTS_Streams.Learn (Frame, Rate, Channels);
+                        Sound_Streams.Learn (Info.Tracks (I).Codec, Frame, Rate, Channels);
                         if Rate > 0 then
                            Set_Private (Info.Tracks (I), Frame, 0, Frame'Last);
                            Info.Tracks (I).Audio.Rate_Known := True;
@@ -2610,7 +2624,7 @@ package body Videolib.Internal.Containers.MP4 is
                end if;
             end if;
          end loop;
-      end Read_DTS_Headers;
+      end Read_Sound_Headers;
    begin
       Info := (others => <>);
       Release_Tracks (D);
@@ -2726,7 +2740,7 @@ package body Videolib.Internal.Containers.MP4 is
          end if;
       end if;
       if Seekable then
-         Read_DTS_Headers (Status);
+         Read_Sound_Headers (Status);
          if Status /= Ok then
             Release_Tracks (D);
             Info.Tracks.Clear;

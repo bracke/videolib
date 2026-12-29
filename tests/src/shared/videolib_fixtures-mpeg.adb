@@ -4,6 +4,9 @@ package body Videolib_Fixtures.MPEG is
 
    Wrap : constant := 2 ** 33;
 
+   --  The stream_id_extension of the AC-3 packets inside a TrueHD stream.
+   Embedded : constant := 16#76#;
+
    --  A 33-bit time in 5 bytes with the marker bits; Mark is the first half byte (2.4.3.7).
    procedure Put_Time (B : in out Builder; Mark : Natural; Time : Ticks) is
       T : constant Natural := Natural ((Time mod Wrap) / 2 ** 30);
@@ -15,23 +18,31 @@ package body Videolib_Fixtures.MPEG is
    end Put_Time;
 
    --  The header of a PES packet with Size bytes of data; Size 0 leaves the length open.
-   function PES_Header (Item : Unit; Stream_Id, Size : Natural; First, Scrambled : Boolean) return Builder is
+   function PES_Header (Item : Unit; Stream_Id, Size : Natural; First, Scrambled : Boolean; Extension : Natural := 0)
+      return Builder
+   is
       B     : Builder;
       Timed : constant Boolean := First and then Item.PTS /= No_Time;
       Both  : constant Boolean := Timed and then Item.DTS not in No_Time | Item.PTS;
-      Extra : constant Natural := (if Both then 10 elsif Timed then 5 else 0);
+      Extra : constant Natural := (if Both then 10 elsif Timed then 5 else 0)
+        + (if Extension > 0 then 3 else 0);
    begin
       B.U24_BE (1);
       B.U8 (Stream_Id);
       B.U16_BE (if Size = 0 then 0 else Size + 3 + Extra);
       B.U8 (if Scrambled then 16#90# else 16#80#);
-      B.U8 (if Both then 16#C0# elsif Timed then 16#80# else 0);
+      B.U8 ((if Both then 16#C0# elsif Timed then 16#80# else 0) + Boolean'Pos (Extension > 0));
       B.U8 (Extra);
       if Timed then
          Put_Time (B, (if Both then 3 else 2), Item.PTS);
       end if;
       if Both then
          Put_Time (B, 1, Item.DTS);
+      end if;
+      if Extension > 0 then
+         B.U8 (16#0F#);
+         B.U8 (16#81#);
+         B.U8 (Extension);
       end if;
       return B;
    end PES_Header;
@@ -141,7 +152,7 @@ package body Videolib_Fixtures.MPEG is
                Version : Natural := 0;
             begin
                for S of Streams loop
-                  if S.Program = P then
+                  if S.Program = P and then S.Extension /= Embedded then
                      Clock := (if Clock = 0 then PID_Of (S, Number) else Clock);
                      Version := Version + Boolean'Pos (S.Changes_At in 1 .. Number);
                      List.U8 (S.Kind);
@@ -186,7 +197,7 @@ package body Videolib_Fixtures.MPEG is
             end if;
             Bytes.Append (PES_Header (Item, S.Stream_Id, 0, True, False));
             if S.Stream_Id not in 16#E0# .. 16#EF# then
-               Bytes := PES_Header (Item, S.Stream_Id, Natural (Item.Data.Length), True, False);
+               Bytes := PES_Header (Item, S.Stream_Id, Natural (Item.Data.Length), True, False, S.Extension);
             end if;
             Bytes.Data.Append_Vector (Item.Data);
             while Next < Bytes.Length loop
@@ -209,6 +220,8 @@ package body Videolib_Fixtures.MPEG is
             Size  : Natural;
             High  : Natural;
             Head  : Builder;
+            --  The header of the substream: one byte more for the TrueHD of HD DVDs.
+            Extra : constant Natural := (if S.Sub_Id = 0 then 0 elsif S.Sub_Id in 16#B0# .. 16#BF# then 5 else 4);
          begin
             if Item.DTS /= No_Time or else Item.PTS /= No_Time then
                Clock := (if Item.DTS /= No_Time then Item.DTS else Item.PTS) + Wrap - 9_000;
@@ -225,13 +238,16 @@ package body Videolib_Fixtures.MPEG is
                Result.U8 (1);
                Result.U24_BE (4 * 25_200 + 3);
                Result.U8 (16#F8#);
-               Size := Natural'Min (Natural (Item.Data.Length) - Next, 2_010 - (if S.Sub_Id > 0 then 4 else 0));
-               Head := PES_Header (Item, S.Stream_Id, Size + (if S.Sub_Id > 0 then 4 else 0), Next = 0, S.Scrambled);
+               Size := Natural'Min (Natural (Item.Data.Length) - Next, 2_010 - Extra);
+               Head := PES_Header (Item, S.Stream_Id, Size + Extra, Next = 0, S.Scrambled);
                if S.Sub_Id > 0 then
                   --  The substream, the frames that start here, and where the first one does.
                   Head.U8 (S.Sub_Id);
                   Head.U8 (Boolean'Pos (Next = 0));
                   Head.U16_BE (Boolean'Pos (Next = 0));
+                  if Extra = 5 then
+                     Head.U8 (0);
+                  end if;
                end if;
                Result.Append (Head);
                for K in Next .. Next + Size - 1 loop

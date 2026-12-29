@@ -73,6 +73,7 @@ package Videolib.Internal.Containers.MPEG_Walkers is
    --  @field Form How it is divided.
    --  @field Form_Known Whether Form is settled; else it is found out from the first bytes.
    --  @field Extension Only packets with this stream_id_extension belong to it; 0 for all.
+   --  @field Left_Out Packets with this stream_id_extension do not belong to it; 0 for none.
    --  @field Language ISO 639-2 code, or blanks.
    --  @field Scrambled Whether scrambled packets were seen.
    --  @field Setup The configuration that its first pictures told.
@@ -86,6 +87,7 @@ package Videolib.Internal.Containers.MPEG_Walkers is
       Form        : MPEG_Units.Stream_Form := MPEG_Units.Whole_Packets;
       Form_Known  : Boolean := True;
       Extension   : Natural := 0;
+      Left_Out    : Natural := 0;
       Language    : String (1 .. 3) := "   ";
       Scrambled   : Boolean := False;
       Setup       : Videolib.Tracks.Byte_Vectors.Vector;

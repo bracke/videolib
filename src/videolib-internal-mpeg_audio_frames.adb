@@ -2,6 +2,8 @@ with Ada.Streams;
 
 package body Videolib.Internal.MPEG_Audio_Frames is
 
+   use type Byte;
+
    use type Ada.Streams.Stream_Element_Offset;
 
    type Rate_List is array (Natural range <>) of Natural;
@@ -29,7 +31,7 @@ package body Videolib.Internal.MPEG_Audio_Frames is
      [0, 8_000, 16_000, 32_000, 0, 0, 11_025, 22_050, 44_100, 0, 0, 12_000, 24_000, 48_000, 0, 0];
    DTS_Channels : constant Rate_List (0 .. 15) := [1, 2, 2, 2, 2, 3, 3, 4, 4, 5, 6, 6, 6, 7, 8, 8];
 
-   function Read_Frame (Format : Frame_Format; Data : Byte_Array) return Frame_Shape is
+   function Read_Frame (Format : Frame_Format; Data : Byte_Array; Streams : Natural := 0) return Frame_Shape is
 
       function B (Index : Natural) return Natural is (Natural (Data (Data'First + Byte_Offset (Index))));
 
@@ -180,6 +182,57 @@ package body Videolib.Internal.MPEG_Audio_Frames is
          Result.Valid := True;
          return Result;
       end DTS_Frame;
+
+      --  An access unit: four bits of parity and its length in 16-bit words, its time, then a major sync in some, then
+      --  a directory with the end of each substream.
+      function MLP_Unit return Frame_Shape is
+         Result : Frame_Shape;
+         Major  : constant Boolean :=
+           B (4) = 16#F8# and then B (5) = 16#72# and then B (6) = 16#6F# and then B (7) in 16#BA# | 16#BB#;
+         Code   : Natural;
+         Parity : Byte := 0;
+         Place  : Natural := 0;
+         Long   : Boolean := True;
+      begin
+         Result.Bytes := 2 * (256 * (B (0) mod 16) + B (1));
+         if Result.Bytes < 6 then
+            return None;
+         elsif Major then
+            if Data'Length < 21 or else Result.Bytes < 32 or else B (12) /= 16#B7# or else B (13) /= 16#52# then
+               return None;
+            end if;
+            Result.Codec := (if B (7) = 16#BA# then TrueHD else MLP);
+            Code := (if B (7) = 16#BA# then B (8) else B (9)) / 16;
+            if Code mod 8 > 2 then
+               return None;
+            end if;
+            Result.Rate := (if Code >= 8 then 44_100 else 48_000) * 2 ** (Code mod 8);
+            Result.Samples := 40 * 2 ** (Code mod 8);
+            Result.Streams := B (20) / 16;
+            Result.Valid := Result.Streams > 0;
+            return Result;
+         elsif Streams = 0 then
+            return None;
+         end if;
+         for Part in 0 .. Streams loop
+            --  The first four bytes, then two for each substream, or four when the first bit says so.
+            if Place + 2 > Data'Length then
+               return None;
+            end if;
+            if Part > 0 then
+               Long := B (Place) >= 128;
+            end if;
+            for K in 1 .. (if Long then 4 else 2) loop
+               if Place >= Data'Length then
+                  return None;
+               end if;
+               Parity := Parity xor Byte (B (Place));
+               Place := Place + 1;
+            end loop;
+         end loop;
+         Result.Valid := (Parity / 16 xor Parity mod 16) = 15 and then Result.Bytes >= Place;
+         return Result;
+      end MLP_Unit;
    begin
       if Data'Length < Least_Bytes (Format) then
          return None;
@@ -188,7 +241,8 @@ package body Videolib.Internal.MPEG_Audio_Frames is
                  when MPEG_Audio => MPEG_Frame,
                  when ADTS       => ADTS_Frame,
                  when AC3        => AC3_Frame,
-                 when DTS        => DTS_Frame);
+                 when DTS        => DTS_Frame,
+                 when MLP_Units  => MLP_Unit);
    end Read_Frame;
 
    function Extension_Bytes (Data : Byte_Array) return Natural is

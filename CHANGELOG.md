@@ -11,6 +11,8 @@
 - DTS plays in full where only its core did: DTS-ES (6.1 and 7.1), DTS 96/24, DTS-HD High Resolution, DTS-HD Master Audio
   bit for bit, and DTS Express, which was refused, in Matroska, MP4, QuickTime, AVI, transport and program streams. A
   track's rate and channels are those of the whole stream.
+- Dolby TrueHD plays bit for bit from Matroska, MP4, Blu-ray transport streams and HD DVD program streams, and MLP from
+  Matroska. Of a TrueHD track of a Blu-ray disc the AC-3 frames for older players were heard before.
 - An AVI sound packet followed by chunks without data lasts until the next one with data, so a seek no longer passes over
   it.
 - AMR and AMR-WB sound in 3GP, MP4, QuickTime, AVI and Matroska (`Codec_Id` values `AMR_NB`, `AMR_WB`).

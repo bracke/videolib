@@ -34,6 +34,8 @@ package body Videolib.Capabilities is
       (Matroska, MP2, Verified), (Matroska, MP1, Verified), (AVI, MP3, Verified),
       (AVI, MP2, Verified), (AVI, AC3, Verified), (AVI, AAC, Verified),
       (AVI, DTS, Verified), (MP4, DTS, Verified), (QuickTime, DTS, Verified), (Matroska, DTS, Verified),
+      (MP4, TrueHD, Verified), (Matroska, TrueHD, Verified), (MPEG_TS, TrueHD, Verified), (MPEG_PS, TrueHD, Verified),
+      (Matroska, MLP, Verified),
       (AVI, ADPCM, Verified), (QuickTime, ADPCM, Verified), (Matroska, ADPCM, Verified),
       (AVI, AVC, AVC_Level), (Matroska, AVC, AVC_Level), (MP4, AVC, AVC_Level), (QuickTime, AVC, AVC_Level),
       (AVI, MPEG4_Part2, Verified), (Matroska, MPEG4_Part2, Verified), (MP4, MPEG4_Part2, Verified),
@@ -192,6 +194,12 @@ package body Videolib.Capabilities is
                  elsif Kind = MPEG_TS then "stream types 0x82, 0x85, 0x86, 0x8A, 0x06"
                  elsif Kind = MPEG_PS then "private stream 1"
                  else "dtsc, dtsh, dtsl and dtse, or mp4a with a DTS object type"),
+            when TrueHD =>
+              "Dolby TrueHD via audiolib: 24 bits, 44.1 to 192 kHz, 1 to 8 channels, lossless; "
+              & (case Kind is when Matroska => "A_TRUEHD", when MPEG_TS => "stream type 0x83 of Blu-ray discs",
+                    when MPEG_PS => "private stream 1 of HD DVDs", when others => "mlpa"),
+            when MLP =>
+              "MLP via audiolib: 16, 20 and 24 bits, 44.1 to 192 kHz, 1 to 6 channels, lossless; A_MLP",
             when ALAC =>
               "ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; "
               & (if Kind = Matroska then "A_ALAC" else "alac with its magic cookie"),

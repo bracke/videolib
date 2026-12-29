@@ -190,7 +190,7 @@ package body Videolib.Internal.Containers.MPEG is
          return 0;
       end if;
       Needs := Lead_Of (Track.Codec, Track.Audio.Sample_Rate, Track.Audio.Channels = 1, History => History (Track));
-      Samples := (if Track.Codec in AAC | DTS then Natural_64 (Packet_Samples (Track)) else 1_536);
+      Samples := (if Track.Codec in AAC | DTS | TrueHD | MLP then Natural_64 (Packet_Samples (Track)) else 1_536);
       --  One more for the packet that the target lies in, and some for the bytes an MP3 frame refers back to.
       return Tick
         ((Natural_64 (Needs.Packets) + 1 + (if Needs.Bytes > 0 then 9 else 0)) * Samples * Clock_Rate
@@ -238,7 +238,7 @@ package body Videolib.Internal.Containers.MPEG is
       Track.Time_Base := Time_Base;
       Track.Encrypted := Stream.Scrambled and then not Shape.Known;
       Track.Support := Ok;
-      if Byte_Count (Shape.Setup.Length) > Env.Bounds.Max_Metadata_Field and then Shape.Codec = DTS then
+      if Byte_Count (Shape.Setup.Length) > Env.Bounds.Max_Metadata_Field and then Shape.Codec in DTS | TrueHD | MLP then
          --  Its first frame, which the first packet brings again.
          Track.Codec_Private.Clear;
       elsif Byte_Count (Shape.Setup.Length) > Env.Bounds.Max_Metadata_Field then

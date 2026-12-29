@@ -57,6 +57,8 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum Vorbis_Codec Vorbis (libvorbis).
    --  @enum DTS_Codec DTS (FFmpeg's encoder).
    --  @enum DTS_Express_Codec DTS Express, the frames of Express_Source as they are: FFmpeg has no encoder.
+   --  @enum TrueHD_Codec Dolby TrueHD of 16-bit sound.
+   --  @enum MLP_Codec MLP, 16-bit.
    --  @enum TTA_Codec TTA, 16-bit.
    --  @enum WavPack_Codec WavPack, 16-bit.
    --  @enum Speex_Codec Speex (libspeex).
@@ -76,7 +78,8 @@ package Videolib_Fixtures.Audio_Interop is
      (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_BD, PCM_DVD, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE,
       PCM_A_Law, PCM_Mu_Law, FLAC_Codec, Opus_Codec,
       Vorbis_Codec, AAC_Codec, AAC_Main_Codec, AAC_LTP_Codec, HE_AAC_Codec, HE_AAC_V2_Codec, AC3_Codec, EAC3_Codec,
-      DTS_Codec, DTS_Express_Codec, ALAC_Codec, TTA_Codec, WavPack_Codec, Speex_Codec, AMR_Codec, AMR_WB_Codec,
+      DTS_Codec, DTS_Express_Codec, TrueHD_Codec, MLP_Codec, ALAC_Codec,
+      TTA_Codec, WavPack_Codec, Speex_Codec, AMR_Codec, AMR_WB_Codec,
       MP3_Codec, MP2_Codec, ADPCM_MS, ADPCM_DVI, ADPCM_QT);
 
    subtype Companded is Encoding range PCM_A_Law .. PCM_Mu_Law;

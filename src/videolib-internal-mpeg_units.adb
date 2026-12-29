@@ -2,7 +2,7 @@ with Ada.Streams;
 with Ada.Unchecked_Deallocation;
 with Videolib.Internal.Codecs.MPEG4_Bits;
 with Videolib.Internal.Codecs.MPEG4_Headers;
-with Videolib.Internal.DTS_Streams;
+with Videolib.Internal.Sound_Streams;
 with Videolib.Internal.MPEG_Audio_Frames;
 
 package body Videolib.Internal.MPEG_Units is
@@ -83,6 +83,7 @@ package body Videolib.Internal.MPEG_Units is
       Item.Count := 0;
       Item.Count_From := 0;
       Item.Locked := False;
+      Item.Streams := 0;
       Item.Time_Known := False;
       Item.Samples := 0;
       Item.Keep_Header := False;
@@ -187,6 +188,7 @@ package body Videolib.Internal.MPEG_Units is
       Item.Anchor := False;
       Item.Anchor_Held := False;
       Item.Locked := False;
+      Item.Streams := 0;
       Item.Time_Known := False;
       Item.Broken := True;
       Item.Wait_Key := Item.Form in Video_Form and then not Item.Quiet;
@@ -874,15 +876,19 @@ package body Videolib.Internal.MPEG_Units is
       Format : constant Frames.Frame_Format :=
         (case Item.Form is
             when MPEG_Sound => Frames.MPEG_Audio, when ADTS_Sound => Frames.ADTS, when AC3_Sound => Frames.AC3,
+            when MLP_Sound  => Frames.MLP_Units,
             when others     => Frames.DTS);
-      Least  : constant Positive := Frames.Least_Bytes (Format);
+      --  Units of MLP can be shorter than what tells them from chance; at the end the rest has to do.
+      Least  : constant Positive :=
+        (if Item.Form = MLP_Sound and then not Final then Frames.Header_Bytes else Frames.Least_Bytes (Format));
 
       function Shape_At (P : Place) return Frames.Frame_Shape is
-        (Frames.Read_Frame (Format, Bytes_At (Item, P, Frames.Header_Bytes)));
+        (Frames.Read_Frame (Format, Bytes_At (Item, P, Frames.Header_Bytes), Item.Streams));
 
       --  Whether a second header is of the same stream.
       function Same (Left, Right : Frames.Frame_Shape) return Boolean is
-        (Right.Valid and then Left.Codec = Right.Codec and then Left.Lone = Right.Lone
+        (if Item.Form = MLP_Sound then Right.Valid
+         else Right.Valid and then Left.Codec = Right.Codec and then Left.Lone = Right.Lone
          and then (Left.Rate = Right.Rate or else (Left.Lone and then (Left.Rate <= 1 or else Right.Rate = 0))));
 
       procedure Describe (Frame : Frames.Frame_Shape; First, Stop : Place) is
@@ -907,13 +913,14 @@ package body Videolib.Internal.MPEG_Units is
             when MP3  => S.Tag := To_Unbounded_String ("A_MPEG/L3");
             when AC3  => S.Tag := To_Unbounded_String ("A_AC3");
             when EAC3 => S.Tag := To_Unbounded_String ("A_EAC3");
-            when DTS  =>
-               S.Tag := To_Unbounded_String ("A_DTS");
+            when DTS | TrueHD | MLP =>
+               S.Tag := To_Unbounded_String
+                 (case Frame.Codec is when DTS => "A_DTS", when MLP => "A_MLP", when others => "A_TRUEHD");
                declare
                   Data           : constant Byte_Array := Bytes_At (Item, First, Positive (Stop - First));
                   Rate, Channels : Natural;
                begin
-                  Videolib.Internal.DTS_Streams.Learn (Data, Rate, Channels);
+                  Videolib.Internal.Sound_Streams.Learn (Frame.Codec, Data, Rate, Channels);
                   if Rate > 0 then
                      S.Sample_Rate := Rate;
                      S.Channels := Channels;
@@ -955,10 +962,14 @@ package body Videolib.Internal.MPEG_Units is
          if not Frame.Valid then
             Item.Damaged := Item.Damaged or else Item.Locked;
             Item.Locked := False;
+            Item.Streams := 0;
             Item.Head := First + 1;
             goto Continue;
          end if;
-         if Frame.Lone then
+         if Frame.Streams > 0 then
+            Item.Streams := Frame.Streams;
+         end if;
+         if Frame.Lone or else Item.Form = MLP_Sound then
             if Frame.Rate > 0 then
                Item.Lone_Rate := Frame.Rate;
                Item.Lone_Length := Frame.Samples;
@@ -1030,6 +1041,7 @@ package body Videolib.Internal.MPEG_Units is
          end if;
          if not Item.Locked and then Stop + Place (Least) <= Item.Fill and then not Same (Frame, Shape_At (Stop)) then
             --  A chance likeness.
+            Item.Streams := 0;
             Item.Head := First + 1;
             goto Continue;
          end if;
