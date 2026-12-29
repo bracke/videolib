@@ -30,6 +30,9 @@ package Videolib.Internal.MPEG_Audio_Frames is
    --  @field Blocks Raw data blocks (ADTS).
    --  @field Setup The AudioSpecificConfig equal to an ADTS header.
    --  @field Dependent Whether the frame extends the one before it (a dependent substream of Enhanced AC-3).
+   --  @field Lone Whether it is a DTS extension substream, which can be a frame of its own: DTS Express and some
+   --  lossless streams have no core. Channels is 0 then, and Rate, that of the clock its Samples are counted in, may be
+   --  0 too.
    type Frame_Shape is record
       Valid     : Boolean := False;
       Codec     : Codec_Id := Unknown_Codec;
@@ -41,6 +44,7 @@ package Videolib.Internal.MPEG_Audio_Frames is
       Blocks    : Positive := 1;
       Setup     : Byte_Array (1 .. 2) := [others => 0];
       Dependent : Boolean := False;
+      Lone      : Boolean := False;
    end record;
 
    --  Read the header at the start of Data.
@@ -53,5 +57,10 @@ package Videolib.Internal.MPEG_Audio_Frames is
    --  @param Data At least 10 bytes.
    --  @return Its length in bytes; 0 when none starts here.
    function Extension_Bytes (Data : Byte_Array) return Natural;
+
+   --  The number of that substream: those of one frame count up.
+   --  @param Data At least 6 bytes of a substream.
+   --  @return Its number.
+   function Extension_Index (Data : Byte_Array) return Natural;
 
 end Videolib.Internal.MPEG_Audio_Frames;

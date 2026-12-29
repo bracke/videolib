@@ -157,6 +157,9 @@ package body Videolib.Internal.Containers.AVI is
    procedure Clear_Entries (D : in out AVI_Demuxer) is
    begin
       D.Entries.Clear;
+      for S of D.Streams loop
+         S.Latest := 0;
+      end loop;
       if D.Charged > 0 then
          Memory_Budget.Release (D.Account, D.Charged);
          D.Charged := 0;
@@ -183,6 +186,21 @@ package body Videolib.Internal.Containers.AVI is
          return;
       end if;
       D.Charged := D.Charged + Entry_Charge;
+      if D.Streams (Item.Stream).Kind = Audio_Stream then
+         --  Chunks without data, which are not listed, prolong the one before them.
+         declare
+            Latest : Natural renames D.Streams (Item.Stream).Latest;
+         begin
+            if Latest > 0 then
+               declare
+                  Before : Chunk_Entry renames D.Entries (Latest - 1);
+               begin
+                  Before.Duration := Tick'Max (Before.Duration, Item.Time - Before.Time);
+               end;
+            end if;
+            Latest := Natural (D.Entries.Length) + 1;
+         end;
+      end if;
       D.Entries.Append (Item);
       Added := True;
    end Add_Entry;

@@ -74,11 +74,16 @@ procedure Make_Audio_Samples is
       Add ("-f"); Add ("rawvideo"); Add ("-pix_fmt"); Add ("yuv420p");
       Add ("-s"); Add (Image (Interop.Width) & "x" & Image (Interop.Height)); Add ("-r"); Add ("10");
       Add ("-i"); Add (Video);
-      Add ("-f"); Add ("s16le"); Add ("-ar"); Add (Image (Item.Rate)); Add ("-ac"); Add (Image (Item.Channels));
-      if Item.Channels = 6 then
-         Add ("-ch_layout"); Add ("5.1");
+      if Item.Audio = Audio.DTS_Express_Codec then
+         Add ("-f"); Add ("dts");
+         Add ("-i"); Add (Videolib_Tool_Support.Root & "/" & Audio.Directory & "/" & Audio.Express_Source);
+      else
+         Add ("-f"); Add ("s16le"); Add ("-ar"); Add (Image (Item.Rate)); Add ("-ac"); Add (Image (Item.Channels));
+         if Item.Channels = 6 then
+            Add ("-ch_layout"); Add ("5.1");
+         end if;
+         Add ("-i"); Add (Sound);
       end if;
-      Add ("-i"); Add (Sound);
       Add ("-map"); Add ("0:v"); Add ("-map"); Add ("1:a"); Add ("-threads"); Add ("1");
       case Item.Box is
          when Audio.Matroska_File =>
@@ -138,6 +143,8 @@ procedure Make_Audio_Samples is
             --  For the sound alone: it would change how QuickTime names raw video.
             Add ("-strict:a"); Add ("-2");
             Add ("-b:a"); Add (if Item.Channels = 6 then "768k" else "384k");
+         when Audio.DTS_Express_Codec =>
+            Add ("-strict:a"); Add ("-2");
          when Audio.MP3_Codec | Audio.MP2_Codec =>
             Add ("-b:a"); Add (if Item.Rate < 32_000 then "48k" elsif Item.Channels = 1 then "96k" else "128k");
          when Audio.Speex_Codec =>
@@ -167,7 +174,8 @@ procedure Make_Audio_Samples is
       Ada.Directories.Delete_File (Video);
       Ada.Directories.Delete_File (Sound);
 
-      if Item.Oracle = Audio.Decoder_Output then
+      --  FFmpeg's window for DTS Express is not that of the specification (docs/TESTING.md): its output is made apart.
+      if Item.Oracle = Audio.Decoder_Output and then Item.Audio /= Audio.DTS_Express_Codec then
          Args.Clear;
          Add ("-hide_banner"); Add ("-loglevel"); Add ("error"); Add ("-y");
          Add ("-c:a"); Add (if Item.Audio = Audio.Opus_Codec then "libopus"
@@ -242,6 +250,7 @@ procedure Make_Audio_Samples is
    end Report;
 begin
    Ada.Directories.Create_Path (Target);
+   Report (Audio.Express_Source, Audio.Express_Digest);
    for Item of Audio.Cases loop
       if not Check
         and then (Ada.Command_Line.Argument_Count = 0

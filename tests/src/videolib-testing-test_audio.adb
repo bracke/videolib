@@ -26,8 +26,13 @@ with Videolib.Tracks;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
 with Videolib_Fixtures.Audio_Interop;
+with Videolib_Fixtures.AVI;
+with Videolib_Fixtures.External;
+with Videolib_Fixtures.JPEG;
 with Videolib_Fixtures.Matroska;
 with Videolib_Fixtures.Matroska_Set;
+with Videolib_Fixtures.MP4;
+with Videolib_Fixtures.MPEG;
 
 package body Videolib.Testing.Test_Audio is
 
@@ -102,7 +107,7 @@ package body Videolib.Testing.Test_Audio is
          when Audio.AAC_Encoding => AAC,
          when Audio.AC3_Codec => AC3,
          when Audio.EAC3_Codec => EAC3,
-         when Audio.DTS_Codec => DTS,
+         when Audio.DTS_Codec | Audio.DTS_Express_Codec => DTS,
          when Audio.ALAC_Codec => ALAC,
          when Audio.TTA_Codec => TTA,
          when Audio.WavPack_Codec => WavPack,
@@ -118,8 +123,8 @@ package body Videolib.Testing.Test_Audio is
 
    --  Whether each packet of the encoding overlaps the next one, so that a seek starts one packet earlier.
    function Overlaps (Item : Audio.Case_Info) return Boolean is
-     (Item.Audio in Audio.AAC_Encoding | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.DTS_Codec | Audio.MP3_Codec
-        | Audio.MP2_Codec | Audio.Speex_Codec | Audio.AMR_Codec | Audio.AMR_WB_Codec);
+     (Item.Audio in Audio.AAC_Encoding | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.DTS_Codec | Audio.DTS_Express_Codec
+        | Audio.MP3_Codec | Audio.MP2_Codec | Audio.Speex_Codec | Audio.AMR_Codec | Audio.AMR_WB_Codec);
 
    --  Decoded samples, channel-major, with the timeline of the packets that gave them.
    package Sample_Vectors is new Ada.Containers.Vectors (Natural, Long_Float);
@@ -1395,6 +1400,406 @@ package body Videolib.Testing.Test_Audio is
    end Long_Lead_In;
 
    ------------------------------------------------------------------------------------------------------------
+   --  M32-02 and M32-03: published DTS-HD streams in the containers
+
+   package External renames Videolib_Fixtures.External;
+   package Unit_Lists renames Videolib_Fixtures.MPEG.Unit_Vectors;
+
+   External_Path : constant String := "fixtures/external/" & External.DTS_Directory & "/";
+
+   --  One DTS frame of a stream, with its extension substreams.
+   type Piece is record
+      First, Last : Byte_Offset;
+   end record;
+   package Piece_Vectors is new Ada.Containers.Vectors (Positive, Piece);
+
+   --  The bare stream of a file: the content of its STRMDATA chunk when it is one of the DTS-HD encoder.
+   function Bare_Stream (File : Byte_Array) return Byte_Array is
+      Mark : constant String := "STRMDATA";
+      Size : Byte_Offset := 0;
+   begin
+      for P in File'First .. File'Last - 16 loop
+         exit when P > File'First + 4_096;
+         if (for all K in Mark'Range => File (P + Byte_Offset (K) - 1) = Character'Pos (Mark (K))) then
+            for B of File (P + 8 .. P + 15) loop
+               Size := Size * 256 + Byte_Offset (B);
+            end loop;
+            return File (P + 16 .. P + 15 + Size);
+         end if;
+      end loop;
+      return File;
+   end Bare_Stream;
+
+   --  The frames of a bare stream, no more than Most: the core, where there is one, with its substreams.
+   function Pieces_Of (Data : Byte_Array; Most : Positive) return Piece_Vectors.Vector is
+      At_Byte : Byte_Offset := Data'First;
+
+      function Bits (Skip, Count : Natural) return Natural is
+         Result : Natural := 0;
+      begin
+         for K in Skip .. Skip + Count - 1 loop
+            Result := 2 * Result + Natural (Data (At_Byte + Byte_Offset (K / 8))) / 2 ** (7 - K mod 8) mod 2;
+         end loop;
+         return Result;
+      end Bits;
+
+      Length : Byte_Offset;
+      Cored  : Boolean := False;
+   begin
+      return Result : Piece_Vectors.Vector do
+         while At_Byte + 10 <= Data'Last loop
+            if Data (At_Byte) = 16#7F# then
+               exit when Natural (Result.Length) = Most;
+               Length := Byte_Offset (Bits (46, 14)) + 1;
+               Cored := True;
+               Result.Append (Piece'(At_Byte, At_Byte + Length - 1));
+            else
+               exit when Data (At_Byte .. At_Byte + 3) /= [16#64#, 16#58#, 16#20#, 16#25#];
+               Length := Byte_Offset (if Bits (42, 1) = 0 then Bits (51, 16) else Bits (55, 20)) + 1;
+               if Cored or else Bits (40, 2) > 0 then
+                  Result (Result.Last).Last := At_Byte + Length - 1;
+               else
+                  exit when Natural (Result.Length) = Most;
+                  Result.Append (Piece'(At_Byte, At_Byte + Length - 1));
+               end if;
+            end if;
+            --  Padding brings the next frame to a multiple of four bytes.
+            At_Byte := At_Byte + Length;
+            while At_Byte <= Data'Last and then Data (At_Byte) = 0 loop
+               At_Byte := At_Byte + 1;
+            end loop;
+         end loop;
+      end return;
+   end Pieces_Of;
+
+   --  The containers a stream is wrapped in.
+   type Wrapper is (In_Matroska, In_MP4, In_MOV, In_AVI, In_Transport, In_Blu_Ray, In_DVD);
+
+   --  The size of the still picture beside the sound, and the picture.
+   Raw_Size : constant := 16;
+   Still    : constant Byte_Array := Videolib_Fixtures.JPEG.Picture (Raw_Size, Raw_Size, 0);
+
+   --  The pictures of an MPEG-2 stream, 25 a second, in the order of decoding with the times they are shown at.
+   function Scene_Units return Unit_Lists.Vector is
+      R : Readers.Reader;
+      P : Videolib.Packets.Packet;
+      S : Status_Code;
+      U : Videolib_Fixtures.MPEG.Unit;
+   begin
+      return Result : Unit_Lists.Vector do
+         Readers.Open_File (R, "fixtures/coded/es_mpeg2.m2v", Readers.Default_Options, Defaults, S);
+         Check_Status (S, Ok, "the pictures are opened");
+         loop
+            Readers.Next_Packet (R, P, S);
+            exit when S /= Ok;
+            U.Data.Clear;
+            for B of Videolib.Packets.Payload (P) loop
+               U.Data.Append (B);
+            end loop;
+            U.PTS := Videolib_Fixtures.MPEG.Ticks (Videolib.Packets.Info (P).PTS.Value);
+            Result.Append (U);
+         end loop;
+         Readers.Close (R);
+      end return;
+   end Scene_Units;
+
+   --  Data's frames as the second track of a file, beside pictures that last as long. Core is the length of a
+   --  frame in samples at 48 kHz.
+   function Wrapped
+     (Data : Byte_Array; Frames : Piece_Vectors.Vector; Core : Positive; Rate, Channels : Positive; Into : Wrapper)
+      return Byte_Array
+   is
+      subtype Builder is Videolib_Fixtures.Builder;
+
+      --  The length of a picture in containers other than MPEG's in ms.
+      Picture : constant := 100;
+
+      Sounds   : constant Natural := Natural (Frames.Length);
+      Pictures : constant Positive := Sounds * Core / 48 / Picture + 1;
+
+      function Sound (K : Positive) return Byte_Array is (Data (Frames (K).First .. Frames (K).Last));
+
+      function In_Boxes return Byte_Array is
+         package MP4 renames Videolib_Fixtures.MP4;
+         Movie  : MP4.Movie_Spec;
+         Video  : MP4.Track_Spec;
+         Audio  : MP4.Track_Spec;
+         Chosen : MP4.Sample;
+      begin
+         Movie.Brand := "qt  ";
+         if Into = In_MP4 then
+            Movie.Brand := "isom";
+         end if;
+         Video.Sample_Entry := MP4.Visual_Entry ("jpeg", Raw_Size, Raw_Size);
+         for K in 1 .. Pictures loop
+            Chosen.Data := MKV.From (Still);
+            Chosen.Duration := Picture;
+            Video.Samples.Append (Chosen);
+         end loop;
+         Audio.Handler := "soun";
+         Audio.Number := 2;
+         Audio.Timescale := Rate;
+         Audio.Sample_Entry := MP4.Sound_Entry ((if Into = In_MP4 then "dtsl" else "dtsh"), Channels, 16,
+                                                Positive'Min (Rate, 48_000));
+         for K in 1 .. Sounds loop
+            Chosen.Data := MKV.From (Sound (K));
+            Chosen.Duration := Core * (Rate / 48_000);
+            Audio.Samples.Append (Chosen);
+         end loop;
+         Movie.Tracks.Append (Video);
+         Movie.Tracks.Append (Audio);
+         return Videolib_Fixtures.To_Array (MP4.Build (Movie).File);
+      end In_Boxes;
+
+      function In_Clusters return Byte_Array is
+         use MKV;
+         use Videolib_Fixtures.Matroska_Set;
+         Blocks : Builder := UInt (Timestamp_Id, 0);
+         Next   : Natural := 0;
+      begin
+         for K in 0 .. Sounds - 1 loop
+            while Next * Picture <= K * Core / 48 loop
+               Blocks := Blocks & Simple (1, Next * Picture, Raw_Picture (0));
+               Next := Next + 1;
+            end loop;
+            Blocks := Blocks & Simple (2, (K * Core + 24) / 48, From (Sound (K + 1)));
+         end loop;
+         return Videolib_Fixtures.To_Array
+           (Wrap ("matroska",
+                  Basic_Info
+                  & Element
+                      (Tracks_Id,
+                       Element (Track_Entry_Id,
+                                UInt (Track_Number_Id, 1) & UInt (Track_UID_Id, 1) & UInt (Track_Type_Id, 1)
+                                & Str (Codec_Id_Id, "V_UNCOMPRESSED")
+                                & Element (Video_Id, UInt (Pixel_Width_Id, Raw_Width)
+                                                     & UInt (Pixel_Height_Id, Raw_Height)
+                                                     & Bin (Colour_Space_Id, [16#49#, 16#34#, 16#32#, 16#30#])))
+                       & Element (Track_Entry_Id,
+                                  UInt (Track_Number_Id, 2) & UInt (Track_UID_Id, 2) & UInt (Track_Type_Id, 2)
+                                  & Str (Codec_Id_Id, "A_DTS")
+                                  & Element (Audio_Id, Float_64 (Sampling_Id, Long_Float (Rate))
+                                                       & UInt (Channels_Id, Interfaces.Unsigned_64 (Channels)))))
+                  & Element (Cluster_Id, Blocks)));
+      end In_Clusters;
+
+      function In_Chunks return Byte_Array is
+         package AVI renames Videolib_Fixtures.AVI;
+         Chunks : AVI.Chunk_Vectors.Vector;
+         Next   : Natural := 0;
+      begin
+         for K in 0 .. Sounds - 1 loop
+            while Next * Picture <= K * Core / 48 loop
+               Chunks.Append (AVI.Chunk'(0, MKV.From (Still), True));
+               Next := Next + 1;
+            end loop;
+            Chunks.Append (AVI.Chunk'(1, MKV.From (Sound (K + 1)), True));
+         end loop;
+         return AVI.Build_Bytes
+           ([(Width => Raw_Size, Height => Raw_Size, Rate => 1_000 / Picture, others => <>),
+             (Kind => AVI.Audio, Scale => Core, Rate => 48_000, Format_Tag => 16#2001#, Channels => Channels,
+              Sample_Rate => Rate, Bits => 16, others => <>)],
+            Chunks, (others => <>));
+      end In_Chunks;
+
+      function In_Packets return Byte_Array is
+         package MPEG renames Videolib_Fixtures.MPEG;
+         Units  : Unit_Lists.Vector;
+         Scene  : constant Unit_Lists.Vector := Scene_Units;
+         One    : MPEG.Unit;
+         Passed : Natural := 0;
+
+         --  A second into the clock, so that no time is negative.
+         Origin : constant := 90_000;
+      begin
+         for K in 0 .. Sounds - 1 loop
+            while Passed * 3_600 <= K * Core * 90 / 48 loop
+               One := Scene (Passed mod Natural (Scene.Length) + 1);
+               --  Pictures in the order of decoding, whole groups repeated.
+               One.PTS := One.PTS + Origin
+                 + MPEG.Ticks (Passed / Natural (Scene.Length) * Natural (Scene.Length) * 3_600);
+               One.DTS := MPEG.Ticks (Origin + (Passed - 1) * 3_600);
+               Units.Append (One);
+               Passed := Passed + 1;
+            end loop;
+            One := (Source => 2, PTS => MPEG.Ticks (Origin + K * Core * 90 / 48), others => <>);
+            One.DTS := One.PTS;
+            for B of Sound (K + 1) loop
+               One.Data.Append (B);
+            end loop;
+            Units.Append (One);
+         end loop;
+         return
+           (case Into is
+               when In_DVD   =>
+                 MPEG.Packs ([(others => <>), (Stream_Id => 16#BD#, Sub_Id => 16#88#, others => <>)], Units),
+               when others   =>
+                 MPEG.Transport ([(others => <>),
+                                  (PID => 16#1100#, Later_PID => 16#1100#, Kind => 16#86#, Stream_Id => 16#FD#,
+                                   others => <>)], Units, (if Into = In_Blu_Ray then 192 else 188)));
+      end In_Packets;
+   begin
+      return (case Into is
+                 when In_Matroska       => In_Clusters,
+                 when In_MP4 | In_MOV   => In_Boxes,
+                 when In_AVI            => In_Chunks,
+                 when others            => In_Packets);
+   end Wrapped;
+
+   --  The samples of a bare stream as audiolib reads them.
+   procedure Read_Bare (Data : Byte_Array; Result : out Decoded) is
+      Raw    : Audiolib.Readers.Reader;
+      Buffer : Audiolib.Buffers.Buffer;
+      S      : Audiolib.Status_Code;
+      use type Audiolib.Status_Code;
+   begin
+      Result := (others => <>);
+      Raw.Open_Memory (Data, S);
+      Check (S = Audiolib.Ok, "the bare stream opens: " & S'Image);
+      Result.Format := Raw.Description;
+      loop
+         Raw.Read (Buffer, 4_096, S);
+         exit when S /= Audiolib.Ok;
+         Append (Result, Buffer, 0);
+      end loop;
+      Check (S = Audiolib.End_Of_Stream, "the bare stream ends: " & S'Image);
+   end Read_Bare;
+
+   --  The published streams must be there (docs/TESTING.md).
+   procedure Published is
+      use type External.Corpus_Files;
+      Missing : constant String :=
+        External.Mismatches (External_Path (1 .. External_Path'Last - 1), External.DTS_Files & External.DTS_HD_Files);
+   begin
+      Check (Missing = "", "the DTS streams are fetched: " & Missing);
+   end Published;
+
+   procedure HD_In_Containers (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+
+      procedure One (Name : String) is
+         File   : Bytes_Access := Load (External_Path & Name);
+         Data   : constant Byte_Array := Bare_Stream (File.all);
+         Frames : constant Piece_Vectors.Vector := Pieces_Of (Data, 40);
+         Want   : Decoded;
+         Got    : Decoded;
+         Track  : Videolib.Tracks.Track_Info;
+         Core   : Positive;
+      begin
+         Read_Bare (Data (Frames.First_Element.First .. Frames.Last_Element.Last), Want);
+         Core := Frame_Total (Want) / Natural (Frames.Length) * 48_000 / Positive (Want.Format.Sample_Rate);
+         for Into in Wrapper loop
+            declare
+               Tag : constant String := Name & " " & Into'Image;
+            begin
+               Decode_File
+                 (Wrapped (Data, Frames, Core, Positive (Want.Format.Sample_Rate),
+                           Positive (Want.Format.Channels), Into),
+                  Got, Track);
+               Check (Ada.Strings.Unbounded.Length (Got.Failure) = 0,
+                      Tag & ": " & Ada.Strings.Unbounded.To_String (Got.Failure));
+               Check (Track.Codec = DTS and then Track.Audio.Sample_Rate = Natural_64 (Want.Format.Sample_Rate)
+                      and then Track.Audio.Channels = Natural (Want.Format.Channels),
+                      Tag & ": described as" & Track.Audio.Sample_Rate'Image & " Hz," & Track.Audio.Channels'Image);
+               Check (Got.Format.Kind'Image = Want.Format.Kind'Image, Tag & ": " & Got.Format.Kind'Image);
+               Check (Got.Worst_Gap <= 1, Tag & ": contiguous within" & Got.Worst_Gap'Image);
+               Check (Frame_Total (Got) = Frame_Total (Want)
+                      and then (for all C in 1 .. Positive (Want.Format.Channels) =>
+                                  Sample_Vectors."=" (Got.Samples (C), Want.Samples (C))),
+                      Tag & ": the samples of the stream," & Frame_Total (Got)'Image & Frame_Total (Want)'Image);
+            end;
+         end loop;
+         Free (File);
+      end One;
+   begin
+      Published;
+      for F of External.DTS_Files loop
+         One (F.Name.all);
+      end loop;
+      for F of External.DTS_HD_Files loop
+         One (F.Name.all);
+      end loop;
+   end HD_In_Containers;
+
+   procedure HD_Seeks (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Name : constant String := External.DTS_HD_Files (External.DTS_HD_Files'First).Name.all;
+   begin
+      Published;
+      declare
+         File   : Bytes_Access := Load (External_Path & Name);
+         Frames : constant Piece_Vectors.Vector := Pieces_Of (File.all, 190);
+         Want   : Decoded;
+         Rate   : Positive;
+      begin
+         Read_Bare (File (Frames.First_Element.First .. Frames.Last_Element.Last), Want);
+         Rate := Positive (Want.Format.Sample_Rate);
+         for Into in Wrapper loop
+            for Mode in PB.Execution_Mode loop
+               declare
+                  Data   : constant Byte_Array :=
+                    Wrapped (File.all, Frames, 512, Rate, Positive (Want.Format.Channels), Into);
+                  S      : PB.Session;
+                  C      : aliased PB.Manual_Clock;
+                  F      : Videolib.Frames.Frame;
+                  Buffer : Audiolib.Buffers.Buffer;
+                  Start  : Tick := 0;
+                  G      : Generation_Number := 0;
+                  Status : Status_Code;
+                  Track  : Videolib.Tracks.Track_Info;
+               begin
+                  PB.Open_Memory (S, Data, Status, (PB.Default_Options with delta Mode => Mode, Audio => 2),
+                                  Time => C'Unchecked_Access);
+                  Check_Status (Status, Ok, Into'Image & ": open");
+                  Track := Audio_Track_Of (PB.Media (S));
+                  Check (Track.Codec = DTS, Into'Image & ": " & Track.Codec'Image);
+                  PB.Play (S, Status);
+                  Check_Status (Status, Ok, Into'Image & ": play");
+                  for Goal in Natural range 1 .. 3 loop
+                     declare
+                        Tag    : constant String := Into'Image & " " & Mode'Image & Goal'Image;
+                        Target : constant Tick := Tick (Goal * 500 + 40) * Ms;
+                        Shown  : Tick;
+                        Here   : Integer;
+
+                        function Same (First : Integer) return Boolean is
+                          (First >= 0 and then First + Buffer.Frames <= Frame_Total (Want)
+                           and then (for all N in 0 .. Buffer.Frames - 1 =>
+                                       (for all Ch in 1 .. Positive (Want.Format.Channels) =>
+                                          Buffer.Normalised_Sample (Audiolib.Channel_Index (Ch), N)
+                                          = Want.Samples (Ch).Element (First + N))));
+                     begin
+                        PB.Seek (S, Target, Readers.Exact_At_Or_After, F, Status);
+                        Check_Status (Status, Ok, Tag & ": seek");
+                        Shown := Videolib.Seeking.Frame_Time (F).Value;
+                        for Tries in 1 .. 2_000 loop
+                           PB.Next_Audio_Samples (S, Buffer, Start, G, Status);
+                           exit when Status /= Would_Block;
+                           Wait_Worker (S);
+                           PB.Poll (S, F, Status);
+                           C.Advance (Ms);
+                        end loop;
+                        Check_Status (Status, Ok, Tag & ": samples");
+                        Check (abs (Start - Shown) <= 12 * Ms,
+                               Tag & ": the samples start at" & Start'Image & ", the frame at" & Shown'Image);
+                        Here := Integer ((Long_Long_Integer (Start) * Long_Long_Integer (Rate) + 500_000_000)
+                                         / 1_000_000_000);
+                        --  Matroska counts milliseconds.
+                        Check (Buffer.Frames > 0
+                               and then (for some Offset in -Rate / 1_000 - 1 .. Rate / 1_000 + 1 =>
+                                           Same (Here + Offset)),
+                               Tag & ": the samples are those at their time");
+                     end;
+                  end loop;
+                  PB.Close (S);
+               end;
+            end loop;
+         end loop;
+         Free (File);
+      end;
+   end HD_Seeks;
+
+   ------------------------------------------------------------------------------------------------------------
    --  M22-04
 
    procedure Refusals (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -1416,7 +1821,7 @@ package body Videolib.Testing.Test_Audio is
       D.Configure (Video, Status);
       Check_Status (Status, Invalid_Argument, "configure with a video track");
       Check (not D.Is_Configured, "not configured");
-      Check (Videolib.Audio.Decodable (Audio_Of ("A_TRUEHD", Other_Audio)) = Unsupported_Codec,
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_REAL/COOK", Other_Audio)) = Unsupported_Codec,
              "an unknown CodecID is refused");
       Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", Other_Audio)) = Unsupported_Codec,
              "another codec in mp4a is refused");
@@ -1487,12 +1892,12 @@ package body Videolib.Testing.Test_Audio is
       Check (Videolib.Audio.Decodable (Audio_Of ("A_AC3", AC3)) = Ok, "A_AC3 without a configuration");
       Check (Videolib.Audio.Decodable (Audio_Of ("ec-3", EAC3)) = Ok, "ec-3 without a dec3");
       Check (Videolib.Audio.Decodable (Audio_Of ("A_DTS", DTS)) = Ok, "A_DTS without a first frame");
-      Check (Videolib.Audio.Decodable (Audio_Of ("A_DTS/LOSSLESS", DTS)) = Ok, "DTS-HD plays as its core");
+      Check (Videolib.Audio.Decodable (Audio_Of ("A_DTS/LOSSLESS", DTS)) = Ok, "DTS-HD without a first frame");
       Check (Videolib.Audio.Decodable (Audio_Of ("dtsh", DTS)) = Ok and then
              Videolib.Audio.Decodable (Audio_Of ("mp4a", DTS)) = Ok, "DTS in MP4 without a first frame");
-      Check (Videolib.Audio.Decodable (Audio_Of ("dtse", DTS)) = Unsupported_Feature
-             and then Videolib.Audio.Decodable (Audio_Of ("A_DTS/EXPRESS", DTS)) = Unsupported_Feature,
-             "DTS Express has no core");
+      Check (Videolib.Audio.Decodable (Audio_Of ("dtse", DTS)) = Ok
+             and then Videolib.Audio.Decodable (Audio_Of ("A_DTS/EXPRESS", DTS)) = Ok,
+             "DTS Express without a first frame");
       Check (Videolib.Audio.Decodable (Audio_Of ("Opus", Opus)) = Malformed, "Opus in MP4 without a dOps");
       Check (Videolib.Audio.Decodable (Audio_Of ("", Other_Audio)) = Unsupported_Codec, "no identifier");
       --  An Opus track without its identification header is damaged.
@@ -1560,6 +1965,10 @@ package body Videolib.Testing.Test_Audio is
                         "M22-03 a seek flushes the audio and the samples after it lie at their media time");
       Register_Routine (T, Long_Packets'Access,
                         "M32-03 a seek finds the long packet it ends in and playback starts at the frame found");
+      Register_Routine (T, HD_In_Containers'Access,
+                        "M32-02 DTS-HD decodes in every container to the samples of the bare stream");
+      Register_Routine (T, HD_Seeks'Access,
+                        "M32-03 seeks in lossless DTS-HD find the samples of the bare stream in every container");
       Register_Routine (T, Long_Lead_In'Access,
                         "M22-03 seeks give AAC with prediction the packets its decoder needs");
       Register_Routine (T, Refusals'Access,

@@ -295,6 +295,8 @@ private
       Time_From   : Tick := 0;
       Samples     : Natural_64 := 0;
       Keep_Header : Boolean := False;
+      Lone_Rate   : Natural := 0;       --  the clock and length of DTS frames without a core, once told
+      Lone_Length : Natural := 0;
       Mux         : LATM.Mux_Config;
       PCM         : PCM_Shape;
    end record;

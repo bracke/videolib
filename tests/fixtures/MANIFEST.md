@@ -186,6 +186,18 @@ project's (MIT); the files contain no FFmpeg code, only its writers' "Lavf" and 
 | mov_raw_dts_stereo.f32 | 73728 | 9198486ff12d9d2e28cb97f061f9c84cb9274abc03d967e45569290a75359862 | dca decoder output of mov_raw_dts_stereo.mov through FFmpeg 6.1.1, 32-bit float interleaved, codec delay removed | MIT (decoded offline from the videolib_fixtures signal) |
 | mkv_raw_dts_51.mkv | 24962 | e0aab62ac03a37b927681a3e70a46cc637ee8666ce5ffcb94736f3e3b0819e57 | DTS, 6 ch, 48000 Hz, in Matroska, 200 ms, oracle: decoder output mkv_raw_dts_51.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
 | mkv_raw_dts_51.f32 | 233472 | ffce9ea99e1daa16279694fc4e8dce89de69c7fa6118a5623798b09f63a4bb25 | dca decoder output of mkv_raw_dts_51.mkv through FFmpeg 6.1.1, 32-bit float interleaved, codec delay removed | MIT (decoded offline from the videolib_fixtures signal) |
+| mkv_raw_dts_express.mkv | 17664 | f9294f9d6fd64edee6a30366f5571ba94b620fa936d43e07bad2eee95c6856d9 | DTS Express, 2 ch, 48000 Hz, in Matroska, 512 ms, oracle: decoder output mkv_raw_dts_express.f32 | MIT (sound of audiolib's generator, videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mkv_raw_dts_express.f32 | 196608 | 155c1ad51314bca91be9daabd536c15eb03a39bf6d8ed00a79a79146c0b0cd7b | dca decoder output of mkv_raw_dts_express.mkv through FFmpeg 9.1 with the window of ETSI TS 102 114, 32-bit float interleaved, codec delay removed | MIT (decoded offline from audiolib's generated frames) |
+| mp4_mjpeg_dts_express.mp4 | 14756 | cdb243bc845f0d1d7974d8c7e22e02e56068dddc7af56a728b3f941d65324305 | DTS Express, 2 ch, 48000 Hz, in MP4, 512 ms, oracle: decoder output mp4_mjpeg_dts_express.f32 | MIT (sound of audiolib's generator, videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mp4_mjpeg_dts_express.f32 | 196608 | 155c1ad51314bca91be9daabd536c15eb03a39bf6d8ed00a79a79146c0b0cd7b | dca decoder output of mp4_mjpeg_dts_express.mp4 through FFmpeg 9.1 with the window of ETSI TS 102 114, 32-bit float interleaved, codec delay removed | MIT (decoded offline from audiolib's generated frames) |
+| mov_raw_dts_express.mov | 22762 | 7d7da7aaaad6f860b6558130b394b5550fd060952cfafa5099adee8f7ec8417e | DTS Express, 2 ch, 48000 Hz, in QuickTime, 512 ms, oracle: decoder output mov_raw_dts_express.f32 | MIT (sound of audiolib's generator, videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| mov_raw_dts_express.f32 | 196608 | 155c1ad51314bca91be9daabd536c15eb03a39bf6d8ed00a79a79146c0b0cd7b | dca decoder output of mov_raw_dts_express.mov through FFmpeg 9.1 with the window of ETSI TS 102 114, 32-bit float interleaved, codec delay removed | MIT (decoded offline from audiolib's generated frames) |
+| avi_raw_dts_express.avi | 323322 | 7d8e4a7e318e82c0ed1bbce14bec79d5fd10b62ccba780b269ab8400b5786390 | DTS Express, 2 ch, 48000 Hz, in AVI, 512 ms, oracle: decoder output avi_raw_dts_express.f32 | MIT (sound of audiolib's generator, videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| avi_raw_dts_express.f32 | 196608 | 155c1ad51314bca91be9daabd536c15eb03a39bf6d8ed00a79a79146c0b0cd7b | dca decoder output of avi_raw_dts_express.avi through FFmpeg 9.1 with the window of ETSI TS 102 114, 32-bit float interleaved, codec delay removed | MIT (decoded offline from audiolib's generated frames) |
+| m2ts_mpeg2_dts_express.m2ts | 18432 | c7e9e501a2f6936b9acb72756ed2628e50c62720801bf096a013a360203d028a | DTS Express, 2 ch, 48000 Hz, in a Blu-ray transport stream, 512 ms, oracle: decoder output m2ts_mpeg2_dts_express.f32 | MIT (sound of audiolib's generator, videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| m2ts_mpeg2_dts_express.f32 | 196608 | 155c1ad51314bca91be9daabd536c15eb03a39bf6d8ed00a79a79146c0b0cd7b | dca decoder output of m2ts_mpeg2_dts_express.m2ts through FFmpeg 9.1 with the window of ETSI TS 102 114, 32-bit float interleaved, codec delay removed | MIT (decoded offline from audiolib's generated frames) |
+| ps_mpeg2_dts_express.vob | 16384 | ea8ccbe36ec9ec74982d75c95570c9fd6050fc19ed2e81ffefc3a01731fbe52b | DTS Express, 2 ch, 48000 Hz, in a DVD program stream, 512 ms, oracle: decoder output ps_mpeg2_dts_express.f32 | MIT (sound of audiolib's generator, videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
+| ps_mpeg2_dts_express.f32 | 196608 | 155c1ad51314bca91be9daabd536c15eb03a39bf6d8ed00a79a79146c0b0cd7b | dca decoder output of ps_mpeg2_dts_express.vob through FFmpeg 9.1 with the window of ETSI TS 102 114, 32-bit float interleaved, codec delay removed | MIT (decoded offline from audiolib's generated frames) |
 | avi_raw_dts_stereo.avi | 26306 | 8eb0d05ffd0b87a54983a80f50f485f9588b40c6810512ce53a3a0096180d1ee | DTS, 2 ch, 48000 Hz, in AVI, 200 ms, oracle: decoder output avi_raw_dts_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
 | avi_raw_dts_stereo.f32 | 77824 | 74503de2413aa7111cb2e69bd44375fe45512dcd3e56ecd3b2d94eebe8dd6341 | dca decoder output of avi_raw_dts_stereo.avi through FFmpeg 6.1.1, 32-bit float interleaved, codec delay removed | MIT (decoded offline from the videolib_fixtures signal) |
 | mp4_mjpeg_opus_stereo.mp4 | 7500 | 6db53f64c2133ff875836d9e4258da42be164b33d7cf7c8b32960c1a09ca607c | Opus, 2 ch, 48000 Hz, in MP4, 200 ms, oracle: decoder output mp4_mjpeg_opus_stereo.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
@@ -305,6 +317,9 @@ project's (MIT); the files contain no FFmpeg code, only its writers' "Lavf" and 
 | ps_mpeg2_mp3.vob | 6144 | 6d9717dc25be796511b9526b25f479a006c999254eb97db7dd6bb1f08c7ddbaa | MP3, 2 ch, 48000 Hz, in a DVD program stream, 200 ms, oracle: decoder output ps_mpeg2_mp3.f32 | MIT (videolib_fixtures signal and frames; encoded offline by FFmpeg 6.1.1) |
 | ps_mpeg2_mp3.f32 | 92160 | 6f413439a716098dbe66b6e990d6194cfc2ea76719af45fb5b8707725ae241c9 | mp3float decoder output of ps_mpeg2_mp3.vob through FFmpeg 6.1.1, 32-bit float interleaved, codec delay removed | MIT (decoded offline from the videolib_fixtures signal) |
 
+`express_input.dts` (12288 bytes, SHA-256 `c6ae9e5f098575bce6bc14dd469a1778af2b96cd66ae68f43fe4fc1fee85810b`) is the sound of the
+DTS Express samples: frames written by audiolib's own generator, MIT (docs/TESTING.md).
+
 ## External conformance corpus (fetched at test time, never committed)
 
 `fetch_vectors` clones the WebM project's VP8 test vectors from
@@ -320,6 +335,10 @@ file format conformance framework, <https://github.com/MPEGGroup/FileFormatConfo
 `tests/fixtures/external/mp4-conformance/` (ignored by git), and checks their MD5 digests against
 `tests/src/shared/videolib_fixtures-external.ads`. The M7-01 tests compare every delivered sample with the
 tables of the dumps; the fragmented files are checked to be refused until M17.
+
+`fetch_vectors` also downloads nine DTS and DTS-HD streams of FFmpeg's test suite,
+<https://fate-suite.ffmpeg.org/dts/>, into `tests/fixtures/external/dts-samples/` (ignored by git) and checks their MD5
+digests. No licence is stated, so they are never redistributed here. The M32-02 and M32-03 tests wrap them in containers.
 
 ## AVC streams (committed, tests/fixtures/avc/)
 

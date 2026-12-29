@@ -129,7 +129,11 @@ package body Videolib.Internal.Audio_Lead is
    function Packet_Samples (Track : Videolib.Tracks.Track_Info) return Positive is
    begin
       if Track.Codec = DTS then
-         return 512;
+         --  512 samples of the core, which a lossless extension doubles, quadruples or octuples.
+         return 512 * (if not Track.Audio.Rate_Known or else Track.Audio.Sample_Rate <= 48_000 then 1
+                       elsif Track.Audio.Sample_Rate <= 96_000 then 2
+                       elsif Track.Audio.Sample_Rate <= 192_000 then 4
+                       else 8);
       elsif Track.Codec in Speex | AMR_NB | AMR_WB | TTA | WavPack then
          declare
             Rate : constant Positive :=

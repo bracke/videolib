@@ -145,8 +145,25 @@ package body Videolib.Internal.MPEG_Audio_Frames is
       function DTS_Frame return Frame_Shape is
          Result : Frame_Shape;
          Mode   : Natural;
+         Place  : Natural;
+
+         --  The bit at a place of the header.
+         function Bit (Index : Natural) return Natural is (B (Index / 8) / 2 ** (7 - Index mod 8) mod 2);
       begin
-         if B (0) /= 16#7F# or else B (1) /= 16#FE# or else B (2) /= 16#80# or else B (3) /= 1 then
+         Result.Bytes := Extension_Bytes (Data);
+         if Result.Bytes > 0 then
+            Result.Codec := DTS;
+            Result.Lone := True;
+            Result.Valid := True;
+            --  Behind the lengths of header and substream: whether what stays the same is told, the clock, and how
+            --  long the frame is in units of 512 of its periods.
+            Place := (if Bit (42) = 0 then 67 else 75);
+            if Bit (Place) = 1 then
+               Result.Rate := Rate_List'[32_000, 44_100, 48_000, 0] (2 * Bit (Place + 1) + Bit (Place + 2));
+               Result.Samples := 512 * (4 * Bit (Place + 3) + 2 * Bit (Place + 4) + Bit (Place + 5) + 1);
+            end if;
+            return Result;
+         elsif B (0) /= 16#7F# or else B (1) /= 16#FE# or else B (2) /= 16#80# or else B (3) /= 1 then
             return None;
          end if;
          Result.Codec := DTS;
@@ -189,5 +206,7 @@ package body Videolib.Internal.MPEG_Audio_Frames is
          return 2 ** 19 * (B (6) mod 2) + B (7) * 2 ** 11 + B (8) * 8 + B (9) / 32 + 1;
       end if;
    end Extension_Bytes;
+
+   function Extension_Index (Data : Byte_Array) return Natural is (Natural (Data (Data'First + 5)) / 64);
 
 end Videolib.Internal.MPEG_Audio_Frames;

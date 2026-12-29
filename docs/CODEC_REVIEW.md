@@ -76,16 +76,16 @@ decoder, `Optional` without.
 | Test data | Five committed samples of this project's own signal, encoded offline by LAME and FFmpeg |
 | Owner's approval for distribution | **Open** |
 
-## DTS (the core)
+## DTS and DTS-HD
 
 | Question | Record |
 |---|---|
-| Source of the code | audiolib, written in Ada from ETSI TS 102 114 V1.6.1. Two tables of numbers that the specification leaves out, the prediction coefficients and the high frequency vectors, were copied from FFmpeg's `libavcodec/dcadata.c` (commit bce9601c), which is under the **LGPL 2.1 or later**; the owner allowed this on 2026-12-27. No code was copied. Whether such tables are protected, and what the LGPL would then ask of a distribution, has not been examined |
-| What is decoded | The core: up to 5.1 channels at 48 kHz. DTS-HD's lossless and high-rate extensions are passed over |
+| Source of the code | audiolib, written in Ada from ETSI TS 102 114 V1.6.1. Two tables of numbers that the specification leaves out, the prediction coefficients and the high frequency vectors, were copied from FFmpeg's `libavcodec/dcadata.c` (commit bce9601c), which is under the **LGPL 2.1 or later**; the owner allowed this on 2026-12-27. The extensions (M32) are written from the same specification; what it leaves open in lossless streams and DTS Express was settled by reading FFmpeg's decoder under the owner decision of 2026-12-28 (audiolib's docs/STANDARDS.md). No code was copied. Whether such tables are protected, and what the LGPL would then ask of a distribution, has not been examined |
+| What is decoded | The core, DTS-ES, DTS 96/24, DTS-HD High Resolution and Master Audio (lossless), and DTS Express. The objects of DTS:X are passed over; its channels play |
 | In the default build | **Yes**, with no option to leave it out |
 | Patent licence included | **None** |
-| Patents | Not checked for any country. The core was published in the 1990s; its extensions, which are not decoded, are newer. "DTS" is a trademark |
-| Test data | Four committed samples of this project's own signal, encoded offline; audiolib's tests fetch published streams, which are not redistributed |
+| Patents | Not checked for any country. The core was published in the 1990s; **its extensions, now decoded too, are newer (DTS-HD: 2004 and later), so patents on them may still be in force**. "DTS" is a trademark |
+| Test data | Committed samples of this project's own signal, encoded offline, and of DTS Express frames from audiolib's generator; the tests here and audiolib's fetch published streams, which are not redistributed |
 | Owner's approval for distribution | **Open** |
 
 ## ADPCM (Microsoft and IMA)

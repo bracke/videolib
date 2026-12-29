@@ -5,6 +5,7 @@ with Videolib.Frames;
 with Videolib.Pixel_Formats;
 with Videolib.Sources;
 with Videolib.Tracks;
+with Videolib.Internal.DTS_Streams;
 with Videolib.Internal.Video_Tags;
 with Videolib.Internal.Packet_Bridge;
 
@@ -2572,22 +2573,35 @@ package body Videolib.Internal.Containers.MP4 is
       end Open_Fragments;
 
       --  A DTS track's sample entry often states a channel count that is not the stream's, and nothing audiolib could
-      --  read instead: the first bytes of the first frame become the codec private data, when that is one.
+      --  read instead: the first frame becomes the codec private data, when it is one, and tells the rate and channels.
       procedure Read_DTS_Headers (Result : out Status_Code) is
-         Header : Byte_Array (0 .. 19);
+         Largest_DTS_Frame : constant := 65_536;
          Size   : Natural_64;
       begin
          Result := Ok;
          for I in 1 .. Natural (D.Tracks.Length) loop
             if Info.Tracks (I).Codec = DTS and then D.Tracks (I).Active and then D.Tracks (I).Next.Sample = 0 then
                Sample_Size (Env, D.Tracks (I).all, 0, Size, Result);
-               if Result = Ok and then Size >= Header'Length
+               if Result = Ok and then Size > 0
+                 and then Size <= Natural_64'Min (Largest_DTS_Frame, Natural_64 (Env.Bounds.Max_Metadata_Field))
                  and then Media_Holds (D, D.Tracks (I).Next.Offset, Size)
                then
-                  Read_Exact (Env, D.Tracks (I).Next.Offset, Header, Result);
-                  if Result = Ok and then Header (0) in 16#7F# | 16#FE# | 16#1F# | 16#FF# | 16#64# then
-                     Set_Private (Info.Tracks (I), Header, 0, Header'Last);
-                  end if;
+                  declare
+                     Frame          : Byte_Array (0 .. Byte_Offset (Size) - 1);
+                     Rate, Channels : Natural;
+                  begin
+                     Read_Exact (Env, D.Tracks (I).Next.Offset, Frame, Result);
+                     if Result = Ok then
+                        DTS_Streams.Learn (Frame, Rate, Channels);
+                        if Rate > 0 then
+                           Set_Private (Info.Tracks (I), Frame, 0, Frame'Last);
+                           Info.Tracks (I).Audio.Rate_Known := True;
+                           Info.Tracks (I).Audio.Sample_Rate := Natural_64 (Rate);
+                           Info.Tracks (I).Audio.Channels_Known := True;
+                           Info.Tracks (I).Audio.Channels := Channels;
+                        end if;
+                     end if;
+                  end;
                end if;
                if Result in Truncated | End_Of_Stream then
                   Result := Ok;  --  reading the packet will tell

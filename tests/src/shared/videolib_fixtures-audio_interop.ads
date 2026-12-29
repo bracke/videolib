@@ -18,6 +18,11 @@ package Videolib_Fixtures.Audio_Interop is
    --  Where the samples are committed, relative to the repository root.
    Directory : constant String := "tests/fixtures/interop/audio";
 
+   --  A stream of DTS Express without a container, 6 random frames of 48 kHz stereo written by audiolib's generator
+   --  (Audiolib_Fixtures.DTS_Express, seed 32), under Directory. It is the sound of the DTS_Express_Codec cases.
+   Express_Source : constant String := "express_input.dts";
+   Express_Digest : constant String := "c6ae9e5f098575bce6bc14dd469a1778af2b96cd66ae68f43fe4fc1fee85810b";
+
    --  The containers of the samples.
    --  @enum Matroska_File Matroska.
    --  @enum WebM_File WebM.
@@ -51,6 +56,7 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum Opus_Codec Opus (libopus).
    --  @enum Vorbis_Codec Vorbis (libvorbis).
    --  @enum DTS_Codec DTS (FFmpeg's encoder).
+   --  @enum DTS_Express_Codec DTS Express, the frames of Express_Source as they are: FFmpeg has no encoder.
    --  @enum TTA_Codec TTA, 16-bit.
    --  @enum WavPack_Codec WavPack, 16-bit.
    --  @enum Speex_Codec Speex (libspeex).
@@ -70,8 +76,8 @@ package Videolib_Fixtures.Audio_Interop is
      (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_BD, PCM_DVD, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE,
       PCM_A_Law, PCM_Mu_Law, FLAC_Codec, Opus_Codec,
       Vorbis_Codec, AAC_Codec, AAC_Main_Codec, AAC_LTP_Codec, HE_AAC_Codec, HE_AAC_V2_Codec, AC3_Codec, EAC3_Codec,
-      DTS_Codec, ALAC_Codec, TTA_Codec, WavPack_Codec, Speex_Codec, AMR_Codec, AMR_WB_Codec, MP3_Codec, MP2_Codec,
-      ADPCM_MS, ADPCM_DVI, ADPCM_QT);
+      DTS_Codec, DTS_Express_Codec, ALAC_Codec, TTA_Codec, WavPack_Codec, Speex_Codec, AMR_Codec, AMR_WB_Codec,
+      MP3_Codec, MP2_Codec, ADPCM_MS, ADPCM_DVI, ADPCM_QT);
 
    subtype Companded is Encoding range PCM_A_Law .. PCM_Mu_Law;
 

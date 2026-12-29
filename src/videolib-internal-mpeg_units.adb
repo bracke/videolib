@@ -2,6 +2,7 @@ with Ada.Streams;
 with Ada.Unchecked_Deallocation;
 with Videolib.Internal.Codecs.MPEG4_Bits;
 with Videolib.Internal.Codecs.MPEG4_Headers;
+with Videolib.Internal.DTS_Streams;
 with Videolib.Internal.MPEG_Audio_Frames;
 
 package body Videolib.Internal.MPEG_Units is
@@ -846,7 +847,12 @@ package body Videolib.Internal.MPEG_Units is
          Item.Time_From := PTS.Value;
          Item.Samples := 0;
       end if;
-      if Item.Time_Known then
+      if Samples = 0 then
+         --  Its length is unknown.
+         Item.Time_Known := False;
+         Result.PTS := PTS;
+         Result.DTS := PTS;
+      elsif Item.Time_Known then
          Result.PTS := At_Tick (Time_Of (Item.Samples));
          Result.DTS := Result.PTS;
       end if;
@@ -876,7 +882,8 @@ package body Videolib.Internal.MPEG_Units is
 
       --  Whether a second header is of the same stream.
       function Same (Left, Right : Frames.Frame_Shape) return Boolean is
-        (Right.Valid and then Left.Codec = Right.Codec and then Left.Rate = Right.Rate);
+        (Right.Valid and then Left.Codec = Right.Codec and then Left.Lone = Right.Lone
+         and then (Left.Rate = Right.Rate or else (Left.Lone and then (Left.Rate <= 1 or else Right.Rate = 0))));
 
       procedure Describe (Frame : Frames.Frame_Shape; First, Stop : Place) is
          S : Stream_Shape renames Item.Shape;
@@ -902,7 +909,19 @@ package body Videolib.Internal.MPEG_Units is
             when EAC3 => S.Tag := To_Unbounded_String ("A_EAC3");
             when DTS  =>
                S.Tag := To_Unbounded_String ("A_DTS");
-               pragma Assert (Stop > First);
+               declare
+                  Data           : constant Byte_Array := Bytes_At (Item, First, Positive (Stop - First));
+                  Rate, Channels : Natural;
+               begin
+                  Videolib.Internal.DTS_Streams.Learn (Data, Rate, Channels);
+                  if Rate > 0 then
+                     S.Sample_Rate := Rate;
+                     S.Channels := Channels;
+                     for B of Data loop
+                        S.Setup.Append (B);
+                     end loop;
+                  end if;
+               end;
             when others =>
                if Frame.Blocks = 1 then
                   S.Tag := To_Unbounded_String ("A_AAC");
@@ -939,6 +958,16 @@ package body Videolib.Internal.MPEG_Units is
             Item.Head := First + 1;
             goto Continue;
          end if;
+         if Frame.Lone then
+            if Frame.Rate > 0 then
+               Item.Lone_Rate := Frame.Rate;
+               Item.Lone_Length := Frame.Samples;
+            else
+               --  When no header tells the length, times come from the packets alone.
+               Frame.Rate := Integer'Max (Item.Lone_Rate, 1);
+               Frame.Samples := Item.Lone_Length;
+            end if;
+         end if;
          Stop := First + Place (Frame.Bytes);
          if Byte_Count (Frame.Bytes) > Item.Max_Unit then
             Status := Over_Limit;
@@ -971,14 +1000,26 @@ package body Videolib.Internal.MPEG_Units is
                goto Continue;
             end if;
          elsif Item.Form = DTS_Sound then
-            loop
-               if Stop + 10 > Item.Fill and then not Final then
-                  return;
-               end if;
-               Count := Frames.Extension_Bytes (Bytes_At (Item, Stop, 10));
-               exit when Count = 0;
-               Stop := Stop + Place (Count);
-            end loop;
+            declare
+               --  The number of the last substream of this frame; a frame has none twice.
+               Last : Integer := (if Frame.Lone then Frames.Extension_Index (Bytes_At (Item, First, 10)) else -1);
+            begin
+               loop
+                  if Stop + 11 > Item.Fill and then not Final then
+                     return;
+                  end if;
+                  if Stop < Item.Fill and then Item.Store.Data (Index_Of (Item, Stop)) = 0
+                    and then Frames.Extension_Bytes (Bytes_At (Item, Stop + 1, 10)) > 0
+                  then
+                     --  A byte that fills up.
+                     Stop := Stop + 1;
+                  end if;
+                  Count := Frames.Extension_Bytes (Bytes_At (Item, Stop, 10));
+                  exit when Count = 0 or else Frames.Extension_Index (Bytes_At (Item, Stop, 10)) <= Last;
+                  Last := Frames.Extension_Index (Bytes_At (Item, Stop, 10));
+                  Stop := Stop + Place (Count);
+               end loop;
+            end;
             Count := Frame.Samples;
          end if;
          if Stop > Item.Fill then

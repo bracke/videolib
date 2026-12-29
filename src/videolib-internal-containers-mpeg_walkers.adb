@@ -561,8 +561,10 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
       end if;
       if Info.Kind = Videolib.Tracks.Other_Track and then not S.Started and then Data'Length >= 4 then
          --  Private streams that nothing describes: DTS and AC-3 show by their sync words.
-         if Number (Data, 0) = 16#7F# and then Number (Data, 1) = 16#FE# and then Number (Data, 2) = 16#80#
-           and then Number (Data, 3) = 1
+         if (Number (Data, 0) = 16#7F# and then Number (Data, 1) = 16#FE# and then Number (Data, 2) = 16#80#
+             and then Number (Data, 3) = 1)
+           or else (Number (Data, 0) = 16#64# and then Number (Data, 1) = 16#58# and then Number (Data, 2) = 16#20#
+                    and then Number (Data, 3) = 16#25#)
          then
             Info.Kind := Videolib.Tracks.Audio_Track;
             Info.Codec := Videolib.DTS;
@@ -653,7 +655,8 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
             end if;
          when 16#84# | 16#87#    => Set (Audio_Track, EAC3, AC3_Sound);
          when 16#A1#             => Set (Audio_Track, EAC3, AC3_Sound);
-         when 16#82# | 16#85# | 16#86# | 16#8A# =>
+         when 16#82# | 16#85# | 16#86# | 16#8A# | 16#A2# =>
+            --  The core, DTS-HD High Resolution, Master Audio, and DTS Express as a second sound.
             if Is_Disc or else Info.Stream_Type = 16#8A# then
                Set (Audio_Track, DTS, DTS_Sound);
             end if;

@@ -185,13 +185,13 @@ package body Videolib.Capabilities is
               & (if Kind = Matroska then "A_EAC3" elsif Kind = MPEG_TS then "stream types 0x84, 0x87 and 0x06"
                  else "ec-3 with its dec3"),
             when DTS =>
-              "the DTS core via audiolib: 8 to 48 kHz, 1 to 5.1 channels; DTS-ES, DTS 96/24 and DTS-HD play as their"
-              & " core; "
+              "DTS via audiolib: the core with DTS-ES and DTS 96/24, DTS-HD High Resolution, lossless DTS-HD Master"
+              & " Audio and DTS Express, 8 to 192 kHz, 1 to 8 channels; "
               & (if Kind = Matroska then "A_DTS" elsif Kind = AVI then "format tag 0x2001"
-                 elsif Kind = QuickTime then "dtsc"
+                 elsif Kind = QuickTime then "dtsc, dtsh, dtsl and dtse"
                  elsif Kind = MPEG_TS then "stream types 0x82, 0x85, 0x86, 0x8A, 0x06"
                  elsif Kind = MPEG_PS then "private stream 1"
-                 else "dtsc, dtsh and dtsl, or mp4a with a DTS object type"),
+                 else "dtsc, dtsh, dtsl and dtse, or mp4a with a DTS object type"),
             when ALAC =>
               "ALAC via audiolib: 16, 20, 24 and 32 bits, 1 to 8 channels, lossless; "
               & (if Kind = Matroska then "A_ALAC" else "alac with its magic cookie"),

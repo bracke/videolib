@@ -52,6 +52,7 @@ package Videolib.Internal.Containers.AVI is
    --  @field Super_Offset Where that chunk's payload starts.
    --  @field Super_Size That payload's size.
    --  @field Lead What an audio stream decodes before the samples a seek wants.
+   --  @field Latest Of an audio stream, one more than the place of its last entry in the packet list; 0 before any.
    --  @field Wanted_From The first entry of the packet list that is delivered; a seek sets it.
    type Stream_State is record
       Kind         : Stream_Kind := Other_Stream;
@@ -65,6 +66,7 @@ package Videolib.Internal.Containers.AVI is
       Super_Offset : Byte_Count := 0;
       Super_Size   : Byte_Count := 0;
       Lead         : Videolib.Internal.Audio_Lead.Lead;
+      Latest       : Natural := 0;
       Wanted_From  : Natural := 0;
    end record;
 

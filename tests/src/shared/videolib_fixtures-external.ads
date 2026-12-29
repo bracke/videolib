@@ -1456,6 +1456,25 @@ package Videolib_Fixtures.External is
       (new String'("mpeg2_field_encoding.ts"), False, 720, 576, 30, "e770a6426fd64ff158176c50e3c301c2"),
       (new String'("h264small.ts"), False, 352, 288, 74, "64da85938171dc8a15f469654f93ea8a")];
 
+   --  DTS-HD streams from FFmpeg's test suite: a few frames each with the core alone and with every kind of extension,
+   --  in the file format of the DTS-HD encoder, and a longer lossless stream without a container. The tests wrap them.
+   DTS_Base_URL    : constant String := "https://fate-suite.ffmpeg.org/dts/dcadec-suite/";
+   DTS_HD_Base_URL : constant String := "https://fate-suite.ffmpeg.org/dts/";
+   DTS_Directory   : constant String := "dts-samples";
+
+   DTS_Files : constant Corpus_Files :=
+     [(new String'("core_51_24_48_768_0.dtshd"), "369dac89276f4e1b843031273fe18c1c"),
+      (new String'("x96_51_24_96_1509.dtshd"), "eacdce1621b03279468444dd1af71604"),
+      (new String'("xbr_xxch_71_24_48_3840.dtshd"), "1bb5cefda596156fe268669e482163b3"),
+      (new String'("xch_61_24_48_768.dtshd"), "9be35b20b969645c77b8da5e0a9f2e17"),
+      (new String'("xll_51_16_192_768_0.dtshd"), "85b365a4b3684e3697aabf42b127d2df"),
+      (new String'("xll_51_24_48_none.dtshd"), "d1e179b7d06851e88ec63f81e0d92113"),
+      (new String'("xll_71_24_96_768.dtshd"), "0ef3fa5b2edc2153d6e297d9d708b18e"),
+      (new String'("xll_xch_61_24_48_768.dtshd"), "399ab028a645cf687dc63dcba2bc3d11")];
+
+   DTS_HD_Files : constant Corpus_Files :=
+     [1 => (new String'("master_audio_7.1_24bit.dts"), "de2c322ffdf8849498855e21e2c44cdb")];
+
    --  Check one file of a corpus.
    --  @param Directory The directory holding the file.
    --  @param File The expected file.

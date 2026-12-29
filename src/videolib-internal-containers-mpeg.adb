@@ -238,7 +238,10 @@ package body Videolib.Internal.Containers.MPEG is
       Track.Time_Base := Time_Base;
       Track.Encrypted := Stream.Scrambled and then not Shape.Known;
       Track.Support := Ok;
-      if Byte_Count (Shape.Setup.Length) > Env.Bounds.Max_Metadata_Field then
+      if Byte_Count (Shape.Setup.Length) > Env.Bounds.Max_Metadata_Field and then Shape.Codec = DTS then
+         --  Its first frame, which the first packet brings again.
+         Track.Codec_Private.Clear;
+      elsif Byte_Count (Shape.Setup.Length) > Env.Bounds.Max_Metadata_Field then
          Track.Support := Over_Limit;
          Add (Env.Diagnostics, Metadata_Limit, Warning, "codec configuration beyond Max_Metadata_Field");
       else
