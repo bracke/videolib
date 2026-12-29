@@ -88,13 +88,14 @@ package body Videolib_Fixtures is
       end loop;
    end Patch_U32_BE;
 
+   --  Large fixtures must not pass through the primary stack: the result is built in place.
    function To_Array (B : Builder) return Byte_Array is
-      Result : Byte_Array (1 .. Ada.Streams.Stream_Element_Offset (B.Data.Length));
    begin
-      for I in Result'Range loop
-         Result (I) := B.Data (Natural (I - 1));
-      end loop;
-      return Result;
+      return Result : Byte_Array (1 .. Ada.Streams.Stream_Element_Offset (B.Data.Length)) do
+         for I in Result'Range loop
+            Result (I) := B.Data (Natural (I - 1));
+         end loop;
+      end return;
    end To_Array;
 
    function Sample

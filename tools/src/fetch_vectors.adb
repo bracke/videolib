@@ -100,6 +100,9 @@ procedure Fetch_Vectors is
                   Wanted.Append (A ("--silent"));
                   Wanted.Append (A ("--show-error"));
                   Wanted.Append (A ("--location"));
+                  Wanted.Append (A ("--retry"));
+                  Wanted.Append (A ("5"));
+                  Wanted.Append (A ("--retry-all-errors"));
                end if;
                Wanted.Append (A ("--output"));
                Wanted.Append (A (F.Name.all));
