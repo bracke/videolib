@@ -4,6 +4,7 @@ with "jpeglib";
 with "giflib";
 with "zlib";
 with "textrender";
+with "httpclient";
 with "config/videolib_config.gpr";
 
 --  The videolib runtime library. Checks, assertions and overflow checks stay on in every mode
@@ -26,7 +27,7 @@ library project Videolib is
    type Vulkan_Type is ("enabled", "disabled");
    Vulkan : Vulkan_Type := external ("VIDEOLIB_VULKAN", "enabled");
 
-   Sources := ("src");
+   Sources := ("src", "src/network");
    Variant := "";
    case Vulkan is
       when "enabled" =>

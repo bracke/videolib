@@ -58,5 +58,11 @@ available here; an inaccessible normative document is recorded as a blocker in R
 | ProRes | SMPTE RDD 36, Apple ProRes Bitstream Syntax and Decoding Process, with Annex A (accuracy of the transform) | RDD 36:2022 | Used (M30) |
 | DNxHD, DNxHR (VC-3) | SMPTE ST 2019-1: syntax, decoding and the tables of every compression ID | ST 2019-1:2016 | Used (M30); see CODEC_REVIEW.md for ID 1271 |
 | MXF | SMPTE ST 377-1 (file format), ST 378 and ST 390 (operational patterns), ST 379 (generic container), ST 381, ST 382, ST 384, ST 386, ST 394, ST 331 (MPEG, sound, uncompressed and D-10 pictures), ST 2019-4 (VC-3), RDD 44 (ProRes), RFC 9043 (FFV1). The label of VC-1 is that of SMPTE's public register; ST 2037 itself was not consulted | the free editions of SMPTE's library, December 2026 | Used (M30) |
+| HTTP Live Streaming | RFC 8216 | August 2017 | Used (M34) |
+| MPEG-DASH | ISO/IEC 23009-1 is not freely available. Written from the published schema `DASH-MPD.xsd` and the timing model of the DASH Industry Forum, and ETSI TS 103 285, which profiles it | ETSI V1.4.1 | Used (M34) |
+| HTTP | RFC 9110 for ranges and validators; the protocol itself is httpclient's | June 2022 | Used (M34) |
+| AES-128 | FIPS 197 and NIST SP 800-38A (chaining); for HLS segments only | 2001 | Used (M34) |
+| RTSP, SDP, RTP | RFC 2326 (RFC 7826 read for comparison), RFC 4566 and 8866, RFC 3550 | — | Used (M34) |
+| Media in RTP | RFC 6184 (H.264), RFC 2250 (MPEG video and audio), RFC 6416 and 3016 (MPEG-4 pictures and LATM), RFC 3640 (AAC), RFC 3551 (G.711) | — | Used (M34) |
 | Vulkan | The Khronos registry (`vk.xml`, `video.xml`), Apache-2.0 OR MIT: records, constants and calls of `src/vulkan/` were written out from it. The rules of video decoding are those of the Vulkan specification. FFmpeg's Vulkan decoders were read for reference; the code is this project's own | registry of header version 372 | Used (M33) |
 | SPIR-V | Khronos SPIR-V specification; the shaders are assembled by `tools/src/make_shaders.adb` | 1.3 | Used (M33) |

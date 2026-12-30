@@ -132,6 +132,19 @@ package Videolib.Packets is
    --  @return The bytes, indexed from 1; empty without side data.
    function Side_Data (Item : Packet) return Byte_Array;
 
+   --  Give this handle another description. The payload stays shared, and other handles keep theirs.
+   --  @param Item The packet; not null.
+   --  @param Info The description.
+   procedure Set_Info (Item : in out Packet; Info : Packet_Info)
+     with Pre => not Is_Null (Item);
+
+   --  Attach New_Headers to this handle.
+   --  @param Item The packet; not null.
+   --  @param Data The Codec_Private from this packet on; copied.
+   --  @param Status Ok or Out_Of_Memory.
+   procedure Set_New_Headers (Item : in out Packet; Data : Byte_Array; Status : out Status_Code)
+     with Pre => not Is_Null (Item);
+
    --  Drop this handle.
    --  @param Item The handle; becomes null.
    procedure Release (Item : in out Packet);

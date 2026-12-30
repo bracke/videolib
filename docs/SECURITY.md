@@ -2,7 +2,7 @@
 
 Input bytes are untrusted, whatever their source; caller adapters are trusted code whose data is untrusted
 (§6). videolib parses inert data only: no scripting, no external references, no attachment extraction, no
-network or file access other than the source the caller opened.
+file access other than the source the caller opened, and no network access but through `Videolib.Network`.
 
 ## Limits
 
@@ -180,3 +180,22 @@ references before the driver sees a picture, and refuses what the driver does no
 to the card unchecked. Memory on the card and shared with it is charged to `Max_Session_Memory` before it is allocated.
 Every wait has a time limit, after which the device counts as lost. No setting of a driver or loader is changed. For
 untrusted files where the driver is not trusted, leave the card off or build with `VIDEOLIB_VULKAN=disabled`.
+
+## The network (M34)
+
+Connections are opened only by `Videolib.Network.*`, to the address the caller gives and to those that a playlist, manifest
+or redirect opened from it names. Each one is checked against `Videolib.Network.Rules.Rule_Set` first, redirects
+included. By default other hosts and plain HTTP are allowed; from HTTPS nothing may lead back to plain HTTP. **The rules
+compare names, not the machines they resolve to:** a program on a server that opens addresses of strangers must list the
+hosts it trusts, or a manifest could make it ask machines of its own network. Addresses with a name or password in them
+are refused.
+
+Documents, segments, keys, redirects, retries, waiting times and the least speed have limits in the same record, and what is
+loaded ahead has limits of time and bytes in the options of a stream. Playlists and manifests have limits on their
+length, depth and entries; XML with a document type is refused, so no entity is expanded. AES-128 (HLS) decrypts what the
+publisher's key opens; streams under a protection system are refused with `Protected_Content`. Certificates are checked by
+httpclient and ssllib. A password for RTSP goes out only as a digest unless `Allow_Plain_Password` says otherwise; RTSP
+itself is not encrypted. RTP over UDP is accepted only from the server of the connection.
+
+`Close` returns at once. A task that waits for a silent server ends within `Stall_Limit`; looking up a name cannot be
+interrupted.

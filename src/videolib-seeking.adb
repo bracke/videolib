@@ -174,6 +174,11 @@ package body Videolib.Seeking is
       Item.Side := Kept;
    end Trim_Side;
 
+   procedure Set_Patience (Item : in out Navigator; Limit : Duration) is
+   begin
+      Item.Patience := Limit;
+   end Set_Patience;
+
    procedure Forget (Item : in out Navigator) is
    begin
       Item.In_Seek := False;
@@ -275,6 +280,8 @@ package body Videolib.Seeking is
    is
       Packet : Videolib.Packets.Packet;
       S      : Status_Code;
+      Waited : Duration := 0.0;
+      Nap    : constant Duration := 0.002;
    begin
       loop
          Videolib.Decoders.Receive (Decoder, Frame, S);
@@ -313,10 +320,18 @@ package body Videolib.Seeking is
                Status := S;
                return;
             end if;
+         elsif S = Need_Input and then Item.Patience > 0.0 then
+            if Waited >= Item.Patience then
+               Status := Timed_Out;
+               return;
+            end if;
+            delay Nap;
+            Waited := Waited + Nap;
          elsif S /= Ok then
             Status := S;
             return;
          else
+            Waited := 0.0;
             Spent.Packets := Spent.Packets + 1;
             Spent.Bytes := Spent.Bytes + Videolib.Packets.Size (Packet);
             if Spent.Packets > Bounds.Max_Seek_Scan_Packets or else Spent.Bytes > Bounds.Max_Seek_Scan_Bytes then
@@ -662,8 +677,8 @@ package body Videolib.Seeking is
          when End_Of_Stream =>
             Item.Current := At_End;
             Bind (Item, Reader, Decoder);
-         when Need_Output =>
-            --  Nothing was read: the position stands.
+         when Need_Output | Need_Input =>
+            --  Nothing was read, or no more yet: the position stands.
             null;
          when Cancelled | Over_Limit =>
             --  Packets were consumed without a frame: the next frame is no longer the one after the position.

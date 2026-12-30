@@ -1,4 +1,5 @@
 with Videolib.Diagnostics;
+with Videolib.Feeds;
 with Videolib.Limits;
 with Videolib.Metadata;
 with Videolib.Packets;
@@ -97,6 +98,21 @@ package Videolib.Readers is
    procedure Open
      (Item    : in out Reader;
       Source  : aliased in out Videolib.Sources.Source;
+      Options : Reader_Options;
+      Bounds  : Videolib.Limits.Limit_Set;
+      Status  : out Status_Code);
+
+   --  Read packets that the caller supplies, borrowed until Close.
+   --  @param Item The reader; Closed.
+   --  @param Feed The packets; it must outlive the reader's use of it.
+   --  @param Options Track selection and cancellation.
+   --  @param Bounds The limits.
+   --  @param Status Ok, Need_Input, Invalid_Argument, Invalid_State, Malformed (tracks without an identifier or with
+   --  the same one), Over_Limit, or a failure of the feed; without a playable video track Unsupported_Codec or the
+   --  Support of the first enabled video track.
+   procedure Open_Feed
+     (Item    : in out Reader;
+      Feed    : aliased in out Videolib.Feeds.Packet_Feed'Class;
       Options : Reader_Options;
       Bounds  : Videolib.Limits.Limit_Set;
       Status  : out Status_Code);

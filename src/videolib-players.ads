@@ -2,6 +2,7 @@ with Ada.Finalization;
 with Ada.Strings.Unbounded;
 with Imagelib;
 with Videolib.Cards;
+with Videolib.Feeds;
 with Videolib.Filters;
 with Videolib.Frames;
 with Videolib.Limits;
@@ -68,6 +69,28 @@ package Videolib.Players is
    procedure Play_File
      (Item       : in out Player;
       Path       : String;
+      Status     : out Status_Code;
+      Sound      : Boolean := True;
+      Name_Shown : String := "videolib";
+      Bounds     : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced;
+      Card       : Videolib.Cards.Card_Use := Videolib.Cards.Off);
+
+   --  Start playing packets that the caller supplies, stopping what Item played. While the feed has nothing yet, the
+   --  picture stands and the player goes on when more comes. Subtitles inside a feed cannot be shown with
+   --  Show_Subtitles, which reads a file.
+   --  @param Item The player.
+   --  @param Feed The packets, used by the player's task until Stop, the next video, or the end of Item: it must
+   --  outlive that.
+   --  @param Status Ok and Playing, or a status of Videolib.Playback.Open_Feed.
+   --  @param Sound Whether its sound is played.
+   --  @param Name_Shown The name the system shows for the sound.
+   --  @param Bounds The limits.
+   --  @param Filters What is done to the pictures (Videolib.Filters); by default interlaced video is deinterlaced.
+   --  @param Card Whether the graphics card decodes (Videolib.Cards).
+   procedure Play_Feed
+     (Item       : in out Player;
+      Feed       : aliased in out Videolib.Feeds.Packet_Feed'Class;
       Status     : out Status_Code;
       Sound      : Boolean := True;
       Name_Shown : String := "videolib";

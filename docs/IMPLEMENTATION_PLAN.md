@@ -949,7 +949,7 @@ Acceptance:
 
 ### M34 — Video over the network
 
-**Depends:** M7, M17, M24. **Entry:** a new crate `videolib_net` on the owner's httpclient and ssllib; videolib gets no network code and never opens a connection.
+**Depends:** M7, M17, M24. **Entry:** part of videolib, on the owner's httpclient and ssllib. **Owner decision 2026-12-30:** no crate of its own. A program that uses none of the packages under `Videolib.Network` never opens a connection.
 
 Tasks:
 1. A source for HTTP and HTTPS files with range requests, a bounded cache, time limits and resumption.
@@ -965,7 +965,7 @@ Acceptance:
 
 ### M35 — Writing files without encoding
 
-**Depends:** M7, M17, M24. **Entry:** a new crate `videolib_write`; the core stays read-only.
+**Depends:** M7, M17, M24. **Entry:** part of videolib (owner decision 2026-12-30); reading never writes.
 
 Tasks:
 1. Writers for Matroska, WebM, MP4 (plain, movie box first, fragmented), QuickTime, AVI (OpenDML), transport streams, IVF and Y4M, from packets with their configuration.
@@ -978,7 +978,7 @@ Acceptance:
 
 ### M36 — Lossless and picture-by-picture encoders
 
-**Depends:** M35, M27. **Entry:** `videolib_write`, package Encoders.
+**Depends:** M35, M27. **Entry:** the writers of M35, in videolib.
 
 Tasks: an encoder interface with frames in and packets out; raw video, FFV1, Motion JPEG through jpeglib, GIF through giflib; PCM, FLAC and ALAC sound through encoders in audiolib.
 
@@ -988,7 +988,7 @@ Acceptance:
 
 ### M37 — Lossy video and audio encoders
 
-**Depends:** M35, M36, M13, M15. **Entry:** `videolib_write` and audiolib.
+**Depends:** M35, M36, M13, M15. **Entry:** videolib and audiolib.
 
 Tasks:
 1. H.264 (Baseline, Main, High): intra and inter modes, motion search, CAVLC and CABAC, B pictures, constant quality and bit rate, presets of speed.
@@ -1146,7 +1146,7 @@ An implementation agent may not weaken requirements, fake test runs, replace exp
 | Audio expectation mismatch | Explicit video-only mode, audio packet/clock interface, future separate audio library. |
 | GUI/backend dependency creep | No GUI or OS codec calls in core; application-owned rendering. |
 | Platform differences | Cross-platform actual gates and no claim without evidence. |
-| Extensions that need a driver, a network or write access | The graphics card: a build option (M33, M38; owner decision 2026-12-28). Network and writing: crates of their own (M34 to M37). Each exception to §1.1 is decided by the owner before the work starts and covers nothing else. |
+| Extensions that need a driver, a network or write access | The graphics card: a build option (M33, M38; owner decision 2026-12-28). Network and writing: packages of videolib that nothing else in it calls (M34 to M37; owner decision 2026-12-30). Each exception to §1.1 is decided by the owner before the work starts and covers nothing else. |
 | Formats without a public specification (DivX 3, VP6, WMV 7/8, WMA, parts of TrueHD) | Owner decision 2026-12-28: the source of open decoders may be read where no specification is freely available; no code is copied, and each use is recorded in STANDARDS.md. |
 | Later codec scope | M20 and M21 require separate concrete subtool plans, not proof of implemented functionality. |
 

@@ -4,6 +4,7 @@ with Videolib.Internal.Buffers;
 with Videolib.Internal.Audio_Lead;
 with Videolib.Internal.Codecs;
 with Videolib.Internal.Containers.Factory;
+with Videolib.Internal.Containers.Feeds;
 with Videolib.Internal.Memory_Budget;
 with Videolib.Internal.Packet_Bridge;
 with Videolib.Internal.Work_Budget;
@@ -129,6 +130,8 @@ package body Videolib.Readers is
       Item.Current := Closed;
    end Release_Everything;
 
+   procedure Finish_Open (Item : in out Reader; Status : out Status_Code);
+
    --  Open with Item.Source already set (and leased when borrowed).
    procedure Start (Item : in out Reader; Options : Reader_Options; Bounds : Videolib.Limits.Limit_Set;
                     Status : out Status_Code)
@@ -183,6 +186,16 @@ package body Videolib.Readers is
          Status := Unsupported_Container;
          return;
       end if;
+      Item.Info.Container := Kind;
+      Finish_Open (Item, Status);
+   end Start;
+
+   --  Open with Item.Demux, Item.Env and Item.Options set, and the container found in Item.Info unless the packets
+   --  come from a feed, which names it.
+   procedure Finish_Open (Item : in out Reader; Status : out Status_Code) is
+      Options : Reader_Options renames Item.Options;
+      Kind    : constant Container_Kind := Item.Info.Container;
+   begin
       begin
          Item.Demux.Open (Item.Env, Item.Info, Status);
       exception
@@ -199,10 +212,12 @@ package body Videolib.Readers is
          Release_Everything (Item);
          return;
       end if;
-      Item.Info.Container := Kind;
-      Item.Info.Size_Known := Videolib.Sources.Size_Known (Item.Source.all);
-      Item.Info.Size := Videolib.Sources.Size (Item.Source.all);
-      Item.Info.Seekable := Item.Info.Seekable and then Videolib.Sources.Can_Seek (Item.Source.all);
+      if Item.Source /= null then
+         Item.Info.Container := Kind;
+         Item.Info.Size_Known := Videolib.Sources.Size_Known (Item.Source.all);
+         Item.Info.Size := Videolib.Sources.Size (Item.Source.all);
+         Item.Info.Seekable := Item.Info.Seekable and then Videolib.Sources.Can_Seek (Item.Source.all);
+      end if;
       Settle_Support (Item.Info);
       if Options.Require_Video and then not Item.Any_Tracks then
          Check_Playable (Item, Status);
@@ -231,7 +246,7 @@ package body Videolib.Readers is
       Item.Goal := Videolib.Timestamps.Unknown;
       Item.Current := Open;
       Status := Ok;
-   end Start;
+   end Finish_Open;
 
    procedure Open
      (Item    : in out Reader;
@@ -255,6 +270,32 @@ package body Videolib.Readers is
       Videolib.Sources.Acquire (Source);
       Start (Item, Options, Bounds, Status);
    end Open;
+
+   procedure Open_Feed
+     (Item    : in out Reader;
+      Feed    : aliased in out Videolib.Feeds.Packet_Feed'Class;
+      Options : Reader_Options;
+      Bounds  : Videolib.Limits.Limit_Set;
+      Status  : out Status_Code) is
+   begin
+      if Item.Current /= Closed then
+         Status := Invalid_State;
+         return;
+      elsif not Videolib.Limits.Is_Valid (Bounds) then
+         Status := Invalid_Argument;
+         return;
+      end if;
+      Item.Options := Options;
+      Item.Env := (Source      => null,
+                   Account     => Memory_Budget.Create (Bounds.Max_Session_Memory),
+                   Bounds      => Bounds,
+                   Work        => Work_Budget.Start (Bounds.Max_Work_Units, Options.Token),
+                   Diagnostics => Videolib.Diagnostics.Empty,
+                   Unpacked    => Videolib.Internal.Buffers.Null_Buffer);
+      Item.Demux := new Containers.Feeds.Feed_Demuxer'
+        (Containers.Demuxer with Feed => Feed'Unchecked_Access, Tracks => <>);
+      Finish_Open (Item, Status);
+   end Open_Feed;
 
    procedure Open_File
      (Item    : in out Reader;
@@ -527,7 +568,7 @@ package body Videolib.Readers is
          Status := Invalid_Argument;
       elsif Item.Info.Attachments (Index).Size > Maximum then
          Status := Over_Limit;
-      elsif not Videolib.Sources.Can_Seek (Item.Source.all) then
+      elsif Item.Source = null or else not Videolib.Sources.Can_Seek (Item.Source.all) then
          Status := Not_Seekable;
       else
          Next := Item.Info.Attachments (Index).Position;

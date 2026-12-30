@@ -3,6 +3,8 @@ with "aunit";
 with "imagelib";
 with "jpeglib";
 with "giflib";
+with "httpclient";
+with "cryptolib";
 
 project Videolib_Tests is
    Mode := external ("VIDEOLIB_BUILD_MODE", "validation");

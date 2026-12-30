@@ -7,7 +7,7 @@ maintainers = ["Bent Bracke <bent@bracke.dk>"]
 maintainers-logins = ["bracke"]
 licenses = "MIT"
 website = ""
-long-description = "videolib is a native Ada 2022 library for reading video: it detects and inspects local media containers, demultiplexes typed packets, decodes the verified codec subsets to native frames, renders them to straight RGBA compatible with imagelib, seeks, makes thumbnails and runs bounded deterministic playback. It is read-only, executes no scripts, makes no network requests and binds no foreign codec."
+long-description = "videolib is a native Ada 2022 library for reading video: it detects and inspects media containers, demultiplexes typed packets, decodes the verified codec subsets to native frames, renders them to straight RGBA compatible with imagelib, seeks, makes thumbnails and runs bounded deterministic playback. It is read-only, executes no scripts, opens network connections only through its Videolib.Network packages, and binds no foreign codec."
 tags = ["video", "codec", "container", "playback", "decoder"]
 
 [[depends-on]]
@@ -31,6 +31,9 @@ zlib = "*"
 [[depends-on]]
 textrender = "*"
 
+[[depends-on]]
+httpclient = "*"
+
 # Local sibling development pins (docs/DEPENDENCIES.md); a release manifest replaces them with published versions.
 [[pins]]
 imagelib = { path = "../imagelib" }
@@ -49,6 +52,18 @@ zlib = { path = "../zlib" }
 
 [[pins]]
 textrender = { path = "../textrender" }
+
+[[pins]]
+httpclient = { path = "../httpclient" }
+
+[[pins]]
+ssllib = { path = "../ssllib" }
+
+[[pins]]
+truststores = { path = "../truststores" }
+
+[[pins]]
+cryptolib = { path = "../cryptolib" }
 
 [gpr-externals]
 VIDEOLIB_LIBRARY_KIND = ["static", "static-pic", "relocatable"]

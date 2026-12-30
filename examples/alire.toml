@@ -1,7 +1,7 @@
 name = "videolib_examples"
 description = "Headless examples for videolib"
 version = "0.1.0-dev"
-executables = ["inspect_video", "render_frame", "play_video"]
+executables = ["inspect_video", "render_frame", "play_video", "play_stream"]
 project-files = ["videolib_examples.gpr"]
 authors = ["Bent Bracke"]
 maintainers = ["Bent Bracke <bent@bracke.dk>"]
@@ -40,3 +40,15 @@ textrender = { path = "../../textrender" }
 
 [[pins]]
 hostkit = { path = "../../hostkit" }
+
+[[pins]]
+httpclient = { path = "../../httpclient" }
+
+[[pins]]
+ssllib = { path = "../../ssllib" }
+
+[[pins]]
+truststores = { path = "../../truststores" }
+
+[[pins]]
+cryptolib = { path = "../../cryptolib" }

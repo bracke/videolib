@@ -201,19 +201,6 @@ package body Videolib.Internal.Containers.MPEG is
          / Track.Audio.Sample_Rate + 1);
    end Lead_Ticks;
 
-   function Reduced (Above, Below : Positive_64) return Ratio is
-      A    : Long_Long_Integer := Long_Long_Integer (Above);
-      B    : Long_Long_Integer := Long_Long_Integer (Below);
-      Rest : Long_Long_Integer;
-   begin
-      while B > 0 loop
-         Rest := A mod B;
-         A := B;
-         B := Rest;
-      end loop;
-      return (Above / Positive_64 (A), Below / Positive_64 (A));
-   end Reduced;
-
    function Hexadecimal (Value : Natural) return String is
       Digit : constant String := "0123456789ABCDEF";
    begin
@@ -260,33 +247,7 @@ package body Videolib.Internal.Containers.MPEG is
          --  The map names it, but nothing that can be decoded was found.
          Track.Support := Malformed;
       end if;
-      case Track.Kind is
-         when Video_Track =>
-            if Shape.Width > 0 and then Shape.Height > 0 then
-               Track.Video.Size_Known := True;
-               Track.Video.Coded_Width := Shape.Width;
-               Track.Video.Coded_Height := Shape.Height;
-            end if;
-            if Shape.Aspect_Width > 0 and then Shape.Aspect_Height > 0 then
-               Track.Video.Aspect_Known := True;
-               Track.Video.Sample_Aspect := (Positive_64 (Shape.Aspect_Width), Positive_64 (Shape.Aspect_Height));
-            end if;
-            if Shape.Rate_Above > 0 then
-               Track.Video.Rate_Known := True;
-               Track.Video.Frame_Rate := Reduced (Positive_64 (Shape.Rate_Above), Positive_64 (Shape.Rate_Below));
-            end if;
-            Track.Video.Scan := Shape.Scan;
-            Track.Video.Colour := Shape.Colour;
-         when Audio_Track =>
-            Track.Audio.Rate_Known := Shape.Sample_Rate > 0;
-            Track.Audio.Sample_Rate := Natural_64 (Shape.Sample_Rate);
-            Track.Audio.Channels_Known := Shape.Channels > 0;
-            Track.Audio.Channels := Shape.Channels;
-            Track.Audio.Bits_Known := Shape.Bits > 0;
-            Track.Audio.Bits_Per_Sample := Shape.Bits;
-         when Subtitle_Track | Other_Track =>
-            null;
-      end case;
+      MPEG_Units.Fill (Track, Shape);
    end Describe;
 
    --  Read until every stream is known.
@@ -550,6 +511,18 @@ package body Videolib.Internal.Containers.MPEG is
          end;
       end if;
       Walkers.Keep_Setups (D.Main);
+      if not Is_Bare (D) and then Chosen <= Walkers.Table (D.Main).Programs.Last_Index then
+         declare
+            Clock     : constant Tick := Walkers.Table (D.Main).Programs (Chosen).Clock.Zero + D.Starts (Chosen);
+            Converted : Tick;
+            Outcome   : Status_Code;
+         begin
+            TS.Rescale (Clock, Time_Base, TS.Nanoseconds, Converted, Outcome);
+            if Outcome = Ok then
+               Info.Origin := TS.At_Tick (Converted);
+            end if;
+         end;
+      end if;
       Info.Seekable := D.Size > 0;
       Info.Brand := Ada.Strings.Unbounded.To_Unbounded_String
         (case D.Layout.Kind is

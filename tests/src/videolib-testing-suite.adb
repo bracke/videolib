@@ -25,6 +25,13 @@ with Videolib.Testing.Test_AVC;
 with Videolib.Testing.Test_Cards;
 with Videolib.Testing.Test_Coded;
 with Videolib.Testing.Test_Parallel;
+with Videolib.Testing.Test_Network_Files;
+with Videolib.Testing.Test_Playlists;
+with Videolib.Testing.Test_Manifests;
+with Videolib.Testing.Test_Network_Streams;
+with Videolib.Testing.Test_Live_Streams;
+with Videolib.Testing.Test_RTSP;
+with Videolib.Testing.Test_Feeds;
 with Videolib.Testing.Test_Core;
 with Videolib.Testing.Test_Recognition;
 with Videolib.Testing.Test_Robustness;
@@ -72,6 +79,13 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_Audio.Test);
       Add (Result, new Videolib.Testing.Test_Unified_Audio.Test);
       Add (Result, new Videolib.Testing.Test_Parallel.Test);
+      Add (Result, new Videolib.Testing.Test_Network_Files.Test_Case);
+      Add (Result, new Videolib.Testing.Test_Playlists.Test_Case);
+      Add (Result, new Videolib.Testing.Test_Manifests.Test_Case);
+      Add (Result, new Videolib.Testing.Test_Network_Streams.Test_Case);
+      Add (Result, new Videolib.Testing.Test_Live_Streams.Test_Case);
+      Add (Result, new Videolib.Testing.Test_RTSP.Test_Case);
+      Add (Result, new Videolib.Testing.Test_Feeds.Test_Case);
       return Result;
    end All_Tests;
 

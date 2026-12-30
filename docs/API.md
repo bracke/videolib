@@ -189,6 +189,21 @@ long packet holds from before it. Channels come in each codec's own order, with 
 (`Stereo_Mix`, `Mono_Mix`); `Session_Options.Audio_Output` does the same for `Next_Audio_Samples`. Sound output is the
 application's; `Videolib.Players` plays surround sound as stereo.
 
+## Video over the network
+
+`Videolib.Network.Files.File` is a source adapter for a file over HTTP or HTTPS: open it, give it to `Sources.Open_Adapter`, and
+that source to `Readers.Open` or `Playback.Open_Source`. `Videolib.Network.Streams.Stream` (HLS, DASH) and
+`Videolib.Network.RTSP_Streams.Stream` are packet feeds for `Readers.Open_Feed`, `Playback.Open_Feed` and `Players.Play_Feed`. Every
+`Open` takes the rules that say which addresses are allowed (NETWORK.md).
+
+A program can write a feed of its own by implementing `Videolib.Feeds.Packet_Feed`: `Describe` gives the tracks, `Next_Packet`
+the packets in decoding order, `Seek` moves. `Need_Input` means that there is nothing yet: a reader passes it on, a
+session waits and goes on by itself, and a seek waits at most a minute without anything new before `Timed_Out`. The feed or source belongs to the caller, who keeps it until
+the reader, session or player is closed.
+`Packets.Set_New_Headers` announces that the coding changes with a packet. `Videolib.Elementary_Streams` cuts pictures out of
+plain MPEG video bytes, and `Videolib.Sound_Frames` reads the headers of AAC and MPEG audio frames, for feeds that get no more
+than bytes.
+
 ## Subtitles
 
 `Videolib.Subtitles` parses SRT and WebVTT text (`Parse`, `Parse_File`) and loads the text subtitle tracks of

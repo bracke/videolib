@@ -70,6 +70,12 @@ package Videolib.Seeking is
    --  @param Item The navigator.
    procedure Forget (Item : in out Navigator);
 
+   --  Say how long to wait when a live source or a feed has nothing yet. Without it such an operation answers
+   --  Need_Input, after which a seek has to be repeated.
+   --  @param Item The navigator.
+   --  @param Limit Seconds without anything new after which an operation answers Timed_Out; 0.0 for not waiting.
+   procedure Set_Patience (Item : in out Navigator; Limit : Duration);
+
    --  Position on a frame.
    --  @param Item The navigator.
    --  @param Reader An open, seekable reader.
@@ -192,6 +198,7 @@ private
       Side_Limit  : Positive := 1;
       Side_Max    : Byte_Count := 0;
       In_Seek     : Boolean := False;
+      Patience    : Duration := 0.0;
       Ended       : Boolean := False;
    end record;
 

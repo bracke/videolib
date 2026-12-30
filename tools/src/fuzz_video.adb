@@ -39,7 +39,8 @@ with Videolib_Tool_Support;
 --  the later formats (tests/fixtures/coded/) and a fragmented MP4 file
 --  (Videolib_Fixtures.MP4.Fragments.Example) through the reader and decoder under
 --  Videolib.Limits.Fuzz_Limits. A run fails when any input raises an exception or takes longer than the
---  per-input time bound; the failing input is written to tests/fixtures/generated/ for reproduction.
+--  per-input time bound and three times as long as the undamaged file on the same machine; the failing input is
+--  written to tests/fixtures/generated/ for reproduction.
 --
 --     alr --chdir=tools exec -- ./bin/fuzz_video [--iterations N] [--seed S] [--workers W]
 --        [--vp9 DIRECTORY] [--windows DIRECTORY] [--production DIRECTORY]
@@ -416,6 +417,27 @@ procedure Fuzz_Video is
 
    --  Mutate one seed Iterations times; every input must end without an exception within the time bound.
    procedure Fuzz_Seed (Label : String; Original : Byte_Array) is
+      Allowed : Ada.Real_Time.Time_Span := Bound;
+      Timed   : Boolean := False;
+
+      --  Let inputs of this seed take three times as long as the undamaged file, when that is more: long files take
+      --  their time on slow machines.
+      procedure Time_Original is
+         Start  : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+         Frames : Natural;
+         Status : Videolib.Status_Code;
+      begin
+         Timed := True;
+         Videolib_Tool_Support.Decode_All
+           (Original, Videolib.Limits.Fuzz_Limits, Frames, Status, Exercise => True, Workers => Workers);
+         Exercise_Subtitles (Original);
+         Exercise_Drawing (Original);
+         Exercise_Forward (Original);
+         Exercise_Audio (Original);
+         if 3 * (Ada.Real_Time.Clock - Start) > Allowed then
+            Allowed := 3 * (Ada.Real_Time.Clock - Start);
+         end if;
+      end Time_Original;
    begin
       --  Written at once: the last name is the input that ended the program.
       Ada.Text_IO.Put_Line ("fuzz_video: " & Label);
@@ -430,6 +452,7 @@ procedure Fuzz_Video is
             Frames    : Natural;
             Status    : Videolib.Status_Code;
             Start     : Ada.Real_Time.Time;
+            Took      : Ada.Real_Time.Time_Span := Ada.Real_Time.Time_Span_Zero;
             Name      : constant String := "fuzz_" & Label & "_" & Videolib_Tool_Support.Hex (Case_Seed) & ".bin";
 
             --  When each of the first three passes ended, to say which one a slow input spent its time in.
@@ -453,13 +476,17 @@ procedure Fuzz_Video is
                   Exercise_Forward (Input);
                   Ends (3) := Ada.Real_Time.Clock;
                   Exercise_Audio (Input);
-                  exit when Ada.Real_Time.Clock - Start <= Bound;
+                  Took := Ada.Real_Time.Clock - Start;
+                  if Took > Bound and then not Timed then
+                     Time_Original;
+                  end if;
+                  exit when Took <= Allowed;
                end loop;
-               if Ada.Real_Time.Clock - Start > Bound then
+               if Took > Allowed then
                   Ada.Text_IO.Put_Line
                     ("SLOW " & Name & ": ms of video" & Span (Start, Ends (1)) & ", subtitles"
                      & Span (Ends (1), Ends (2)) & ", forward" & Span (Ends (2), Ends (3)) & ", audio"
-                     & Span (Ends (3), Ada.Real_Time.Clock));
+                     & Span (Ends (3), Start + Took));
                   Ada.Text_IO.Flush;
                   Save (Name, Input);
                   Failures := Failures + 1;

@@ -432,6 +432,10 @@ package body Videolib.Playback is
          --  The side queue is full: nothing was read.
          Item := (Kind => Blocked_Item, Status => Need_Output, others => <>);
          return;
+      elsif S = Need_Input then
+         --  A live source or a feed has nothing yet: go on from here when it has.
+         Item := (Kind => Blocked_Item, Status => Need_Input, others => <>);
+         return;
       elsif S /= End_Of_Stream then
          Item := (Kind => Failure_Item, Status => S, others => <>);
          return;
@@ -553,7 +557,7 @@ package body Videolib.Playback is
       if Status = Ok then
          Produce (P, Options, Info, Bounds, Token, Item);
          if Item.Kind = Blocked_Item then
-            --  No frame can be read before audio is taken: do without the ones after.
+            --  No frame can be read before audio is taken or more input comes: do without the ones after.
             Videolib.Filters.Finish (P.Chain, Status);
             P.Cut := True;
             if Status = Ok then
@@ -562,13 +566,16 @@ package body Videolib.Playback is
          end if;
       end if;
       if Status = Ok then
-         Status := (if Item.Kind = Blocked_Item then Need_Output else Item.Status);
+         Status := Item.Status;
          Frame := Item.Frame;
       end if;
       if Status /= Ok then
          Frame := Frames.Null_Frame;
       end if;
    end Refilter;
+
+   --  Seconds that a command waits for a live source or a feed that gives nothing.
+   Longest_Wait : constant Duration := 60.0;
 
    --  Carry out a command.
    procedure Execute
@@ -585,6 +592,8 @@ package body Videolib.Playback is
       Placed : Videolib.Readers.Seek_Result;
    begin
       P.Restart := False;
+      --  The caller waits for a frame: wait with them for a source that has nothing yet.
+      Nav.Set_Patience (P.Navigator, Longest_Wait);
       case Cmd.Kind is
          when Seek_Command =>
             if Cmd.To_Start then
@@ -713,6 +722,7 @@ package body Videolib.Playback is
          end if;
       end if;
       Result := (Status => S, Frame => F);
+      Nav.Set_Patience (P.Navigator, 0.0);
    end Execute;
 
    procedure Close_Producer (P : in out Producer) is
@@ -736,6 +746,9 @@ package body Videolib.Playback is
 
    ------------------------------------------------------------------------------------------------------------
    --  The worker
+
+   --  How long the worker waits before it asks a source again that had nothing yet.
+   Input_Pause : constant Duration := 0.005;
 
    task body Worker is
       S       : Session renames Owner.all;
@@ -782,6 +795,8 @@ package body Videolib.Playback is
                if Item.Kind /= Blocked_Item then
                   Item.Gen := Work.Gen;
                   S.Shared.Put (Item, Taken);
+               elsif Item.Status = Need_Input then
+                  delay Input_Pause;
                end if;
                --  A rejected item belonged to an older generation: it is released here and never shown.
                Item := (others => <>);
@@ -951,7 +966,7 @@ package body Videolib.Playback is
       else
          Produce (Item.Make, Item.Options, Item.Info, Item.Bounds, Item.Token, Q);
          Got := Q.Kind /= Blocked_Item;
-         Item.Audio_Blocked := not Got;
+         Item.Audio_Blocked := not Got and then Q.Status = Need_Output;
          if not Got then
             Q := (others => <>);
          end if;
@@ -1304,6 +1319,44 @@ package body Videolib.Playback is
       Run (Item, Status, Options, Bounds, Time);
    end Open_File;
 
+   procedure Open_Source
+     (Item    : in out Session;
+      Source  : aliased in out Videolib.Sources.Source;
+      Status  : out Status_Code;
+      Options : Session_Options := Default_Options;
+      Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Time    : Clock_Access := null)
+   is
+      procedure Open_Reader
+        (Reader : in out Videolib.Readers.Reader; Options : Videolib.Readers.Reader_Options; Status : out Status_Code)
+      is
+      begin
+         Videolib.Readers.Open (Reader, Source, Options, Bounds, Status);
+      end Open_Reader;
+      procedure Run is new Open_Session (Open_Reader);
+   begin
+      Run (Item, Status, Options, Bounds, Time);
+   end Open_Source;
+
+   procedure Open_Feed
+     (Item    : in out Session;
+      Feed    : aliased in out Videolib.Feeds.Packet_Feed'Class;
+      Status  : out Status_Code;
+      Options : Session_Options := Default_Options;
+      Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Time    : Clock_Access := null)
+   is
+      procedure Open_Reader
+        (Reader : in out Videolib.Readers.Reader; Options : Videolib.Readers.Reader_Options; Status : out Status_Code)
+      is
+      begin
+         Videolib.Readers.Open_Feed (Reader, Feed, Options, Bounds, Status);
+      end Open_Reader;
+      procedure Run is new Open_Session (Open_Reader);
+   begin
+      Run (Item, Status, Options, Bounds, Time);
+   end Open_Feed;
+
    procedure Open_Memory
      (Item    : in out Session;
       Data    : Byte_Array;
@@ -1546,9 +1599,9 @@ package body Videolib.Playback is
    begin
       Fill_Next (Item, Wait => True);
       if not Item.Has_Next then
-         --  Production waits for the audio consumer.
+         --  Production waits for the audio consumer, or for a source that has nothing yet.
          Frame := Frames.Null_Frame;
-         Status := Need_Output;
+         Status := (if Item.Audio_Blocked then Need_Output else Need_Input);
          return;
       end if;
       case Item.Next.Kind is

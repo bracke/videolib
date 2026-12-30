@@ -109,6 +109,11 @@ package Videolib.Internal.MPEG_Units is
       Layout   : Natural range 0 .. 15 := 0;
    end record;
 
+   --  Put what the units turned out to be into the description of a picture or sound track.
+   --  @param Track The track; its Kind is set.
+   --  @param Shape What is known.
+   procedure Fill (Track : in out Videolib.Tracks.Track_Info; Shape : Stream_Shape);
+
    type Cutter is limited private;
 
    --  Prepare a cutter.
@@ -175,9 +180,10 @@ package Videolib.Internal.MPEG_Units is
    procedure Interrupt (Item : in out Cutter);
 
    --  Tell the parameter sets of H.264 pictures ahead of the data, so that the slices of pictures that come before a
-   --  key picture can be read, or the headers of a VC-1 sequence, which need not be repeated. Nothing for other forms.
+   --  key picture can be read, or the headers of a VC-1 sequence, which need not be repeated, or the StreamMuxConfig of
+   --  LATM elements that do not bring it. Nothing for other forms.
    --  @param Item The cutter, just started.
-   --  @param Setup The parameter sets or headers behind start codes.
+   --  @param Setup The parameter sets or headers behind start codes, or the StreamMuxConfig.
    --  @param Status Ok or Out_Of_Memory.
    procedure Prepare (Item : in out Cutter; Setup : Videolib.Tracks.Byte_Vectors.Vector; Status : out Status_Code);
 

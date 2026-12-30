@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MPD
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns="urn:mpeg:DASH:schema:MPD:2011"
+  xsi:schemaLocation="urn:mpeg:DASH:schema:MPD:2011"
+  type="static"
+  mediaPresentationDuration="PT8.008S"
+  minBufferTime="PT1S"
+  profiles="urn:mpeg:dash:profile:webm-on-demand:2012">
+<Period id="0" start="PT0S" duration="PT8.008S" >
+<AdaptationSet id="0" mimeType="video/webm" codecs="vp8" bitstreamSwitching="true" subsegmentAlignment="true" subsegmentStartsWithSAP="1">
+<Representation id="0" bandwidth="11415" width="64" height="36">
+<BaseURL>low.webm</BaseURL>
+<SegmentBase
+  indexRange="13557-13632">
+<Initialization
+  range="0-453" />
+</SegmentBase>
+</Representation>
+<Representation id="1" bandwidth="35569" width="128" height="72">
+<BaseURL>high.webm</BaseURL>
+<SegmentBase
+  indexRange="41458-41533">
+<Initialization
+  range="0-453" />
+</SegmentBase>
+</Representation>
+</AdaptationSet>
+<AdaptationSet id="1" mimeType="audio/webm" codecs="opus" audioSamplingRate="48000" bitstreamSwitching="true" subsegmentAlignment="true" subsegmentStartsWithSAP="1">
+<Representation id="2" bandwidth="17513">
+<BaseURL>sound.webm</BaseURL>
+<SegmentBase
+  indexRange="20481-20520">
+<Initialization
+  range="0-490" />
+</SegmentBase>
+</Representation>
+</AdaptationSet>
+</Period>
+</MPD>

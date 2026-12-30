@@ -197,6 +197,10 @@ package body Videolib.Internal.MPEG_Units is
 
    procedure Interrupt (Item : in out Cutter) is
    begin
+      if Item.Anchor and then Item.Anchor_Held and then Item.Clock_Known then
+         --  A whole picture waits for its time, which those before it tell as well.
+         Item.Ready (Item.Held_At).PTS := At_Tick (Item.Clock / Milli);
+      end if;
       Item.Head := Item.Fill;
       Item.Ends := Item.Fill;
       Item.Marks.Clear;
@@ -1486,6 +1490,51 @@ package body Videolib.Internal.MPEG_Units is
       end if;
    end Reserve_Sets;
 
+   function Reduced (Above, Below : Positive_64) return Ratio is
+      A    : Long_Long_Integer := Long_Long_Integer (Above);
+      B    : Long_Long_Integer := Long_Long_Integer (Below);
+      Rest : Long_Long_Integer;
+   begin
+      while B > 0 loop
+         Rest := A mod B;
+         A := B;
+         B := Rest;
+      end loop;
+      return (Above / Positive_64 (A), Below / Positive_64 (A));
+   end Reduced;
+
+   procedure Fill (Track : in out Videolib.Tracks.Track_Info; Shape : Stream_Shape) is
+      use Videolib.Tracks;
+   begin
+      case Track.Kind is
+         when Video_Track =>
+            if Shape.Width > 0 and then Shape.Height > 0 then
+               Track.Video.Size_Known := True;
+               Track.Video.Coded_Width := Shape.Width;
+               Track.Video.Coded_Height := Shape.Height;
+            end if;
+            if Shape.Aspect_Width > 0 and then Shape.Aspect_Height > 0 then
+               Track.Video.Aspect_Known := True;
+               Track.Video.Sample_Aspect := (Positive_64 (Shape.Aspect_Width), Positive_64 (Shape.Aspect_Height));
+            end if;
+            if Shape.Rate_Above > 0 then
+               Track.Video.Rate_Known := True;
+               Track.Video.Frame_Rate := Reduced (Positive_64 (Shape.Rate_Above), Positive_64 (Shape.Rate_Below));
+            end if;
+            Track.Video.Scan := Shape.Scan;
+            Track.Video.Colour := Shape.Colour;
+         when Audio_Track =>
+            Track.Audio.Rate_Known := Shape.Sample_Rate > 0;
+            Track.Audio.Sample_Rate := Natural_64 (Shape.Sample_Rate);
+            Track.Audio.Channels_Known := Shape.Channels > 0;
+            Track.Audio.Channels := Shape.Channels;
+            Track.Audio.Bits_Known := Shape.Bits > 0;
+            Track.Audio.Bits_Per_Sample := Shape.Bits;
+         when Subtitle_Track | Other_Track =>
+            null;
+      end case;
+   end Fill;
+
    procedure Prepare (Item : in out Cutter; Setup : Videolib.Tracks.Byte_Vectors.Vector; Status : out Status_Code) is
       Last  : constant Integer := Setup.Last_Index;
       From  : Natural := 0;
@@ -1522,6 +1571,27 @@ package body Videolib.Internal.MPEG_Units is
          end case;
       end Read_Unit;
    begin
+      if Item.Form = LATM_Sound then
+         --  An element that brings the configuration, and payloads of no bytes: useSameStreamMux is its first bit.
+         declare
+            Data    : aliased Byte_Array := [1 .. Byte_Offset (Setup.Length) + 70 => 0];
+            List    : LATM.Payload_List;
+            Count   : Natural;
+            Outcome : LATM.Outcome;
+         begin
+            for I in 1 .. Byte_Offset (Setup.Length) loop
+               declare
+                  Value : constant Natural := Natural (Setup.Element (Natural (I) - 1));
+               begin
+                  Data (I) := Data (I) + Byte (Value / 2);
+                  Data (I + 1) := Byte ((Value rem 2) * 128);
+               end;
+            end loop;
+            LATM.Read_Element (Data, Item.Mux, List, Count, Outcome);
+            Status := Ok;
+         end;
+         return;
+      end if;
       Reserve_Sets (Item, Status);
       if Status /= Ok or else (Item.Sets = null and then Item.Form /= VC1_Video) then
          return;

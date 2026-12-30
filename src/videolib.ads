@@ -10,7 +10,8 @@ is
    --  videolib reads video: it detects and inspects local media containers, demultiplexes typed packets,
    --  decodes the verified codec subsets to native frames, renders frames to straight RGBA compatible with
    --  Imagelib.Image, seeks, makes thumbnails and runs bounded deterministic playback. It is read-only: it
-   --  writes no file, executes no script, makes no network request and launches no program.
+   --  writes no file, executes no script and launches no program. Only the packages under Videolib.Network open
+   --  connections, and only when a program calls them.
    --
    --  Bytes use the same convention as imagelib: Ada.Streams.Stream_Element and Stream_Element_Array.
    --  Offsets and counts are 64-bit and checked; a value that is not known is never represented by zero

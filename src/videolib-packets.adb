@@ -66,6 +66,22 @@ package body Videolib.Packets is
       end return;
    end Side_Data;
 
+   procedure Set_Info (Item : in out Packet; Info : Packet_Info) is
+   begin
+      Item.Data := Info;
+   end Set_Info;
+
+   procedure Set_New_Headers (Item : in out Packet; Data : Byte_Array; Status : out Status_Code) is
+      Account : constant Memory_Budget.Account := Memory_Budget.Create (Byte_Count (Data'Length) + 64);
+      Storage : Buffers.Shared_Buffer;
+   begin
+      Buffers.Allocate_Copy (Storage, Account, Data, Status);
+      if Status = Ok then
+         Item.Side := Storage;
+         Item.Side_Id := New_Headers;
+      end if;
+   end Set_New_Headers;
+
    procedure Attach_Side (Item : in out Packet; Id : Natural_64; Storage : Buffers.Shared_Buffer) is
    begin
       Item.Side := Storage;

@@ -641,3 +641,15 @@ font are this project's (MIT); the files contain no code of FFmpeg or libass.
 | dvd.sub | 6144 | a65111d55d714162e746fd77949b6320a78b353947d04dde6ae2c817895169f9 | DVD pictures in a program stream, as the .sub file of VobSub | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
 | dvb.ts | 16356 | eb0d37eafac5749d587ea2093f8bb65f3380591dab9a9d61b8364e6aecb51e39 | DVB pictures in a transport stream | MIT (videolib_fixtures text and pictures; written offline by FFmpeg 6.1.1) |
 | dvb.png | 2542 | bd0b065ec7d68ac2a2be73776c7285d68a6fc1bc2f6fcb6450a6a721c7e2a73f | DVB pictures, 4 pictures | MIT (videolib_fixtures text and pictures; drawn offline by FFmpeg 6.1.1) |
+
+## Streams (committed, tests/fixtures/net/)
+
+`tools/bin/make_net_samples` has FFmpeg 6.1.1 encode generated test pictures and tones once and cut them into the segments,
+playlists, manifests and RTP packets below; `--check` compares every folder with the digest pinned in
+`Videolib_Fixtures.Net_Samples`. Encoding them again gives other bytes in `dash_webm` and `rtp`, whose encoder and time
+stamps are not reproducible. The pictures and sounds are this project's (MIT); the files contain no code of FFmpeg.
+
+- `files/`: the whole files that everything else is compared with, H.264 and AAC in two sizes.
+- `hls_ts/`, `hls_split/`: HTTP Live Streaming with transport streams, and with fragmented MP4 and sound of its own.
+- `dash_template/`, `dash_timeline/`, `dash_list/`, `dash_webm/`: MPEG-DASH in its four ways of naming segments.
+- `rtp/`: captured RTP packets (RFC 4571 framing) of every payload format, their descriptions and source files.

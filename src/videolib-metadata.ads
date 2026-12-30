@@ -88,6 +88,8 @@ package Videolib.Metadata is
    --  @field Attachments The attachments, described only.
    --  @field Repetition The repetition the container signals (GIF); No_Repetition_Signal otherwise.
    --  @field Diagnostics What was noticed while inspecting.
+   --  @field Origin The time in the file's own clock, in nanoseconds, that is delivered as 0. Known for MPEG transport
+   --  and program streams, whose clocks start anywhere; it tells how files cut from one recording follow each other.
    type Media_Info is record
       Container   : Container_Kind := Unknown_Container;
       Brand       : Ada.Strings.Unbounded.Unbounded_String;
@@ -102,6 +104,7 @@ package Videolib.Metadata is
       Attachments : Attachment_Vectors.Vector;
       Repetition  : Repetition_Info;
       Diagnostics : Videolib.Diagnostics.Diagnostic_List;
+      Origin      : Videolib.Timestamps.Timestamp;
    end record;
 
    --  The description of a track.

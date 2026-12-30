@@ -3,12 +3,14 @@ with Audiolib.Descriptions;
 with Audiolib.Diagnostics;
 with Videolib.Audio;
 with Videolib.Cards;
+with Videolib.Feeds;
 with Videolib.Filters;
 with Videolib.Frames;
 with Videolib.Limits;
 with Videolib.Metadata;
 with Videolib.Packets;
 with Videolib.Readers;
+with Videolib.Sources;
 with Videolib.Subtitles;
 with Videolib.Timestamps;
 private with Ada.Finalization;
@@ -282,6 +284,38 @@ package Videolib.Playback is
    procedure Open_File
      (Item    : in out Session;
       Path    : String;
+      Status  : out Status_Code;
+      Options : Session_Options := Default_Options;
+      Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Time    : Clock_Access := null);
+
+   --  Open a caller's source. While a live source has nothing to give (Need_Input) the session is Buffering, and goes
+   --  on when more comes. An operation that must find a frame at once, such as a step in synchronous mode, answers
+   --  Need_Input; a seek waits for one, and fails with Timed_Out after a minute without anything new.
+   --  @param Item The session; Closed.
+   --  @param Source The open source, borrowed until Close; with an asynchronous session the worker reads it.
+   --  @param Status As for Open_File.
+   --  @param Options How the session runs.
+   --  @param Bounds The limits.
+   --  @param Time The clock; null for a System_Clock owned by the session.
+   procedure Open_Source
+     (Item    : in out Session;
+      Source  : aliased in out Videolib.Sources.Source;
+      Status  : out Status_Code;
+      Options : Session_Options := Default_Options;
+      Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Time    : Clock_Access := null);
+
+   --  Open packets that the caller supplies; Buffering as for Open_Source.
+   --  @param Item The session; Closed.
+   --  @param Feed The packets, borrowed until Close; with an asynchronous session the worker calls it.
+   --  @param Status As for Open_File.
+   --  @param Options How the session runs.
+   --  @param Bounds The limits.
+   --  @param Time The clock; null for a System_Clock owned by the session.
+   procedure Open_Feed
+     (Item    : in out Session;
+      Feed    : aliased in out Videolib.Feeds.Packet_Feed'Class;
       Status  : out Status_Code;
       Options : Session_Options := Default_Options;
       Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;

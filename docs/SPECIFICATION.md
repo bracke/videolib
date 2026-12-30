@@ -148,6 +148,9 @@ widens a requirement.
 | VC-3 scaling | SMPTE ST 2019-1 formula 8.1; §M30 | Followed to the letter where FFmpeg differs (CODEC_REVIEW.md). |
 | MXF pictures before the first shown | SMPTE ST 377-1, Origin; §M30 task 1 | Delivered with times below zero, as with MP4 edit lists. |
 | Times after a seek in streams without them | §M30 | MPEG-4 and VC-1 streams in MXF, and bare VC-1, do not say how many pictures are shown before a key picture. The search for the key picture notes when they begin. |
+| Network code | §M34; owner decision 2026-12-30 | Part of videolib, in `Videolib.Network.*`; no crate of its own. Nothing else in videolib calls it. |
+| Waiting for data | §M34 | `Need_Input` from a feed or live source is not a failure: sessions go on when more comes; a seek waits, and answers `Timed_Out` after a minute without anything new. |
+| Quality changes | §M34 task 3 | Only at the start of a segment and only where the new pictures go on exactly where the old ones end; the packet that begins them carries the new headers. |
 | VC-1 of an unknown rate in MPEG streams | §M29 | Pictures are decoded at even distances: the distance of the last two times of the stream, over the pictures between them. |
 | AVC starting points | H.264 §7.4.1.2.1; §M13 task 8 | Decoding starts at an IDR picture or, after a seek, at an intra picture; pictures that precede the latter in output order are dropped, since they refer to pictures before it. |
 | AVC extensions | §M13 tasks 1 and 3 | NAL units of scalable and multiview extensions are ignored and the base layer or view is decoded, as the Recommendation asks. |

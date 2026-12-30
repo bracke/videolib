@@ -2,6 +2,17 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Video over the network
+
+- `Videolib.Network` plays files over HTTP and HTTPS, HTTP Live Streaming, MPEG-DASH and RTSP cameras, recorded and live, with a
+  quality that follows the connection. Every address is checked against the program's rules.
+- `Videolib.Feeds.Packet_Feed` lets a program supply packets of its own; `Readers.Open_Feed`, `Playback.Open_Feed` and
+  `Players.Play_Feed` play them, and `Playback.Open_Source` a source.
+- New `Videolib.Elementary_Streams` and `Videolib.Sound_Frames`, `Metadata.Media_Info.Origin`, `Packets.Set_Info` and
+  `Set_New_Headers`; the example `play_stream`.
+- videolib now depends on httpclient, ssllib and truststores. A shared videolib needs two switches more
+  (docs/DEPENDENCIES.md).
+
 ### ProRes, DNxHD, DNxHR and MXF
 
 - ProRes (all profiles, interlaced, transparency) and DNxHD and DNxHR (all compression IDs) play from QuickTime, MP4,

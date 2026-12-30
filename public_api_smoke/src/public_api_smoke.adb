@@ -14,6 +14,10 @@ with Videolib.Formats;
 with Videolib.Frames;
 with Videolib.Limits;
 with Videolib.Metadata;
+with Videolib.Network.Files;
+with Videolib.Network.RTSP_Streams;
+with Videolib.Network.Rules;
+with Videolib.Network.Streams;
 with Videolib.Packets;
 with Videolib.Pixel_Formats;
 with Videolib.Playback;
@@ -180,6 +184,22 @@ begin
       end if;
       Expect (Videolib.Capabilities.Feature_Support (Videolib.Capabilities.Audio_Decoding)
               = Videolib.Capabilities.Verified, "audio decoding capability");
+   end;
+
+   --  The network: rules that forbid the address, so that nothing is connected to.
+   declare
+      Rules  : Videolib.Network.Rules.Rule_Set;
+      File   : Videolib.Network.Files.File;
+      Web    : Videolib.Network.Streams.Stream;
+      Camera : Videolib.Network.RTSP_Streams.Stream;
+   begin
+      Rules.Hosts.Append ("example.org");
+      File.Open ("http://localhost/video.mp4", Rules, Status);
+      Expect (Status = Invalid_Argument, "a file at a forbidden address");
+      Web.Open ("http://localhost/index.m3u8", Rules, Status);
+      Expect (Status = Invalid_Argument, "a stream at a forbidden address");
+      Camera.Open ("rtsp://localhost/camera", Rules, Status);
+      Expect (Status = Invalid_Argument, "a camera at a forbidden address");
    end;
    if Failures > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);

@@ -50,3 +50,15 @@ project_tools = { path = "../../project_tools" }
 
 [[pins]]
 hostkit = { path = "../../hostkit" }
+
+[[pins]]
+httpclient = { path = "../../httpclient" }
+
+[[pins]]
+ssllib = { path = "../../ssllib" }
+
+[[pins]]
+truststores = { path = "../../truststores" }
+
+[[pins]]
+cryptolib = { path = "../../cryptolib" }

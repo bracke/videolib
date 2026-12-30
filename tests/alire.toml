@@ -27,6 +27,12 @@ jpeglib = "*"
 [[depends-on]]
 giflib = "*"
 
+[[depends-on]]
+cryptolib = "*"
+
+[[depends-on]]
+httpclient = "*"
+
 [[pins]]
 videolib = { path = ".." }
 
@@ -53,3 +59,15 @@ textrender = { path = "../../textrender" }
 
 [[pins]]
 hostkit = { path = "../../hostkit" }
+
+[[pins]]
+httpclient = { path = "../../httpclient" }
+
+[[pins]]
+ssllib = { path = "../../ssllib" }
+
+[[pins]]
+truststores = { path = "../../truststores" }
+
+[[pins]]
+cryptolib = { path = "../../cryptolib" }

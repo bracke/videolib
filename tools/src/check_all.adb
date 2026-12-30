@@ -39,7 +39,7 @@ procedure Check_All is
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
    Completed : constant String :=
      "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M13 M14 M15 M16 M17 M18 M22 M23 M24 M25 M26 M27 M28 M29 M30"
-     & " M31 M32 M33";
+     & " M31 M32 M33 M34";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks; M14 and
    --  M23 to M39 follow it too, see docs/ROADMAP.md).
@@ -172,7 +172,9 @@ procedure Check_All is
                 [A ("-n"), A ("build"), A ("--"), A ("--relocate-build-tree=" & Tree),
                  A ("--root-dir=" & Ada.Directories.Containing_Directory (Root)),
                  A ("-XLIBRARY_TYPE=" & Kind), A ("-XVIDEOLIB_LIBRARY_KIND=" & Kind),
-                 A ("-XAUDIOLIB_LIBRARY_KIND=" & Kind)]);
+                 A ("-XAUDIOLIB_LIBRARY_KIND=" & Kind), A ("--unchecked-shared-lib-imports"),
+                 A ("-cargs:Ada"), A ("-fPIC"), A ("-cargs:C"), A ("-fPIC")]);
+      --  httpclient is static whatever the kind (docs/DEPENDENCIES.md): hence the last five.
       --  Elsewhere the shared libraries are not on the loader's path; there the build is the evidence.
       if Is_Linux then
          if Wanted ("M0-01 public API smoke run passes (" & Kind & ")") then
@@ -309,6 +311,7 @@ procedure Check_All is
                 [A ("--check")]),
           Lane ("M31-01 committed subtitle files match their pinned SHA-256", Tool ("make_subtitle_samples"),
                 [A ("--check")]),
+          Lane ("M34-01 committed streams match their pinned SHA-256", Tool ("make_net_samples"), [A ("--check")]),
           Lane ("M22-01 audio interoperability samples and decoder outputs match their pinned SHA-256",
                 Tool ("make_audio_samples"), [A ("--check")])]);
    end Check_Tooling;

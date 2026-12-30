@@ -76,6 +76,9 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Playback` | sessions: clock, worker task, events, audio and subtitle hand-over |
 | `Videolib.Audio` | audio decoding through audiolib: track to identifier mapping, media timeline (M22) |
 | `Videolib.Cards`, `Videolib.Card_Rendering` | the graphics card: whether to use it, what it does, rendering on it (GRAPHICS_CARD.md) |
+| `Videolib.Feeds` | the interface of whatever delivers packets instead of a file |
+| `Videolib.Elementary_Streams`, `Videolib.Sound_Frames` | pictures cut out of plain bytes; headers of sound frames |
+| `Videolib.Network.*` | files over HTTP, HLS, DASH and RTSP, and the rules for them (NETWORK.md) |
 | `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, sample kernels and filters |
 
 The AVC decoder is in `src/avc/`. The build option `VIDEOLIB_AVC=disabled` compiles `src/avc_off/` in its place
@@ -90,3 +93,17 @@ by all users in the process, its queues and its loss), `.Stores` (charged memory
 of pictures being decoded, copies back), `.Kept_Pictures` (pictures that frames still use), `.Painters` with the generated
 `.Shaders`, and `.Shown_Images` (images given to others). The AVC and VP9 decoders parse a stream as always and hand
 the parsed picture to a session instead of reconstructing it; output order, references and errors stay theirs.
+
+## The network
+
+`src/network/` holds everything that opens connections; no other package of videolib uses it. `Network.Files` is a source
+adapter: ranges of a file through `Fetches` (httpclient, with rules, limits and resumption), kept in blocks.
+`Network.Streams` and `Network.RTSP_Streams` are `Videolib.Feeds.Packet_Feed`s, which `Readers.Open_Feed` turns into a
+reader like that of a file, so that sessions, players and seeks work unchanged. Both have one task that owns the
+connections and fills a bounded store; a feed with nothing to give answers `Need_Input`, and sessions wait.
+
+For HLS and DASH, `Playlists` and `Manifests` (with `Markup` for XML) give the same `Presentations`, `Downloads` fetches and
+chooses the quality, `Segments` reads each segment with videolib's own demultiplexers, and `File_Indexes` finds the
+pieces of files that are not cut. For RTSP, `RTSP_Connections` and `RTSP_Messages` talk to the server, `Descriptions` reads
+SDP, `RTP` puts packets in order and `Payloads` takes pictures and sound out of them. `Attics` keeps an engine whose task
+still waits for a silent server after its stream was closed.

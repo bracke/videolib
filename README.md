@@ -2,9 +2,10 @@
 
 Native Ada 2022 library for reading, inspecting, demultiplexing and decoding video. It is the video
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
-and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
+and diagnostics. It holds no C, uses no platform decoder but Vulkan when asked, and starts no other program; what its
+dependencies bring is in [DEPENDENCIES.md](docs/DEPENDENCIES.md).
 
-**Status: 0.1.0-dev (milestones M0–M18, M22–M33 of
+**Status: 0.1.0-dev (milestones M0–M18, M22–M34 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video; AVI with raw video,
@@ -90,6 +91,8 @@ HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what 
   resolution in [BENCHMARKS.md](docs/BENCHMARKS.md), where the targets not reached are marked.
 - Decodes H.264 and renders on the graphics card through Vulkan when asked (`Videolib.Cards`, off by default), with the
   processor for everything the card does not do ([GRAPHICS_CARD.md](docs/GRAPHICS_CARD.md)).
+- Plays video from the network (`Videolib.Network`): files over HTTP and HTTPS, HLS, MPEG-DASH, and RTSP cameras, within
+  rules on hosts and limits that the program sets ([NETWORK.md](docs/NETWORK.md)).
 - Charges every allocation and every unit of work to a per-session budget, including the working storage of
   jpeglib and giflib; malformed, truncated and hostile input ends in a status and a bounded diagnostic list,
   never an exception or unbounded work.

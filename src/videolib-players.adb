@@ -46,10 +46,12 @@ package body Videolib.Players is
    end Control;
 
    type Data_Access is access Byte_Array;
+   type Feed_Access is access all Videolib.Feeds.Packet_Feed'Class;
 
    --  How a playing task starts.
    type Start_Request is record
       Data   : Data_Access;
+      Packets : Feed_Access := null;
       Path   : Ada.Strings.Unbounded.Unbounded_String;
       Name   : Ada.Strings.Unbounded.Unbounded_String;
       Sound  : Boolean := True;
@@ -402,7 +404,11 @@ package body Videolib.Players is
       Choices.Filters := Mine.Filters;
       Choices.Card := Mine.Card;
       Choices.Audio_Output := Videolib.Audio.Stereo_Mix;
-      if Mine.Data = null then
+      if Mine.Packets /= null then
+         Videolib.Playback.Open_Feed
+           (Session, Mine.Packets.all, Status, Options => Choices, Bounds => Mine.Bounds,
+            Time => Time'Unchecked_Access);
+      elsif Mine.Data = null then
          Videolib.Playback.Open_File
            (Session, To_String (Mine.Path), Status, Options => Choices,
             Bounds => Mine.Bounds, Time => Time'Unchecked_Access);
@@ -679,10 +685,26 @@ package body Videolib.Players is
       Card       : Videolib.Cards.Card_Use := Videolib.Cards.Off)
    is
    begin
-      Start (Item, (Data => new Byte_Array'(Data), Path => Null_Unbounded_String,
+      Start (Item, (Data => new Byte_Array'(Data), Packets => null, Path => Null_Unbounded_String,
                     Name => To_Unbounded_String (Name_Shown), Sound => Sound, Bounds => Bounds,
                     Filters => Filters, Card => Card), Status);
    end Play_Memory;
+
+   procedure Play_Feed
+     (Item       : in out Player;
+      Feed       : aliased in out Videolib.Feeds.Packet_Feed'Class;
+      Status     : out Status_Code;
+      Sound      : Boolean := True;
+      Name_Shown : String := "videolib";
+      Bounds     : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
+      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced;
+      Card       : Videolib.Cards.Card_Use := Videolib.Cards.Off)
+   is
+   begin
+      Start (Item, (Data => null, Packets => Feed'Unchecked_Access, Path => Null_Unbounded_String,
+                    Name => To_Unbounded_String (Name_Shown), Sound => Sound, Bounds => Bounds,
+                    Filters => Filters, Card => Card), Status);
+   end Play_Feed;
 
    procedure Play_File
      (Item       : in out Player;
@@ -695,8 +717,8 @@ package body Videolib.Players is
       Card       : Videolib.Cards.Card_Use := Videolib.Cards.Off)
    is
    begin
-      Start (Item, (Data => null, Path => To_Unbounded_String (Path), Name => To_Unbounded_String (Name_Shown),
-                    Sound => Sound, Bounds => Bounds,
+      Start (Item, (Data => null, Packets => null, Path => To_Unbounded_String (Path),
+                    Name => To_Unbounded_String (Name_Shown), Sound => Sound, Bounds => Bounds,
                     Filters => Filters, Card => Card), Status);
       if Status = Ok then
          Item.Path := To_Unbounded_String (Path);
