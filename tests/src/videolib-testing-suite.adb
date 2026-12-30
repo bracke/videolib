@@ -19,6 +19,7 @@ with Videolib.Testing.Test_Professional;
 with Videolib.Testing.Test_Windows;
 with Videolib.Testing.Test_Encoders;
 with Videolib.Testing.Test_Lossy_Encoders;
+with Videolib.Testing.Test_Converting;
 with Videolib.Testing.Test_Writing;
 with Videolib.Testing.Test_Styled;
 with Videolib.Testing.Test_Subtitles;
@@ -92,6 +93,7 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_Writing.Test_Case);
       Add (Result, new Videolib.Testing.Test_Encoders.Test_Case);
       Add (Result, new Videolib.Testing.Test_Lossy_Encoders.Test_Case);
+      Add (Result, new Videolib.Testing.Test_Converting.Test_Case);
       return Result;
    end All_Tests;
 

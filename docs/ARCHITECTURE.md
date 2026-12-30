@@ -81,6 +81,7 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Network.*` | files over HTTP, HLS, DASH and RTSP, and the rules for them (NETWORK.md) |
 | `Videolib.Outputs`, `Videolib.Writers`, `Videolib.Copying` | where written files go; packets into containers; copies, cuts and joins (WRITING.md) |
 | `Videolib.Encoders` | pictures into packets of H.264, VP8, VP9, raw video, FFV1, Motion JPEG and GIF (ENCODING.md) |
+| `Videolib.Converting` | whole files: decoding, filters, encoding of pictures and sound, writing (ENCODING.md) |
 | `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, sample kernels and filters |
 
 The AVC decoder and encoder are in `src/avc/`. The build option `VIDEOLIB_AVC=disabled` compiles `src/avc_off/` in its place
@@ -128,3 +129,7 @@ groups), `Rate_Control`, `Measures` (differences of blocks) and `Motion` (refere
 made of children of the decoder, `Codecs.VP9.Coding_*` and `.Encoding`, and uses its contexts, prediction, transforms, adaptation and
 loop filter, so that both sides cannot disagree. Rows of blocks are decided side by side by the worker pool, each some
 blocks behind the one above.
+
+`Converting` has a lane for each track, which copies packets, or decodes, filters and encodes pictures, or hands sound to
+`Internal.Sound_Coding`. That brings the samples of `Videolib.Audio` into one stream without gaps and gives them to audiolib's
+encoder. Packets wait until every lane can describe its track to the writer, at most until five seconds of the source are read.

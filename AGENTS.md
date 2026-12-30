@@ -1,6 +1,6 @@
 # Agent instructions — videolib
 
-Native Ada 2022 video library. Reading never writes; only `Videolib.Outputs`, `.Writers` and `.Copying` make files. The normative specification is `docs/IMPLEMENTATION_PLAN.md`
+Native Ada 2022 video library. Reading never writes; only `Videolib.Outputs`, `.Writers`, `.Copying` and `.Converting` make files. The normative specification is `docs/IMPLEMENTATION_PLAN.md`
 (§ numbers below refer to it); `docs/SPECIFICATION.md` records the decisions taken while implementing it,
 and `docs/FORMAT_SUPPORT.md` what is verified today.
 
@@ -33,7 +33,7 @@ and `docs/FORMAT_SUPPORT.md` what is verified today.
 | `tests/fixtures/` | `MANIFEST.md`: size, digest and licence of every generated fixture |
 | `tools/` | crate `videolib_tools`: `check_all`, `fetch_vectors`, `generate_fixtures`, `check_fixtures`, `check_support`, `fuzz_video`, `benchmark_video`, `check_coverage` |
 | `public_api_smoke/` | external consumer using only public packages |
-| `examples/` | headless examples (`inspect_video`, `play_video`, `render_frame`, `play_stream`) |
+| `examples/` | headless examples (`inspect_video`, `play_video`, `render_frame`, `play_stream`, `copy_video`, `encode_video`, `convert_video`) |
 | `docs/` | specification companions; `public_docs.gpr` drives GNATdoc |
 
 ## Commands (alr 2.1.0, gnat_native 15.2.1)

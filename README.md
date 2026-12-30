@@ -97,6 +97,8 @@ HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what 
   containers, cuts, joins, added subtitles, chapters and tags (`Videolib.Copying`, `Videolib.Writers`,
   `examples/copy_video`; [WRITING.md](docs/WRITING.md)). A target appears only when it is complete.
 - Encodes H.264, VP8, VP9, raw video, FFV1, Motion JPEG and GIF (`Videolib.Encoders`, `examples/encode_video`; [ENCODING.md](docs/ENCODING.md)).
+- Converts whole files, with filters, cuts to the exact time and sound in AAC, Opus, Vorbis, FLAC, ALAC or PCM (`Videolib.Converting`,
+  `examples/convert_video`), in memory that does not grow with their length but for the index.
 - Charges every allocation and every unit of work to a per-session budget, including the working storage of
   jpeglib and giflib; malformed, truncated and hostile input ends in a status and a bounded diagnostic list,
   never an exception or unbounded work.

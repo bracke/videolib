@@ -163,6 +163,9 @@ widens a requirement.
 | VP8 without hidden pictures | RFC 6386 §9.1; §M37 | Containers count a packet as a picture shown, and VP8 has no superframes to put two into one packet, so none is written and `Between` has no effect. |
 | Order of H.264 packets | §M37 | Decoding times are those of the pictures as many places earlier as the order changes by, so no picture is late; the first ones lie before the first presentation time. |
 | Floating point in encoders | §M37 | Transforms and costs of the lossy encoders are calculated in floating point, which nothing that a decoder does depends on. Packets are the same for every number of workers on one machine, but not promised across processors. |
+| Sound in conversions | §M37 task 4 | One stream without gaps, whatever the source has: players differ in what they do with holes, and encoders need whole blocks. Holes over ten seconds become later packets, so that a file with little sound does not grow. |
+| H.264 in converted AVI | §M37 task 4 | Without pictures that wait for later ones, since AVI has no times: a player would show the pictures late. |
+| Memory of conversions | §M37-03 | Bounded but for the index of the source and the tables of the target, about 50 bytes for each entry; fragments of MP4 avoid the latter. |
 | Quality changes | §M34 task 3 | Only at the start of a segment and only where the new pictures go on exactly where the old ones end; the packet that begins them carries the new headers. |
 | VC-1 of an unknown rate in MPEG streams | §M29 | Pictures are decoded at even distances: the distance of the last two times of the stream, over the pictures between them. |
 | AVC starting points | H.264 §7.4.1.2.1; §M13 task 8 | Decoding starts at an IDR picture or, after a seek, at an intra picture; pictures that precede the latter in output order are dropped, since they refer to pictures before it. |

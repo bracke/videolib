@@ -222,6 +222,10 @@ for each frame, `Receive` until `Need_Input`, and at the end `Drain` and `Receiv
 the codec, quality or bit rate, effort, key pictures and what a codec may leave out. Packets of H.264 come in the order of
 decoding, with their times; the lossy encoders give the first ones only after some frames. See ENCODING.md.
 
+`Videolib.Converting.Convert_File` converts a whole file, and `Convert` a source into an output: `Convert_Options` choose the tracks,
+codecs, qualities, filters, channels, beginning and end, and carry limits, a cancellation token and an observer. The
+`Convert_Report` says what became of each track, how many pictures were encoded or left out, and the most memory it took.
+
 ## Subtitles
 
 `Videolib.Subtitles` parses SRT and WebVTT text (`Parse`, `Parse_File`) and loads the text subtitle tracks of

@@ -1,7 +1,49 @@
 # Encoding
 
 `Videolib.Encoders` turns frames into packets, which `Videolib.Writers` puts into a file. Sound is encoded by audiolib
-(`Audiolib.Encoders`: PCM, FLAC, ALAC).
+(`Audiolib.Encoders`: PCM, FLAC, ALAC, AAC-LC, Vorbis, Opus). `Videolib.Converting` does all of it for whole files.
+
+## Converting a file
+
+```ada
+Videolib.Converting.Convert_File ("film.wmv", "film.mp4", Report, Status);
+```
+
+The extension of the target names the container, and the container the codecs unless `Convert_Options` name others:
+
+| Container | Pictures | Sound that must be encoded: the first that can hold it |
+|---|---|---|
+| MP4 | H.264 | AAC, Opus, FLAC, ALAC |
+| QuickTime | H.264 | AAC, ALAC, PCM |
+| Matroska | H.264 | Opus, AAC, FLAC, PCM |
+| WebM | VP9 | Opus, Vorbis |
+| MPEG-TS | H.264 | AAC |
+| AVI | H.264 | AAC, PCM |
+| IVF, Y4M, GIF | VP9, raw, GIF | none |
+
+In a build without H.264 it is VP9, for QuickTime and AVI Motion JPEG; an MPEG-TS file then can't be made.
+
+- Sound and subtitles that the container takes are copied. `Sound => Encode_Sound` encodes all sound, `Channels` mixes it down, and
+  pictures can be copied beside it. Tracks that can't be converted are left out and reported, unless they were asked for by number.
+- The decoded pictures go through a chain of filters (`Filters`): by default interlaced ones are deinterlaced. All others of
+  `Videolib.Filters` can be added.
+- `First` and `Last` cut to the exact time, since everything is encoded: a picture that is shown at `First` begins the file.
+  Copied sound is cut between packets. Copied pictures can't be cut here; `Videolib.Copying` cuts at key pictures.
+- Pictures keep their times, also uneven ones. One that is not later than the one before is left out and counted. A size
+  that changes on the way is scaled to the first one, and H.264 loses the last column or row of an odd size.
+- Sound becomes one stream without gaps: silence fills holes of up to ten seconds, and after longer ones the packets are later.
+  Damaged packets become silence and are counted.
+- The title, tags, chapters, languages and names of tracks and, in Matroska, attached files are kept, but not tags that count a
+  track's bytes when it is encoded.
+- Memory does not grow with the length but for the index of the file that is read and the tables of the one that is written,
+  some 50 bytes for each entry. `Report.Peak_Memory` tells what reading, pictures and waiting packets took.
+- A cancelled or failed conversion leaves no target, and a file that was there stays.
+- The same settings give the same file on the same system with any number of workers.
+
+`examples/convert_video TARGET SOURCE [KEY=VALUE ...]` does it from the command line. A format of pictures that changes in
+mid-file ends the conversion with `Unsupported_Feature`. Sound has the rate of the source, but for Opus, which has 48 kHz.
+
+## Frame by frame
 
 ```ada
 Videolib.Encoders.Configure (Encoder, Picture.Info, (Codec => FFV1, others => <>), Bounds, Status);
@@ -116,3 +158,10 @@ the ITU's and libvpx's conformance streams exactly. FFmpeg 6.1.1 decoded the 17 
 (`tools/bin/confirm_encoders`), and, while the encoders were written, several thousand random combinations of size, effort,
 quality, bit rate, profile, key interval and number of tasks. There are no digests of lossy streams: the encoders calculate in
 floating point, so that another processor or system may write other packets.
+
+M37-03 converts a film whose pictures flash and whose sound beeps at every second into 15 combinations of container and codecs, cuts
+it at ten places, and finds each flash within 1 ms and each beep within 4 ms of its place (12 ms in AVI, whose sound has no
+times). A film of five minutes needs no more memory than one of 25 seconds. By hand, on 2026-12-30, 11 of the test files of other
+projects (Windows Media, MPEG-2, Theora, VP3, VC-3, H.264, VP9 and Microsoft MPEG-4) were converted into seven containers and decoded by
+FFmpeg 6.1.1 without errors, as was a film like the one above, in 18 ways; there beeps and flashes were at most 1 ms further apart
+than in the source, and 7 ms in AVI.

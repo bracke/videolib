@@ -5,6 +5,8 @@
 ### Encoding
 
 - New `Videolib.Encoders`: H.264 (Baseline, Main and High), VP8, VP9, raw video, FFV1, Motion JPEG and GIF from frames of every pixel format; the example `encode_video`.
+- New `Videolib.Converting`: whole files with other codecs and containers, filtered, cut or mixed down; sound in AAC, Opus, Vorbis, FLAC,
+  ALAC or PCM by audiolib; the example `convert_video`.
 - `Videolib.Writers` writes GIF files.
 - `Capabilities.Feature` has `Writing` and `Encoding`.
 

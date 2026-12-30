@@ -52,6 +52,7 @@ decoder, `Optional` without.
 | In the default build | **Yes**, with no option to leave it out |
 | Patent licence included | **None** |
 | Patents | Secondary sources disagree: some describe those on AAC-LC as expired in the United States, a forum estimate expects the last in 2028, and Via LA's licence pool still lists AAC-LC. Nothing definite was found for Europe. Not checked for any country. The Main, SSR and LTP profiles were not looked up separately |
+| Encoding | AAC-LC only, by audiolib (its M26), written from the standard's description of the stream; the choices of an encoder are not part of it, and patents on them were not searched for. `Videolib.Converting` uses it for MP4, QuickTime, MPEG-TS and AVI unless told otherwise |
 | HE-AAC | Decoded by audiolib (its M15), written from the 3GPP source, FFmpeg and FAAD2, read and not copied (owner decision 2026-12-28); its patents have not been examined |
 | xHE-AAC | Decoded by audiolib (its M21), written from ISO's freely available conformance material, FFmpeg and Fraunhofer's published decoder, read and not copied (owner decision 2026-12-28), and compared with ISO's reference waveforms. A format of 2012 with a licensing programme: patents in force must be expected; they have not been examined |
 | Test data | Seven committed samples of this project's own signal, encoded offline; ISO's conformance streams are fetched by audiolib's tests |

@@ -1,7 +1,7 @@
 # Writing files
 
 videolib writes Matroska, WebM, MP4, QuickTime, AVI, MPEG transport stream, IVF, Y4M and GIF files from packets. Nothing is
-decoded or encoded, so pictures and sound keep their quality. Reading never writes: only `Videolib.Outputs`,
+decoded or encoded, so pictures and sound keep their quality; for that there is `Videolib.Converting` (ENCODING.md). Reading never writes: only `Videolib.Outputs`,
 `Videolib.Writers` and `Videolib.Copying` do, when a program calls them.
 
 | Package | Use |
