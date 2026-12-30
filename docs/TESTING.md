@@ -153,7 +153,7 @@ matched libvpx's `test/test-data.sha1` at the pinned commit.
 | Recordings in MPEG streams | <https://fate-suite.ffmpeg.org/mpeg2/> and <https://fate-suite.ffmpeg.org/mpegts/>, downloaded file by file | MD5 of each file | 6 files, with the MD5 of videolib's pictures, compared with FFmpeg's when pinned (within 2; H.264 exact) |
 | DTS and DTS-HD | <https://fate-suite.ffmpeg.org/dts/> and its neighbours (`External.DTS_Base_URL`, `DTS_HD_Base_URL`), downloaded file by file | MD5 of each file | 9 bare streams |
 | Dolby TrueHD and MLP | <https://fate-suite.ffmpeg.org/lossless-audio/>, downloaded file by file | MD5 of each file | 2 bare streams |
-| Theora test files | <https://v2v.cc/~j/theora_testsuite/> | MD5 of each file | 17 files of the Xiph.Org Foundation |
+| Theora test files | <https://media.xiph.org/video/tests/theora/> | MD5 of each file | 16 files of the Xiph.Org Foundation |
 | VP3, VP6, Flash and Theora files of other programs | <https://fate-suite.ffmpeg.org/> (`vp3/`, `vp6/`, `flash-vp6/`, `ogg/`, `flv/`) and <https://samples.mplayerhq.hu/> (`V-codecs/VP3/`, `FLV/flash_screen/`) | MD5 of each file | 18 files; the source of each is in `Videolib_Fixtures.External` |
 | Extended HE-AAC (ISO/IEC 23003-3) | ISO's archive of conformance sequences (`External.USAC_Archive_URL`, 3.4 GB), of which only the parts with these files are downloaded | MD5 of each file | 6 MP4 files and their waveforms, 12 MB |
 

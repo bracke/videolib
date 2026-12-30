@@ -1458,7 +1458,7 @@ package Videolib_Fixtures.External is
 
    --  Xiph's Theora test files (M28), and files with VP3, VP6, Theora and Flash video from FFmpeg's test suite and
    --  the MPlayer project's samples. They are opened as they are.
-   Theora_Base_URL  : constant String := "https://v2v.cc/~j/theora_testsuite/";
+   Theora_Base_URL  : constant String := "https://media.xiph.org/video/tests/theora/";
    Theora_Directory : constant String := "theora";
    Flash_Directory  : constant String := "vp3-vp6-flash";
 
