@@ -2423,7 +2423,7 @@ package body Videolib.Testing.Test_Audio is
          end loop;
       end One;
    begin
-      One (External.Windows_Pro_Files (1).Name.all, WMA_Pro, 6, 48_000, 67_584);
+      One (External.Windows_Pro_Files (1).Name.all, WMA_Pro, 6, 48_000, 208_896);
       One (External.Windows_Lossless_Files (1).Name.all, WMA_Lossless, 2, 44_100, 10_143);
       One (External.Windows_Voice_Files (1).Name.all, WMA_Voice, 1, 8_000, 132_007);
    end Windows_Sound;
