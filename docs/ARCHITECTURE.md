@@ -75,7 +75,18 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Subtitles.Drawing` | both kinds laid over RGBA pictures; fonts through textrender |
 | `Videolib.Playback` | sessions: clock, worker task, events, audio and subtitle hand-over |
 | `Videolib.Audio` | audio decoding through audiolib: track to identifier mapping, media timeline (M22) |
+| `Videolib.Cards`, `Videolib.Card_Rendering` | the graphics card: whether to use it, what it does, rendering on it (GRAPHICS_CARD.md) |
 | `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, sample kernels and filters |
 
 The AVC decoder is in `src/avc/`. The build option `VIDEOLIB_AVC=disabled` compiles `src/avc_off/` in its place
 (CODEC_REVIEW.md).
+
+## The graphics card
+
+`src/vulkan/` holds what uses the system's Vulkan library, which is loaded by name at run time; `VIDEOLIB_VULKAN=disabled`
+compiles `src/vulkan_off/` in its place (and `src/avc/vulkan_off/` for `src/avc/vulkan/`). From the bottom up:
+`Vulkan.API` and `.Calls` (records and entry points), `.Host` (loading, per system), `.Devices` (one logical device shared
+by all users in the process, its queues and its loss), `.Stores` (charged memory), `.Sessions` (video sessions, the ring
+of pictures being decoded, copies back), `.Kept_Pictures` (pictures that frames still use), `.Painters` with the generated
+`.Shaders`, and `.Shown_Images` (images given to others). The AVC and VP9 decoders parse a stream as always and hand
+the parsed picture to a session instead of reconstructing it; output order, references and errors stay theirs.

@@ -54,6 +54,23 @@ package Videolib.Internal.Tone_Curves is
      with Pre => Green'First = Red'First and then Green'Last = Red'Last and then Blue'First = Red'First
                  and then Blue'Last = Red'Last and then Pixels'Length = 4 * Red'Length;
 
+   --  The tables and factors of a curve as whole numbers, for Map on a graphics card: Light_Words of the linear light
+   --  of every code, Gain_Words of the scene's gain (HLG), as many of the picture's, and Output_Words with four codes
+   --  each, the first in the lowest bits.
+   Light_Words  : constant := Highest_Code + 1;
+   Gain_Words   : constant := 27 * 128 + 1;
+   Output_Words : constant := 2 ** 14;
+   Table_Words  : constant := Light_Words + 2 * Gain_Words + Output_Words;
+   type Word_Array is array (Natural range <>) of Interfaces.Unsigned_32;
+   procedure Export (Item : Curve; Words : out Word_Array)
+     with Pre => Words'First = 0 and then Words'Length = Table_Words;
+
+   type Factor_Matrix is array (1 .. 3, 1 .. 3) of Interfaces.Integer_32;
+   type Factor_Row is array (1 .. 3) of Interfaces.Integer_32;
+   function Is_Scene_Light (Item : Curve) return Boolean;
+   function To_BT709 (Item : Curve) return Factor_Matrix;
+   function Scene_Weights return Factor_Row;
+
 private
    use Interfaces;
 

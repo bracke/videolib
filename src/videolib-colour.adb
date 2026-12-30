@@ -299,6 +299,22 @@ package body Videolib.Colour is
    function Gray_Level (Item : Conversion; Y : Natural) return Byte is
      (Byte (Clamp (Shift_Down (Item.Y_Scale * Long_Long_Integer (Y - Item.Y_Offset) + One / 2), 255)));
 
+   function Factors_Of (Item : Conversion) return Factors is
+      use Interfaces;
+      Y    : constant Integer_32 := Integer_32 (Item.Y_Scale);
+      Cr_R : constant Integer_32 := Integer_32 (Item.Cr_R);
+   begin
+      if Item.Identity then
+         return (Item.Y_Offset, Item.Y_Offset, Item.Peak, [[0, 0, Y], [Y, 0, 0], [0, Y, 0]]);
+      elsif Item.YCgCo then
+         return (Item.Y_Offset, Item.C_Offset, Item.Peak, [[Y, -Cr_R, Cr_R], [Y, Cr_R, 0], [Y, -Cr_R, -Cr_R]]);
+      else
+         return
+           (Item.Y_Offset, Item.C_Offset, Item.Peak,
+            [[Y, 0, Cr_R], [Y, -Integer_32 (Item.Cb_G), -Integer_32 (Item.Cr_G)], [Y, Integer_32 (Item.Cb_B), 0]]);
+      end if;
+   end Factors_Of;
+
    function Is_Identity (Item : Conversion) return Boolean is (Item.Identity);
 
    function Has_Rows (Item : Conversion) return Boolean is

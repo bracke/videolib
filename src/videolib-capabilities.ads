@@ -34,10 +34,13 @@ package Videolib.Capabilities is
    --  @enum Fragmented_MP4 Local fragmented MP4.
    --  @enum Parallel_Decoding Decoder helper tasks (VP9 tile columns and loop-filter rows, VP8 macroblock
    --  rows, FFV1 slices, MJPEG pictures) with the serial decode's results.
+   --  @enum Card_Decoding Decoding on the graphics card (Videolib.Cards); see Card_Support for the codecs.
+   --  @enum Card_Rendering Converting and scaling pictures on the graphics card (Videolib.Card_Rendering).
+   --  @enum Card_Images Images on the graphics card for other parts of a program (Videolib.Card_Rendering).
    type Feature is
      (Packet_Reading, Packet_Seeking, Frame_Seeking, Thumbnails, RGBA_Rendering, Synchronous_Playback,
       Asynchronous_Playback, Subtitle_Cues, Styled_Subtitles, Picture_Subtitles, Subtitle_Drawing, Audio_Packets,
-      Audio_Decoding, Fragmented_MP4, Parallel_Decoding);
+      Audio_Decoding, Fragmented_MP4, Parallel_Decoding, Card_Decoding, Card_Rendering, Card_Images);
 
    --  The support of a container's demultiplexer.
    --  @param Kind The container.
@@ -56,6 +59,12 @@ package Videolib.Capabilities is
    --  @return Its level.
    function Feature_Support (Item : Feature) return Support_Level;
 
+   --  The support of decoding a codec on the graphics card, where the computer has one that decodes it
+   --  (Videolib.Cards.Report tells). What the card does not decode is decoded on the processor.
+   --  @param Codec The codec.
+   --  @return Its level.
+   function Card_Support (Codec : Codec_Id) return Support_Level;
+
    --  Whether a codec in a container is advertised as decodable.
    --  @param Kind The container.
    --  @param Codec The codec.
@@ -68,6 +77,11 @@ package Videolib.Capabilities is
    --  @param Codec The codec.
    --  @return A short description, or "" when the binding is not verified.
    function Verified_Profile (Kind : Container_Kind; Codec : Codec_Id) return String;
+
+   --  The verified subset of what Card_Support tells, for documentation.
+   --  @param Codec The codec.
+   --  @return A short description, or "" when the graphics card is not used for the codec.
+   function Card_Profile (Codec : Codec_Id) return String;
 
    --  A stable development string, such as "verified".
    --  @param Level The level.

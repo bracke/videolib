@@ -1,4 +1,4 @@
-private with Ada.Finalization;
+with Ada.Finalization;
 with Videolib.Internal.Memory_Budget;
 
 --  @summary
@@ -9,9 +9,19 @@ with Videolib.Internal.Memory_Budget;
 --  allocation failure (Storage_Error) releases the reservation and reports Out_Of_Memory. Storage is
 --  writable only through Data while the creator still holds the only copy; once shared it is read-only by
 --  convention, which the packet and frame layers enforce by exposing constant views only.
+--
+--  A buffer may have a source of its bytes elsewhere, on a graphics card: they are fetched when Data is first asked
+--  for, by whichever task that is, and never when nobody asks.
 package Videolib.Internal.Buffers is
 
    type Byte_Array_Access is access Byte_Array;
+
+   --  Where the bytes of a buffer come from when they are first needed. It lives as long as the buffer.
+   type Late_Source is abstract limited new Ada.Finalization.Limited_Controlled with private;
+   type Late_Access is access Late_Source'Class;
+
+   --  Write all bytes that the buffer is to have. This cannot fail.
+   procedure Fill (From : in out Late_Source; Target : in out Byte_Array) is abstract;
 
    --  Shared charged storage, or null.
    type Shared_Buffer is tagged private;
@@ -44,6 +54,13 @@ package Videolib.Internal.Buffers is
    function Data (Item : Shared_Buffer) return not null Byte_Array_Access
      with Pre => not Is_Null (Item);
 
+   --  Give the only copy of a buffer a source, which it takes over.
+   procedure Attach (Item : Shared_Buffer; Source : not null Late_Access)
+     with Pre => not Is_Null (Item) and then Use_Count (Item) = 1 and then Source_Of (Item) = null;
+
+   --  The source of its bytes, also after they were fetched; null for most buffers.
+   function Source_Of (Item : Shared_Buffer) return Late_Access;
+
    --  Its length in bytes.
    function Length (Item : Shared_Buffer) return Byte_Count;
 
@@ -54,10 +71,24 @@ package Videolib.Internal.Buffers is
    procedure Clear (Item : in out Shared_Buffer);
 
 private
+   --  Lets one task fetch while others that need the bytes wait.
+   protected type Fetch_Turn is
+      entry Take;
+      procedure Give;
+   private
+      Taken : Boolean := False;
+   end Fetch_Turn;
+
+   type Late_Source is abstract limited new Ada.Finalization.Limited_Controlled with record
+      Turn : Fetch_Turn;
+   end record;
+
    type Storage_Cell is new Ada.Finalization.Limited_Controlled with record
       Bytes   : Byte_Array_Access := null;
       Charged : Byte_Count := 0;
       Account : Memory_Budget.Account;
+      Source  : Late_Access := null;
+      Waiting : Boolean := False with Atomic;   --  the bytes were not fetched yet
    end record;
    overriding procedure Finalize (Cell : in out Storage_Cell);
 

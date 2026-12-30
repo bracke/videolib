@@ -15,6 +15,8 @@ with System.Multiprocessors;
 with Project_Tools.Files;
 with Project_Tools.Processes;
 with Videolib;
+with Videolib.Card_Rendering;
+with Videolib.Cards;
 with Videolib.Decoders;
 with Videolib.Frames;
 with Videolib.Limits;
@@ -33,7 +35,7 @@ with Videolib_Tool_Support;
 --     alr --chdir=tools exec -- ./bin/benchmark_video [--runs N] [--warmup N] [--workers 1,2,8] [--case TEXT]
 --                                                     [--json PATH] [--write]
 --     alr --chdir=tools exec -- ./bin/benchmark_video --check-record
---     alr --chdir=tools exec -- ./bin/benchmark_video --file PATH [WORKERS]
+--     alr --chdir=tools exec -- ./bin/benchmark_video --file PATH [WORKERS] [--card]
 --
 --  For every case and worker count it measures, each over --runs runs after --warmup runs: demultiplexing
 --  (reading every packet), decoding (from packets already read) and rendering (straight RGBA of every
@@ -43,7 +45,8 @@ with Videolib_Tool_Support;
 --  1080p60 target), counting the frames dropped. The table reports medians. Each target row compares the best
 --  worker count's medians with the target and marks a miss. --write regenerates docs/BENCHMARKS.md (it
 --  requires the release build and at least five runs); --check-record verifies the committed record (the
---  check_all lane). --file decodes one file once, for profiling.
+--  check_all lane). --file decodes one file once, for profiling; with --card the graphics card decodes and renders
+--  (Videolib.Cards), and it fails without one.
 procedure Benchmark_Video is
    use Ada.Strings.Unbounded;
    use type Ada.Real_Time.Time;
@@ -58,6 +61,10 @@ procedure Benchmark_Video is
    package Playback renames Videolib.Playback;
    package Rendering renames Videolib.Rendering;
    use type Cases.Resolution;
+
+   --  Whether the graphics card decodes and renders (--file with --card).
+   On_Card       : Boolean := False;
+   Card_Renderer : Videolib.Card_Rendering.Renderer;
 
    Root      : constant String := Videolib_Tool_Support.Root;
    Data_Dir  : constant String := Root & "/" & Cases.Directory;
@@ -187,9 +194,15 @@ procedure Benchmark_Video is
       if Canvas'Length < Videolib.Byte_Count (W) * Videolib.Byte_Count (H) * 4 then
          Canvas := new Videolib.Byte_Array (1 .. Ada.Streams.Stream_Element_Offset (W * H * 4));
       end if;
-      Rendering.Render_To
-        (F, Canvas (1 .. Ada.Streams.Stream_Element_Offset (W * H * 4)), Videolib.Byte_Count (W * 4), Report, S,
-         Bounds => Bounds);
+      if On_Card then
+         Videolib.Card_Rendering.Render_To
+           (Card_Renderer, F, Canvas (1 .. Ada.Streams.Stream_Element_Offset (W * H * 4)),
+            Videolib.Byte_Count (W * 4), Report, S, Bounds => Bounds);
+      else
+         Rendering.Render_To
+           (F, Canvas (1 .. Ada.Streams.Stream_Element_Offset (W * H * 4)), Videolib.Byte_Count (W * 4), Report, S,
+            Bounds => Bounds);
+      end if;
       if S /= Videolib.Ok then
          Fail ("render: " & Videolib.Status_Image (S));
       end if;
@@ -264,7 +277,9 @@ procedure Benchmark_Video is
          end loop;
       end Take;
    begin
-      Decoders.Configure (D, Track, Kind, Bounds, S, Workers => Workers);
+      Decoders.Configure
+        (D, Track, Kind, Bounds, S, Workers => Workers,
+         Card => (if On_Card then Videolib.Cards.Require else Videolib.Cards.Off));
       if S /= Videolib.Ok then
          Fail ("configure: " & Videolib.Status_Image (S));
          return Result;
@@ -973,6 +988,7 @@ procedure Benchmark_Video is
    ------------------------------------------------------------------------------------------------------------
 
    procedure Decode_One_File (Path : String; Workers : Positive) is
+      S       : Videolib.Status_Code;
       Packets : aliased Packet_Vectors.Vector;
       R       : Readers.Reader;
       Ok      : Boolean;
@@ -980,6 +996,13 @@ procedure Benchmark_Video is
       Track   : Videolib.Tracks.Track_Info;
       Kind    : Videolib.Container_Kind;
    begin
+      On_Card := Project_Tools.Processes.Has_Argument ("--card");
+      if On_Card then
+         Videolib.Card_Rendering.Open (Card_Renderer, S, Videolib.Cards.Require, Bounds);
+         if S /= Videolib.Ok then
+            Fail (Videolib.Card_Rendering.Reason (Card_Renderer));
+         end if;
+      end if;
       Open (R, Path, Ok);
       if not Ok then
          Ada.Text_IO.Put_Line (To_String (Failure));
@@ -1013,7 +1036,8 @@ begin
    if Ada.Command_Line.Argument_Count >= 2 and then Ada.Command_Line.Argument (1) = "--file" then
       Decode_One_File
         (Ada.Command_Line.Argument (2),
-         (if Ada.Command_Line.Argument_Count >= 3 then Positive'Value (Ada.Command_Line.Argument (3)) else 1));
+         (if Ada.Command_Line.Argument_Count >= 3 and then Ada.Command_Line.Argument (3) /= "--card"
+          then Positive'Value (Ada.Command_Line.Argument (3)) else 1));
       return;
    end if;
    if Project_Tools.Processes.Has_Argument ("--check-record") then

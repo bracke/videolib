@@ -54,6 +54,7 @@ textrender = { path = "../textrender" }
 VIDEOLIB_LIBRARY_KIND = ["static", "static-pic", "relocatable"]
 VIDEOLIB_BUILD_MODE = ["validation", "release", "coverage"]
 VIDEOLIB_AVC = ["enabled", "disabled"]
+VIDEOLIB_VULKAN = ["enabled", "disabled"]
 
 [build-profiles]
 "*" = "development"

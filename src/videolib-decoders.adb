@@ -62,8 +62,10 @@ package body Videolib.Decoders is
       Bounds    : Videolib.Limits.Limit_Set;
       Status    : out Status_Code;
       Token     : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
-      Workers   : Positive := 4)
+      Workers   : Positive := 4;
+      Card      : Videolib.Cards.Card_Use := Videolib.Cards.Off)
    is
+      use type Videolib.Cards.Card_Use;
       use type Videolib.Tracks.Track_Kind;
    begin
       if Item.Current /= Unconfigured then
@@ -92,7 +94,20 @@ package body Videolib.Decoders is
                    Work        => Work_Budget.Start (Bounds.Max_Work_Units, Token),
                    Diagnostics => Videolib.Diagnostics.Empty,
                    Container   => Container,
-                   Pool        => null);
+                   Pool        => null,
+                   Card        => Card,
+                   On_Card     => False);
+      if Card /= Videolib.Cards.Off and then not Item.Codec.Uses_Card then
+         Videolib.Diagnostics.Add
+           (Item.Env.Diagnostics, Videolib.Diagnostics.Codec_Card_Not_Used,
+            (if Card = Videolib.Cards.Require then Videolib.Diagnostics.Error else Videolib.Diagnostics.Information),
+            "videolib does not decode this codec on graphics cards", Track => Track.Id);
+         if Card = Videolib.Cards.Require then
+            Codecs.Free (Item.Codec);
+            Status := Unsupported_Feature;
+            return;
+         end if;
+      end if;
       Item.Config := Track;
       Item.Tolerant := Container in MPEG_TS | MPEG_PS;
       Item.Skipping := False;
@@ -123,6 +138,8 @@ package body Videolib.Decoders is
       Item.Have_Last := False;
       Item.Current := Ready;
    end Configure;
+
+   function On_Card (Item : Decoder) return Boolean is (Item.Current /= Unconfigured and then Item.Env.On_Card);
 
    procedure Submit (Item : in out Decoder; Packet : Videolib.Packets.Packet; Status : out Status_Code) is
       Sink : Queue_Sink (Item'Unchecked_Access);

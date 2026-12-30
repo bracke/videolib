@@ -4,7 +4,7 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M18, M22–M26 and M31 of
+**Status: 0.1.0-dev (milestones M0–M18, M22–M26 and M31–M33 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video; AVI with raw video,
@@ -84,6 +84,8 @@ HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what 
   rows, on a bounded set of helper tasks (`Workers`, `Decode_Workers`; four tasks by default)
   with exactly the serial decode's results; measured per codec and
   resolution in [BENCHMARKS.md](docs/BENCHMARKS.md), where the targets not reached are marked.
+- Decodes H.264 and renders on the graphics card through Vulkan when asked (`Videolib.Cards`, off by default), with the
+  processor for everything the card does not do ([GRAPHICS_CARD.md](docs/GRAPHICS_CARD.md)).
 - Charges every allocation and every unit of work to a per-session budget, including the working storage of
   jpeglib and giflib; malformed, truncated and hostile input ends in a status and a bounded diagnostic list,
   never an exception or unbounded work.

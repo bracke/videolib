@@ -18,6 +18,7 @@ with Videolib.Testing.Test_Subtitles;
 with Videolib.Testing.Test_VP8;
 with Videolib.Testing.Test_VP9;
 with Videolib.Testing.Test_AVC;
+with Videolib.Testing.Test_Cards;
 with Videolib.Testing.Test_Coded;
 with Videolib.Testing.Test_Parallel;
 with Videolib.Testing.Test_Core;
@@ -56,6 +57,7 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_VP8.Test);
       Add (Result, new Videolib.Testing.Test_VP9.Test);
       Add (Result, new Videolib.Testing.Test_AVC.Test);
+      Add (Result, new Videolib.Testing.Test_Cards.Test);
       Add (Result, new Videolib.Testing.Test_Coded.Test);
       Add (Result, new Videolib.Testing.Test_Streams.Test);
       Add (Result, new Videolib.Testing.Test_Interop.Test);

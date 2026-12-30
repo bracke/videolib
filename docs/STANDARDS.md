@@ -45,3 +45,5 @@ available here; an inaccessible normative document is recorded as a blocker in R
 | DVB subtitles | ETSI EN 300 743 | V1.6.1, 2018 | Used (M31) |
 | Blu-ray and DVD subtitles, VobSub | No public specification. The form of the data was learnt by reading FFmpeg's decoders (`pgssubdec.c`, `dvdsubdec.c`), as the owner allowed on 2026-12-28; the code is this project's own | FFmpeg | Used (M31) |
 | Order of letters | Unicode Standard Annex 9, without its explicit formatting characters; Arabic presentation forms of the Unicode Standard | Unicode 15.1 | Used (M31) |
+| Vulkan | The Khronos registry (`vk.xml`, `video.xml`), Apache-2.0 OR MIT: records, constants and calls of `src/vulkan/` were written out from it. The rules of video decoding are those of the Vulkan specification. FFmpeg's Vulkan decoders were read for reference; the code is this project's own | registry of header version 372 | Used (M33) |
+| SPIR-V | Khronos SPIR-V specification; the shaders are assembled by `tools/src/make_shaders.adb` | 1.3 | Used (M33) |

@@ -122,6 +122,8 @@ is
    --  @enum Codec_Checksum_Mismatch A normative checksum does not match.
    --  @enum Codec_Dimension_Change The coded size changed.
    --  @enum Codec_Format_Changed The output format changed (Receive reports it).
+   --  @enum Codec_Card_Not_Used The graphics card was asked for and does not decode the video; the reason is told.
+   --  @enum Codec_Card_Lost The graphics card stopped working; decoding goes on at the next starting point.
    --  @enum Time_Overflow A timestamp does not fit after conversion.
    --  @enum Time_Conflict Container and codec timing disagree.
    --  @enum Seek_No_Sync_Point No sync point on the requested side of the target.
@@ -183,6 +185,7 @@ is
       --  Codec bitstreams.
       Codec_Bad_Configuration, Codec_Bad_Bitstream, Codec_Missing_Reference, Codec_Unsupported_Tool,
       Codec_Checksum_Mismatch, Codec_Dimension_Change, Codec_Format_Changed,
+      Codec_Card_Not_Used, Codec_Card_Lost,
       --  Time and seeking.
       Time_Overflow, Time_Conflict, Seek_No_Sync_Point, Seek_Index_Built, Seek_Position_Unknown,
       --  Colour and rendering.

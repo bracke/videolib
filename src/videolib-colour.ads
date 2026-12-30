@@ -316,6 +316,28 @@ package Videolib.Colour is
      with Pre => Has_Rows (Item) and then Cb'Length = Y'Length and then Cr'Length = Y'Length
                  and then Pixels'Length = 4 * Y'Length;
 
+   --  The factors for red, green and blue (rows) of Y, Cb and Cr.
+   type Factor_Matrix is array (1 .. 3, 1 .. 3) of Interfaces.Integer_32;
+
+   --  A conversion as whole numbers, to compute it elsewhere, as on a graphics card: each colour is the sum of
+   --  By (colour, 1) * (Y - Luma_Zero), By (colour, 2) * (Cb - Chroma_Zero) and By (colour, 3) * (Cr - Chroma_Zero),
+   --  plus 32768, divided by 65536 and rounded down, and limited to 0 .. Highest.
+   --  @field Luma_Zero The luma sample of black.
+   --  @field Chroma_Zero The chroma sample without colour.
+   --  @field Highest The highest result.
+   --  @field By The factors.
+   type Factors is record
+      Luma_Zero   : Natural := 0;
+      Chroma_Zero : Natural := 0;
+      Highest     : Output_Peak := 255;
+      By          : Factor_Matrix := [others => [others => 0]];
+   end record;
+
+   --  The whole numbers of a conversion, which give the values of To_Codes.
+   --  @param Item The conversion.
+   --  @return Its factors.
+   function Factors_Of (Item : Conversion) return Factors;
+
 private
    type Conversion is record
       Identity : Boolean := False;

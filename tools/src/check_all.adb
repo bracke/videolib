@@ -38,7 +38,7 @@ procedure Check_All is
 
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
    Completed : constant String :=
-     "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M13 M14 M15 M16 M17 M18 M22 M23 M24 M25 M26 M31 M32";
+     "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M13 M14 M15 M16 M17 M18 M22 M23 M24 M25 M26 M31 M32 M33";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks; M14 and
    --  M23 to M39 follow it too, see docs/ROADMAP.md).
@@ -197,6 +197,28 @@ procedure Check_All is
          Print => Test_Print, Dir => Root & "/tests");
    end Check_AVC_Option;
 
+   --  M33: the build option that leaves the graphics card out, in directories of its own, with the tests of what it
+   --  touches; and the shaders, which must be what their generator writes.
+   procedure Check_Vulkan_Option is
+   begin
+      Alr_Lane ("M33-02 library builds without the graphics card (release, static)", Root,
+                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_BUILD_MODE=release"),
+                 A ("-XVIDEOLIB_VULKAN=disabled")]);
+      Alr_Lane ("M33-02 library builds without the graphics card and the AVC decoder", Root,
+                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_VULKAN=disabled"), A ("-XVIDEOLIB_AVC=disabled")]);
+      Alr_Lane ("M33-02 test suite builds without the graphics card", Root & "/tests",
+                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_VULKAN=disabled")]);
+      Run_Lanes
+        ([Lane ("M33-02 graphics card tests pass without the graphics card",
+                Exe (Root & "/tests/bin/no_vulkan/videolib_tests"), [A ("M33")], Stamp => "tests-no-vulkan"),
+          Lane ("M33-02 AVC tests pass without the graphics card",
+                Exe (Root & "/tests/bin/no_vulkan/videolib_tests"), [A ("M13")], Stamp => "tests-no-vulkan-avc")],
+         Print => Test_Print, Dir => Root & "/tests");
+      Run_Lanes
+        ([Lane ("M33-04 the shaders are what make_shaders writes", Tool ("make_shaders"),
+                [A ("--check"), A (Root & "/src/vulkan/videolib-internal-vulkan-shaders.ads")])]);
+   end Check_Vulkan_Option;
+
    --  M0-01: library, tests, smoke crate and examples build from the pinned closure and their runs pass.
    procedure Check_Builds is
    begin
@@ -216,6 +238,7 @@ procedure Check_All is
                 [1 .. 0 => <>], Stamp => "tests")],
          Print => Test_Print, Dir => Root & "/tests");
       Check_AVC_Option;
+      Check_Vulkan_Option;
       Alr_Lane ("M0-01 public API smoke crate builds", Root & "/public_api_smoke", [A ("-n"), A ("build")]);
       if Wanted ("M0-01 public API smoke run passes") then
          Report ("M0-01 public API smoke run passes",

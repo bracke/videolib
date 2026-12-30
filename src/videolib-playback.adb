@@ -621,7 +621,7 @@ package body Videolib.Playback is
                   Videolib.Decoders.Configure
                     (P.Decoder,
                      Videolib.Metadata.Find_Track (Videolib.Readers.Inspect (P.Reader), Cmd.Track, Found),
-                     Videolib.Readers.Container (P.Reader), Bounds, S, Token, P.Workers);
+                     Videolib.Readers.Container (P.Reader), Bounds, S, Token, P.Workers, P.Card);
                end if;
                if S = Ok then
                   P.Track := Cmd.Track;
@@ -1174,13 +1174,15 @@ package body Videolib.Playback is
       Item.Info := Videolib.Readers.Inspect (Item.Make.Reader);
       Videolib.Decoders.Configure
         (Item.Make.Decoder, Videolib.Metadata.Find_Track (Item.Info, Video, Found),
-         Videolib.Readers.Container (Item.Make.Reader), Bounds, Status, Workers => Options.Decode_Workers);
+         Videolib.Readers.Container (Item.Make.Reader), Bounds, Status, Workers => Options.Decode_Workers,
+         Card => Options.Card);
       if Status /= Ok then
          Close_Producer (Item.Make);
          return;
       end if;
       Item.Make.Track := Video;
       Item.Make.Workers := Options.Decode_Workers;
+      Item.Make.Card := Options.Card;
       Item.Options := Options;
       Item.Bounds := Bounds;
       Item.Token := Videolib.Limits.New_Token;

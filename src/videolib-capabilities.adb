@@ -1,4 +1,5 @@
 with Ada.Characters.Handling;
+with Videolib.Internal.Card_Option;
 with Videolib.Internal.Codecs.AVC_Option;
 
 package body Videolib.Capabilities is
@@ -13,6 +14,10 @@ package body Videolib.Capabilities is
    --  The AVC decoder is a build option (docs/CODEC_REVIEW.md).
    AVC_Level : constant Support_Level :=
      (if Videolib.Internal.Codecs.AVC_Option.Enabled then Verified else Optional);
+
+   --  So is the graphics card.
+   Card_Level : constant Support_Level :=
+     (if Videolib.Internal.Card_Option.Enabled then Verified else Optional);
 
    Bindings : constant array (Positive range <>) of Binding_Entry :=
      [(Y4M, Raw_Video, Verified), (AVI, Raw_Video, Verified), (AVI, MJPEG, Verified),
@@ -76,7 +81,24 @@ package body Videolib.Capabilities is
      (case Item is
          when Packet_Reading | Packet_Seeking | Frame_Seeking | Thumbnails | RGBA_Rendering | Synchronous_Playback
             | Asynchronous_Playback | Subtitle_Cues | Styled_Subtitles | Picture_Subtitles | Subtitle_Drawing
-            | Audio_Packets | Audio_Decoding | Fragmented_MP4 | Parallel_Decoding => Verified);
+            | Audio_Packets | Audio_Decoding | Fragmented_MP4 | Parallel_Decoding => Verified,
+         when Card_Decoding | Card_Rendering | Card_Images => Card_Level);
+
+   function Card_Support (Codec : Codec_Id) return Support_Level is
+     (case Codec is
+         when AVC    => (if AVC_Level = Verified then Card_Level else AVC_Level),
+         when VP9    => (if Card_Level = Verified then Implemented_Unverified else Card_Level),
+         when others => Unsupported);
+
+   function Card_Profile (Codec : Codec_Id) return String is
+     (case Codec is
+         when AVC    =>
+           "Constrained Baseline, Main, High and High 10 profiles without slice groups, 4:2:0, 8 and 10 bits,"
+           & " progressive and interlaced, as far as the card goes",
+         when VP9    =>
+           "profiles 0 and 2; written from the interface's specification and not tested, for want of a card that"
+           & " decodes VP9 through Vulkan",
+         when others => "");
 
    function Verified_Profile (Kind : Container_Kind; Codec : Codec_Id) return String is
      (if Binding_Support (Kind, Codec) /= Verified then ""

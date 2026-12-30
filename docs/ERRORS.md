@@ -144,6 +144,8 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `codec_checksum_mismatch` | A normative checksum does not match. |
 | `codec_dimension_change` | The coded size changed. |
 | `codec_format_changed` | The output format changed (Receive reports it). |
+| `codec_card_not_used` | The graphics card was asked for and is not used; the text says why. |
+| `codec_card_lost` | The graphics card failed; decoding goes on by the processor at the next starting point, or stops if the card is required. |
 | `time_overflow` | A timestamp does not fit after conversion. |
 | `time_conflict` | Container and codec timing disagree. |
 | `seek_no_sync_point` | No sync point on the requested side of the target. |

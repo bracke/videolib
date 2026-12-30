@@ -1,8 +1,11 @@
 with Ada.Streams;
+with Ada.Strings.Unbounded;
 with Ada.Unchecked_Deallocation;
+with System;
 with Videolib.Diagnostics;
 with Videolib.Frames;
 with Videolib.Pixel_Formats;
+with Videolib.Internal.Codecs.AVC.Card;
 with Videolib.Internal.Codecs.AVC_Entropy;
 with Videolib.Internal.Codecs.AVC_Samples;
 with Videolib.Internal.Codecs.AVC_Tables;
@@ -17,6 +20,7 @@ package body Videolib.Internal.Codecs.AVC is
    use type Ada.Streams.Stream_Element;
    use type Ada.Streams.Stream_Element_Offset;
    use type Buffers.Byte_Array_Access;
+   use type Videolib.Cards.Card_Use;
    use type Videolib.Packets.Payload_Framing;
    use Videolib.Diagnostics;
 
@@ -31,6 +35,8 @@ package body Videolib.Internal.Codecs.AVC is
    procedure Free is new Ada.Unchecked_Deallocation (Byte_Array, Buffers.Byte_Array_Access);
 
    Output_Alignment : constant := 16;
+
+   No_Bytes : constant Byte_Array (1 .. 0) := [others => 0];
 
    --  QPc as a function of qPI (Table 8-15).
    type Quantiser_Map is array (Natural range 0 .. 51) of Natural range 0 .. 39;
@@ -213,6 +219,13 @@ package body Videolib.Internal.Codecs.AVC is
       Codec.Grid_Bytes := 0;
    end Release_Grids;
 
+   --  Decode on the processor from now on.
+   procedure Leave_Card (Codec : in out AVC_Decoder; Env : in out Environment) is
+   begin
+      Card.Close (Codec);
+      Env.On_Card := False;
+   end Leave_Card;
+
    --  Forget all pictures and the position in the stream, but not the parameter sets.
    procedure Clear_State (Codec : in out AVC_Decoder) is
    begin
@@ -240,6 +253,10 @@ package body Videolib.Internal.Codecs.AVC is
    procedure Release_Storage (Codec : in out AVC_Decoder) is
    begin
       Clear_State (Codec);
+      Card.Close (Codec);
+      Codec.Card_Broken := False;
+      Codec.Card_Given_Up := False;
+      Codec.Recovering := False;
       for Index in Picture_Index loop
          Free_Picture (Codec, Index);
       end loop;
@@ -283,7 +300,7 @@ package body Videolib.Internal.Codecs.AVC is
                               * Byte_Count (Last_Apart (Codec.Active) + 1));
    begin
       Status := Ok;
-      if Pic.Motions (0) /= null then
+      if Codec.Card /= null or else Pic.Motions (0) /= null then
          return;
       end if;
       Memory_Budget.Reserve (Codec.Account, Bytes, Status);
@@ -338,7 +355,19 @@ package body Videolib.Internal.Codecs.AVC is
       Deep           : constant Boolean := Is_Deep (SPS);
       --  A frame has one depth: the samples of a plane that has fewer bits are shifted up.
       Depth          : constant Positive := Integer'Max (SPS.Bit_Depth, SPS.Chroma_Depth);
+      Samples        : System.Address := System.Null_Address;
    begin
+      if Codec.Card /= null then
+         Card.Fetch (Codec, Index, Samples, Status);
+         if Status = Io_Error then
+            --  The card failed: the picture is lost.
+            Status := Ok;
+            return;
+         elsif Status /= Ok then
+            Fail (Env, Status, Codec_Bad_Bitstream, "the graphics card could not decode a picture");
+            return;
+         end if;
+      end if;
       Compute_Layout
         ((if Is_Full (SPS) then YUV_Format (0, 0, Deep)
           else
@@ -354,11 +383,13 @@ package body Videolib.Internal.Codecs.AVC is
       if Status /= Ok then
          return;
       end if;
-      declare
-         Target : Byte_Array renames Storage.Data.all;
-      begin
+      if Codec.Card /= null then
+         Card.Hand_Out (Codec, Index, Samples, Output, Storage);
+      end if;
+      if Codec.Card = null then
          for P in Plane_Index range 0 .. Plane_Index (Plane_Count (Output.Format) - 1) loop
             declare
+               Target : Byte_Array renames Storage.Data.all;
                Source : Plane renames Pic.Planes (P);
                O      : constant Plane_Layout := Output.Planes (Plane_Number (P + 1));
                Scale  : constant Positive := (if P = 0 or else Is_Full (SPS) then 1 else 2);
@@ -387,7 +418,7 @@ package body Videolib.Internal.Codecs.AVC is
                end loop;
             end;
          end loop;
-      end;
+      end if;
       --  Without presentation times (AVI) the decoding times of the waiting pictures are given out in order.
       if not Pic.Info.PTS.Known and then Pic.Info.DTS.Known then
          declare
@@ -999,6 +1030,41 @@ package body Videolib.Internal.Codecs.AVC is
       end loop;
    end Take_Picture;
 
+   --  Give all storage of pictures back, after the pictures that wait were output.
+   procedure Renew_Storage
+     (Codec : in out AVC_Decoder; Env : in out Environment; Sink : in out Frame_Sink'Class;
+      Status : out Status_Code) is
+   begin
+      Output_All (Codec, Env, Sink, Status);
+      if Status = Ok then
+         for I in Picture_Index loop
+            Free_Picture (Codec, I);
+         end loop;
+         Release_Grids (Codec);
+         Leave_Card (Codec, Env);
+      end if;
+   end Renew_Storage;
+
+   --  Take the video to the graphics card where that is asked for and possible: Codec.Card is null otherwise.
+   procedure Try_Card
+     (Codec : in out AVC_Decoder; Env : in out Environment; Next : Sequence_Parameters; Status : out Status_Code)
+   is
+      Reason : Ada.Strings.Unbounded.Unbounded_String;
+      Room   : Boolean;
+   begin
+      Status := Ok;
+      Card.Open (Codec, Next, Room, Reason);
+      if Codec.Card /= null then
+         Env.On_Card := True;
+      elsif Env.Card = Videolib.Cards.Require then
+         Fail (Env, Status, Codec_Card_Not_Used, Ada.Strings.Unbounded.To_String (Reason),
+               (if Room then Unsupported_Feature else Over_Limit));
+      else
+         Add (Env.Diagnostics, Codec_Card_Not_Used, Videolib.Diagnostics.Information,
+              Detail => Ada.Strings.Unbounded.To_String (Reason));
+      end if;
+   end Try_Card;
+
    --  Start decoding with the sequence of an IDR picture or a starting point (7.4.1.2.1).
    procedure Activate
      (Codec  : in out AVC_Decoder;
@@ -1024,20 +1090,33 @@ package body Videolib.Internal.Codecs.AVC is
          Fail (Env, Status, Codec_Bad_Bitstream, "more reference frames than the limit allows", Over_Limit);
          return;
       end if;
+      if Env.Card /= Videolib.Cards.Off and then not Codec.Card_Given_Up
+        and then (Next /= Codec.Active
+                  or else (if Codec.Card = null then Codec.Grids (0).Macroblocks = null else Card.Is_Lost (Codec)))
+      then
+         --  A sequence that is not the one before: ask the card again.
+         Renew_Storage (Codec, Env, Sink, Status);
+         if Status = Ok then
+            Try_Card (Codec, Env, Next, Status);
+         end if;
+         if Status /= Ok then
+            return;
+         end if;
+      end if;
+      if Codec.Card /= null then
+         Codec.Active := Next;
+         return;
+      end if;
       if Codec.Grids (0).Macroblocks = null or else Next.Width_MBs /= Codec.Active.Width_MBs
         or else Next.Height_MBs /= Codec.Active.Height_MBs or else Next.Bit_Depth /= Codec.Active.Bit_Depth
         or else Next.Chroma_Format /= Codec.Active.Chroma_Format
         or else Next.Chroma_Depth /= Codec.Active.Chroma_Depth
         or else Next.Separate_Planes /= Codec.Active.Separate_Planes
       then
-         Output_All (Codec, Env, Sink, Status);
+         Renew_Storage (Codec, Env, Sink, Status);
          if Status /= Ok then
             return;
          end if;
-         for I in Picture_Index loop
-            Free_Picture (Codec, I);
-         end loop;
-         Release_Grids (Codec);
          declare
             Bytes : constant Byte_Count :=
               Byte_Count (MBs)
@@ -1170,7 +1249,12 @@ package body Videolib.Internal.Codecs.AVC is
       end if;
       Status := Ok;
       if Header.IDR or else Fresh then
-         if not Header.IDR and then Header.Kind /= I_Slice then
+         if Codec.Recovering and then not Header.IDR
+           and then not (Header.Kind = I_Slice and then Info.Keyframe)
+         then
+            --  Nothing to go on with yet.
+            return;
+         elsif not Header.IDR and then Header.Kind /= I_Slice then
             Fail (Env, Status, Codec_Missing_Reference, "the stream has to start with an intra picture");
             return;
          end if;
@@ -1189,6 +1273,7 @@ package body Videolib.Internal.Codecs.AVC is
          if Status /= Ok then
             return;
          end if;
+         Codec.Recovering := False;
          Codec.Open_Start := not Header.IDR;
          if not Header.IDR then
             Codec.Previous_Reference_Num := Header.Frame_Num;
@@ -1276,6 +1361,12 @@ package body Videolib.Internal.Codecs.AVC is
       Codec.Slices := 0;
       Codec.Decoded_MBs := 0;
       --  The rows of a field alternate with those of the other one in every array of macroblocks.
+      Codec.Started := True;
+      if Codec.Card /= null then
+         Codec.Grids (0).Next_MB := 0;
+         Card.Begin_Picture (Codec);
+         return;
+      end if;
       for P in 0 .. Last_Apart (Codec.Active) loop
          Codec.Grids (P).Next_MB := 0;
          for Row in 0 .. Codec.Active.Height_MBs - 1 loop
@@ -1286,7 +1377,6 @@ package body Videolib.Internal.Codecs.AVC is
             end if;
          end loop;
       end loop;
-      Codec.Started := True;
    end Start_Picture;
 
    --  Give up the picture in progress.
@@ -1314,6 +1404,10 @@ package body Videolib.Internal.Codecs.AVC is
       Status := Ok;
       if Codec.Dropping then
          Pic.Non_Existing := True;
+      elsif Codec.Card /= null then
+         Card.Finish_Picture (Codec);
+         --  Whether any macroblock pair is one of fields only the card knows.
+         Pic.Interlaced := Pic.Interlaced or else H.Adaptive;
       else
          if Codec.Decoded_MBs
            /= Codec.Active.Width_MBs * Codec.Active.Height_MBs / (if H.Field then 2 else 1)
@@ -1408,6 +1502,7 @@ package body Videolib.Internal.Codecs.AVC is
       Source : in out Bit_Source;
       Kind   : Natural;
       Idc    : Natural;
+      Unit   : Byte_Array;
       Info   : Videolib.Packets.Packet_Info;
       Sink   : in out Frame_Sink'Class;
       Status : out Status_Code)
@@ -1459,12 +1554,33 @@ package body Videolib.Internal.Codecs.AVC is
       end if;
       if Codec.Current = No_Picture then
          Start_Picture (Codec, Env, Header, Info, Sink, Status);
-         if Status /= Ok then
+         if Status /= Ok or else Codec.Current = No_Picture then
             return;
          end if;
       end if;
       Status := Ok;
       if Codec.Dropping then
+         return;
+      elsif Codec.Card /= null then
+         --  The card decodes what comes, so what can be checked is checked first.
+         if (Codec.Slices = 0) /= (Header.First_MB = 0)
+           or else (Codec.Slices > 0 and then Header.First_MB <= Codec.Grids (0).Next_MB)
+           or else Header.First_MB * (if Header.Adaptive then 2 else 1)
+                   >= Codec.Active.Width_MBs * Codec.Active.Height_MBs / (if Header.Field then 2 else 1)
+         then
+            Fail (Env, Status, Codec_Bad_Bitstream, "a slice is missing or out of order");
+            return;
+         end if;
+         Codec.Grids (0).Next_MB := Header.First_MB;
+         Codec.Slices := Codec.Slices + 1;
+         Work_Budget.Check (Env.Work, Status);
+         if Status = Ok then
+            Build_Lists (Codec, Header, Lists, Result);
+            Fail (Env, Status, Result);
+         end if;
+         if Status = Ok then
+            Card.Add_Slice (Codec, Header, Unit);
+         end if;
          return;
       elsif Codec.Active.Profile not in 66 | 88 | 44 | 244
         and then Header.First_MB * (if Header.Adaptive then 2 else 1)
@@ -1589,7 +1705,7 @@ package body Videolib.Internal.Codecs.AVC is
       Status := Ok;
       if Codec.Held then
          Codec.Held := False;
-         Decode_Slice_Unit (Codec, Env, Source, 2, Codec.Held_Idc, Codec.Held_Info, Sink, Status);
+         Decode_Slice_Unit (Codec, Env, Source, 2, Codec.Held_Idc, No_Bytes, Codec.Held_Info, Sink, Status);
       end if;
    end Decode_Held;
 
@@ -1713,6 +1829,9 @@ package body Videolib.Internal.Codecs.AVC is
             begin
                Parse_SPS (Source, Item, Result);
                if Result.Kind = Fine then
+                  if Codec.Sequences (Item.Id) /= Item then
+                     Card.Forget_Parameters (Codec);
+                  end if;
                   Codec.Sequences (Item.Id) := Item;
                end if;
             end;
@@ -1727,12 +1846,15 @@ package body Videolib.Internal.Codecs.AVC is
                   if Status /= Ok then
                      return;
                   end if;
+                  if Codec.Picture_Sets (Item.Id) /= Item then
+                     Card.Forget_Parameters (Codec);
+                  end if;
                   Codec.Picture_Sets (Item.Id) := Item;
                end if;
             end;
             Fail (Env, Status, Result);
          when others =>
-            Decode_Slice_Unit (Codec, Env, Source, Kind, Idc, Info, Sink, Status);
+            Decode_Slice_Unit (Codec, Env, Source, Kind, Idc, Data, Info, Sink, Status);
       end case;
    end Decode_Unit;
 
@@ -1932,6 +2054,18 @@ package body Videolib.Internal.Codecs.AVC is
             end if;
          end loop;
       end if;
+      if Status = Ok and then Env.Card = Videolib.Cards.Require then
+         --  Refuse at once what the card does not decode, as far as the configuration tells.
+         for S of Codec.Sequences.all loop
+            if S.Valid then
+               Try_Card (Codec, Env, S, Status);
+               if Status = Ok then
+                  Codec.Active := S;
+               end if;
+               exit;
+            end if;
+         end loop;
+      end if;
       if Status /= Ok then
          Release_Storage (Codec);
       end if;
@@ -1940,6 +2074,23 @@ package body Videolib.Internal.Codecs.AVC is
          Release_Storage (Codec);
          Status := Out_Of_Memory;
    end Configure;
+
+   --  The card failed: go on without it at the next picture that decoding can start with.
+   procedure Give_Up_Card (Codec : in out AVC_Decoder; Env : in out Environment; Status : in out Status_Code) is
+      Required : constant Boolean := Env.Card = Videolib.Cards.Require;
+   begin
+      Clear_State (Codec);
+      Leave_Card (Codec, Env);
+      Codec.Card_Broken := False;
+      Codec.Card_Given_Up := True;
+      Codec.Recovering := True;
+      if Required then
+         Fail (Env, Status, Codec_Card_Lost, "the graphics card stopped working", Io_Error);
+      else
+         Add (Env.Diagnostics, Codec_Card_Lost, Videolib.Diagnostics.Warning,
+              Detail => "decoding goes on without the graphics card");
+      end if;
+   end Give_Up_Card;
 
    overriding procedure Decode
      (Codec  : in out AVC_Decoder;
@@ -1976,6 +2127,9 @@ package body Videolib.Internal.Codecs.AVC is
       Codec.Held := False;
       if Status = Ok and then Codec.Current /= No_Picture then
          Finish_Picture (Codec, Env, Sink, Status);
+      end if;
+      if Codec.Card_Broken then
+         Give_Up_Card (Codec, Env, Status);
       end if;
       if Status /= Ok then
          Abandon_Picture (Codec);

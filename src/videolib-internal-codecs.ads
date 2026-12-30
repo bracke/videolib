@@ -1,3 +1,4 @@
+with Videolib.Cards;
 with Videolib.Diagnostics;
 with Videolib.Frames;
 with Videolib.Limits;
@@ -26,6 +27,9 @@ package Videolib.Internal.Codecs is
       Container   : Container_Kind := Unknown_Container;
       --  The decoder's helper tasks, or null for the serial reference path.
       Pool        : Worker_Pools.Pool_Access := null;
+      --  Whether to decode on the graphics card, and whether that is what happens.
+      Card        : Videolib.Cards.Card_Use := Videolib.Cards.Off;
+      On_Card     : Boolean := False;
    end record;
 
    --  Receives decoded frames in presentation order.
@@ -73,6 +77,9 @@ package Videolib.Internal.Codecs is
 
    --  Whether the codec splits a picture into parts it can decode in parallel (Env.Pool).
    function Uses_Workers (Codec : Codec_Decoder) return Boolean is (False);
+
+   --  Whether the codec can use the graphics card (Env.Card).
+   function Uses_Card (Codec : Codec_Decoder) return Boolean is (False);
 
    --  The most frames one packet may emit (bounds the output queue overshoot).
    function Max_Outputs_Per_Packet (Codec : Codec_Decoder) return Positive is (1);

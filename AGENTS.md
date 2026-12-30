@@ -27,7 +27,7 @@ and `docs/FORMAT_SUPPORT.md` what is verified today.
 
 | Path | Content |
 |---|---|
-| `src/` | library: public packages `Videolib.*`, private implementation `Videolib.Internal.*`; `src/avc/` or, with `VIDEOLIB_AVC=disabled`, `src/avc_off/` |
+| `src/` | library: public packages `Videolib.*`, private implementation `Videolib.Internal.*`; `src/avc/` or, with `VIDEOLIB_AVC=disabled`, `src/avc_off/`; `src/vulkan/` or, with `VIDEOLIB_VULKAN=disabled`, `src/vulkan_off/` |
 | `tests/` | crate `videolib_tests`: AUnit suite; test packages are `Videolib.Testing.*` |
 | `tests/src/shared/` | fixture generators (`Videolib_Fixtures`), shared with the tools |
 | `tests/fixtures/` | `MANIFEST.md`: size, digest and licence of every generated fixture |

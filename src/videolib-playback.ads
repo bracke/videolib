@@ -2,6 +2,7 @@ with Audiolib.Buffers;
 with Audiolib.Descriptions;
 with Audiolib.Diagnostics;
 with Videolib.Audio;
+with Videolib.Cards;
 with Videolib.Filters;
 with Videolib.Frames;
 with Videolib.Limits;
@@ -11,7 +12,7 @@ with Videolib.Readers;
 with Videolib.Subtitles;
 with Videolib.Timestamps;
 private with Ada.Finalization;
-private with Videolib.Decoders;
+with Videolib.Decoders;
 private with Videolib.Seeking;
 
 package Videolib.Playback is
@@ -185,6 +186,8 @@ package Videolib.Playback is
    --  Frames they add are presented like others. After a seek the filters start anew with the frame found, and a
    --  step backward goes to the first picture made of the frame before. They have a memory limit of their own,
    --  Bounds.Max_Session_Memory once more, and work on the tasks Bounds.Max_Workers has left.
+   --  @field Card Whether the graphics card decodes (Videolib.Cards); not by default. Require makes Open refuse
+   --  a video that the card does not decode, with the reason among the diagnostics.
    type Session_Options is record
       Mode                      : Execution_Mode := Synchronous;
       Video                     : Track_Id := No_Track;
@@ -200,6 +203,7 @@ package Videolib.Playback is
       Audio_Stall               : Tick := 250_000_000;
       Decode_Workers            : Positive := 4;
       Filters                   : Videolib.Filters.Filter_List := Videolib.Filters.No_Filters;
+      Card                      : Videolib.Cards.Card_Use := Videolib.Cards.Off;
    end record;
 
    --  The default options: synchronous, default track, no loop, every frame shown.
@@ -589,6 +593,7 @@ private
       Reader      : Videolib.Readers.Reader;
       Decoder     : Videolib.Decoders.Decoder;
       Workers     : Positive := 1;
+      Card        : Videolib.Cards.Card_Use := Videolib.Cards.Off;
       Navigator   : Videolib.Seeking.Navigator;
       Track       : Track_Id := No_Track;
       Loops_Done  : Natural := 0;

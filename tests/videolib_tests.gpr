@@ -9,21 +9,26 @@ project Videolib_Tests is
 
    for Languages use ("Ada");
    for Main use ("videolib_tests.adb");
-   case Videolib.AVC is
-      when "enabled" =>
-         for Source_Dirs use ("src", "src/shared", "src/avc");
-         for Object_Dir use "obj/" & Mode;
-         case Mode is
-            when "coverage" => for Exec_Dir use "bin/coverage";
-            when others => for Exec_Dir use "bin";
-         end case;
+
+   Sources := ("src", "src/shared");
+   Variant := "";
+   case Videolib.Vulkan is
+      when "enabled"  => Sources := Sources & ("src/vulkan");
       when "disabled" =>
-         for Source_Dirs use ("src", "src/shared", "src/avc_off");
-         for Object_Dir use "obj/no_avc/" & Mode;
-         case Mode is
-            when "coverage" => for Exec_Dir use "bin/no_avc/coverage";
-            when others => for Exec_Dir use "bin/no_avc";
-         end case;
+         Sources := Sources & ("src/vulkan_off");
+         Variant := "no_vulkan/";
+   end case;
+   case Videolib.AVC is
+      when "enabled"  => Sources := Sources & ("src/avc");
+      when "disabled" =>
+         Sources := Sources & ("src/avc_off");
+         Variant := Variant & "no_avc/";
+   end case;
+   for Source_Dirs use Sources;
+   for Object_Dir use "obj/" & Variant & Mode;
+   case Mode is
+      when "coverage" => for Exec_Dir use "bin/" & Variant & "coverage";
+      when others     => for Exec_Dir use "bin/" & Variant;
    end case;
    for Create_Missing_Dirs use "True";
 

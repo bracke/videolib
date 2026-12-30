@@ -112,6 +112,12 @@ too. Players and thumbnails deinterlace by default (`Filters.Deinterlaced`); ses
 session a step back goes to the first picture made of the frame before, and `Change_Rate` counts anew after a seek.
 A thumbnail's filters see that one frame only.
 
+## The graphics card
+
+`Card => Prefer` or `Require` in `Decoders.Configure`, `Session_Options` and `Players` lets the graphics card decode;
+`Videolib.Card_Rendering` renders on it. The default is `Off`. [GRAPHICS_CARD.md](GRAPHICS_CARD.md) has the contract, the
+limits and measurements.
+
 ## Seeking and stepping
 
 `Videolib.Seeking.Navigator` tracks the presentation position of a reader and a decoder the caller opened

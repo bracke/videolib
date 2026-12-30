@@ -287,4 +287,29 @@ package body Videolib.Internal.Tone_Curves is
       B := Pixel (3);
    end Map;
 
+   procedure Export (Item : Curve; Words : out Word_Array) is
+      Tables : Constant_Tables renames Item.Shared.all;
+      Gains  : constant := Light_Words;
+      Shown  : constant := Gains + Gain_Words;
+      Codes  : constant := Shown + Gain_Words;
+   begin
+      Words := [others => 0];
+      for K in Linear_Table'Range loop
+         Words (Natural (K)) := Unsigned_32 (if Item.Is_HLG then Tables.HLG (K) else Tables.PQ (K));
+      end loop;
+      for K in Gain_Table'Range loop
+         Words (Gains + Natural (K)) := Unsigned_32 (Tables.OOTF (K));
+         Words (Shown + Natural (K)) := Unsigned_32 (Item.Gain (K));
+      end loop;
+      for K in Output_Table'Range loop
+         Words (Codes + Natural (K) / 4) :=
+           @ or Shift_Left (Unsigned_32 (Tables.Output (K)), 8 * Natural (K mod 4));
+      end loop;
+   end Export;
+
+   function Is_Scene_Light (Item : Curve) return Boolean is (Item.Is_HLG);
+   function To_BT709 (Item : Curve) return Factor_Matrix is
+     ([for Row in 1 .. 3 => [for Column in 1 .. 3 => Integer_32 (Item.To_709 (Row, Column))]]);
+   function Scene_Weights return Factor_Row is ([Weight_R, Weight_G, Weight_B]);
+
 end Videolib.Internal.Tone_Curves;

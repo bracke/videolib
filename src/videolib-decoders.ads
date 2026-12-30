@@ -1,3 +1,4 @@
+with Videolib.Cards;
 with Videolib.Diagnostics;
 with Videolib.Frames;
 with Videolib.Limits;
@@ -76,6 +77,9 @@ package Videolib.Decoders is
    --  @param Workers The most tasks that decode at the same time, the caller included; Workers - 1 above
    --  Bounds.Max_Workers is Over_Limit, so with Max_Workers below 3 Workers must be given. 1 suits a caller that
    --  wants a single frame.
+   --  @param Card Whether to decode on the graphics card. With Prefer the diagnostics tell why it is not used, and with
+   --  Require the status is then Unsupported_Feature or, where the memory limit is the reason, Over_Limit. What only
+   --  shows in the stream is refused there.
    procedure Configure
      (Item      : in out Decoder;
       Track     : Videolib.Tracks.Track_Info;
@@ -83,7 +87,14 @@ package Videolib.Decoders is
       Bounds    : Videolib.Limits.Limit_Set;
       Status    : out Status_Code;
       Token     : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
-      Workers   : Positive := 4);
+      Workers   : Positive := 4;
+      Card      : Videolib.Cards.Card_Use := Videolib.Cards.Off);
+
+   --  Whether the graphics card decodes the video at the moment. With Card => Prefer that shows once the first picture
+   --  was submitted, and may change where the stream changes or the card fails.
+   --  @param Item The decoder.
+   --  @return True when it does.
+   function On_Card (Item : Decoder) return Boolean;
 
    --  Submit one packet in decode order.
    --  @param Item The decoder; Ready or Decoding.

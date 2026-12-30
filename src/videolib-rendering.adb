@@ -5,6 +5,7 @@ with Videolib.Internal.Buffers;
 with Videolib.Internal.Frame_Bridge;
 with Videolib.Internal.Image_Scaling;
 with Videolib.Internal.Memory_Budget;
+with Videolib.Internal.Render_Plans;
 with Videolib.Internal.Row_Kernels;
 with Videolib.Internal.Tone_Curves;
 with Videolib.Internal.Work_Budget;
@@ -20,6 +21,8 @@ package body Videolib.Rendering is
    use type Ada.Streams.Stream_Element_Offset;
    use type Ada.Containers.Count_Type;
 
+   package Plans renames Videolib.Internal.Render_Plans;
+   use Videolib.Internal.Render_Plans;
    package Memory_Budget renames Videolib.Internal.Memory_Budget;
    package Work_Budget renames Videolib.Internal.Work_Budget;
 
@@ -117,120 +120,8 @@ package body Videolib.Rendering is
    end Output_Size;
 
    ----------------------------------------------------------------------------------------------------------
-   --  Chroma positions.
-   ----------------------------------------------------------------------------------------------------------
-
-   --  Where chroma samples sit along one subsampled axis, in luma sample units.
-   --  @enum Cosited_First Chroma sample C at luma 2C.
-   --  @enum Centred Chroma sample C at luma 2C + 1/2.
-   --  @enum Cosited_Second Chroma sample C at luma 2C + 1.
-   type Siting is (Cosited_First, Centred, Cosited_Second);
-
-   --  The two chroma samples a luma position reads and their weights in quarters.
-   type Tap is record
-      I0, I1 : Natural := 0;
-      W0, W1 : Natural := 4;
-   end record;
-
-   function Tap_For (P : Natural; Shift : Natural; Where : Siting; Count : Positive; Filter : Chroma_Filter)
-      return Tap
-   is
-      K    : constant Natural := P / 2;
-      Last : constant Natural := Count - 1;
-   begin
-      if Shift = 0 then
-         return (I0 => P, I1 => P, W0 => 4, W1 => 0);
-      elsif Filter = Nearest_Chroma then
-         return (I0 => K, I1 => K, W0 => 4, W1 => 0);
-      end if;
-      case Where is
-         when Cosited_First =>
-            if P mod 2 = 0 then
-               return (I0 => K, I1 => K, W0 => 4, W1 => 0);
-            else
-               return (I0 => K, I1 => Natural'Min (K + 1, Last), W0 => 2, W1 => 2);
-            end if;
-         when Centred =>
-            if P mod 2 = 0 then
-               return (I0 => (if K = 0 then 0 else K - 1), I1 => K, W0 => 1, W1 => 3);
-            else
-               return (I0 => K, I1 => Natural'Min (K + 1, Last), W0 => 3, W1 => 1);
-            end if;
-         when Cosited_Second =>
-            if P mod 2 = 1 then
-               return (I0 => K, I1 => K, W0 => 4, W1 => 0);
-            else
-               return (I0 => (if K = 0 then 0 else K - 1), I1 => K, W0 => 2, W1 => 2);
-            end if;
-      end case;
-   end Tap_For;
-
-   --  The horizontal and vertical siting of a chroma location (H.273 chroma_sample_loc_type); an unsignalled
-   --  location is type 0, the H.273 default.
-   procedure Sitings (Location : Chroma_Location; Across, Down : out Siting) is
-   begin
-      case Location is
-         when Unknown_Location | Left_Location =>
-            Across := Cosited_First;
-            Down := Centred;
-         when Center_Location =>
-            Across := Centred;
-            Down := Centred;
-         when Top_Left_Location =>
-            Across := Cosited_First;
-            Down := Cosited_First;
-         when Top_Location =>
-            Across := Centred;
-            Down := Cosited_First;
-         when Bottom_Left_Location =>
-            Across := Cosited_First;
-            Down := Cosited_Second;
-         when Bottom_Location =>
-            Across := Centred;
-            Down := Cosited_Second;
-      end case;
-   end Sitings;
-
-   ----------------------------------------------------------------------------------------------------------
-   --  Colour.
-   ----------------------------------------------------------------------------------------------------------
-
-   --  The frame's metadata with the caller's values in place of its own.
-   function Overridden (Own : Colour_Description; Caller : Colour_Description) return Colour_Description is
-      R : Colour_Description := Own;
-   begin
-      if Caller.Sample_Range /= Unknown_Range then
-         R.Sample_Range := Caller.Sample_Range;
-         R.Range_Source := From_Caller;
-      end if;
-      if Caller.Matrix /= Unknown_Matrix then
-         R.Matrix := Caller.Matrix;
-         R.Matrix_Source := From_Caller;
-      end if;
-      if Caller.Primaries /= Unknown_Primaries then
-         R.Primaries := Caller.Primaries;
-         R.Primaries_Source := From_Caller;
-      end if;
-      if Caller.Transfer /= Unknown_Transfer then
-         R.Transfer := Caller.Transfer;
-         R.Transfer_Source := From_Caller;
-      end if;
-      if Caller.Location /= Unknown_Location then
-         R.Location := Caller.Location;
-         R.Location_Source := From_Caller;
-      end if;
-      return R;
-   end Overridden;
-
-   ----------------------------------------------------------------------------------------------------------
    --  Rendering.
    ----------------------------------------------------------------------------------------------------------
-
-   --  One converted picture in stored orientation, or an oriented one: RGBA rows without padding.
-   procedure Fail (Report : in out Render_Report; Code : Diagnostic_Code; Detail : String) is
-   begin
-      Add (Report.Diagnostics, Code, Error, Detail);
-   end Fail;
 
    type Tap_Row is array (Natural range <>) of Tap;
 
@@ -276,11 +167,12 @@ package body Videolib.Rendering is
       FW, FH   : Natural;
       Account  : constant Memory_Budget.Account := Memory_Budget.Create (Bounds.Max_Session_Memory);
       Work     : Work_Budget.Budget := Work_Budget.Start (Bounds.Max_Work_Units, Options.Token);
-      Conv     : Conversion;
-      Desc     : Colour_Description;
+      Plan     : Plans.Plan;
+      Conv     : Conversion renames Plan.Conv;
+      Desc     : Colour_Description renames Plan.Desc;
+      Curve    : Videolib.Internal.Tone_Curves.Curve renames Plan.Curve;
+      Mapped   : Boolean renames Plan.Mapped;
       Picture  : Raster (Wide);
-      Curve    : Videolib.Internal.Tone_Curves.Curve;
-      Mapped   : Boolean := False;
 
       function Within (W, H : Positive) return Boolean is
         (W <= Bounds.Max_Side and then H <= Bounds.Max_Side
@@ -810,65 +702,13 @@ package body Videolib.Rendering is
          Picture := Turned;
       end Orient;
 
-      Is_RGB : constant Boolean := not Is_YCbCr (Format);
    begin
       Status := Ok;
       Written := False;
-      if Info.Interlaced then
-         if Options.Interlace = Refuse_Interlaced then
-            Fail (Report, Render_Interlaced, "interlaced picture: deinterlace it first (Videolib.Filters)");
-            Status := Unsupported_Feature;
-            return;
-         end if;
-         Add (Report.Diagnostics, Render_Interlaced, Warning, "interlaced picture rendered with interleaved fields");
-      end if;
-
-      --  Colour.
-      Desc := Overridden (Info.Colour, Options.Colour);
-      Desc := Resolve (Desc, Info.Layout.Height, Is_RGB, Report.Diagnostics);
-      if Is_HDR (Desc.Transfer) and then not Wide then
-         case Options.HDR is
-            when Refuse_HDR =>
-               Fail (Report, Render_HDR, "HDR transfer refused by the caller");
-               Status := Unsupported_Feature;
-               return;
-            when Keep_HDR =>
-               Add (Report.Diagnostics, Render_HDR, Warning, "HDR transfer rendered without tone mapping");
-            when Tone_Map_HDR =>
-               Mapped := True;
-               Add (Report.Diagnostics, Render_HDR, Information, "HDR transfer tone mapped to standard range");
-               if Desc.Primaries = Unknown_Primaries then
-                  Desc.Primaries := BT2020_Primaries;
-                  Desc.Primaries_Source := Assumed;
-                  Add (Report.Diagnostics, Colour_Assumed, Information, "primaries: BT.2020 assumed");
-               end if;
-               Videolib.Internal.Tone_Curves.Prepare
-                 (Curve, Desc.Transfer, Desc.Primaries,
-                  Videolib.Internal.Tone_Curves.Peak_Of (Desc.Transfer, Info.Light));
-         end case;
-      end if;
-      if Desc.Primaries not in Unknown_Primaries | BT709_Primaries
-        and then not (Mapped and then Videolib.Internal.Tone_Curves.Converts (Desc.Primaries))
-      then
-         Add (Report.Diagnostics, Render_Primaries_Kept, Information, "primaries kept: no gamut conversion");
-      end if;
-      declare
-         --  A gray picture has no colour differences: only its range matters.
-         For_Prepare : Colour_Description := Desc;
-      begin
-         if Is_Gray (Format) then
-            For_Prepare.Matrix := BT601_Matrix;
-         end if;
-         Prepare (For_Prepare, Info.Layout.Bit_Depth, True, Conv, Status,
-                  Peak => (if Wide then 65_535 elsif Mapped then Videolib.Internal.Tone_Curves.Highest_Code
-                           else 255));
-      end;
+      Plans.Prepare (Info, Options, Wide, Plan, Report, Status);
       if Status /= Ok then
-         Fail (Report, Colour_Unsupported, "matrix coefficients not converted");
-         Status := Unsupported_Feature;
          return;
       end if;
-      Report.Colour := Desc;
 
       --  Sizes and budgets.
       Oriented_Size (Info, Options, OW, OH);

@@ -47,6 +47,11 @@ package Videolib.Internal.Codecs.VP9 is
    --  @return True.
    overriding function Uses_Workers (Codec : VP9_Decoder) return Boolean is (True);
 
+   --  Profiles 0 and 2 go to the graphics card where that is asked for and possible, from one key frame on.
+   --  @param Codec The decoder.
+   --  @return True.
+   overriding function Uses_Card (Codec : VP9_Decoder) return Boolean is (True);
+
 private
 
    use VP9_Tables;
@@ -235,6 +240,7 @@ private
    type Var_Refs is array (0 .. 1) of Reference;
 
    type Frame_Header is record
+      Profile         : Natural range 0 .. 3 := 0;
       Show_Existing   : Boolean := False;
       Show_Index      : Slot_Index := 0;
       Key             : Boolean := False;
@@ -252,6 +258,7 @@ private
       Refresh_Context : Boolean := False;
       Parallel_Mode   : Boolean := False;
       Context_Index   : Natural range 0 .. 3 := 0;
+      Coded_Context   : Natural range 0 .. 3 := 0;   --  as it is in the header
       Width           : Natural := 0;
       Height          : Natural := 0;
       Format          : Sample_Format;
@@ -263,6 +270,11 @@ private
       SB_Rows         : Natural := 0;
       Filter_Level    : Natural range 0 .. 63 := 0;
       Sharpness       : Natural range 0 .. 7 := 0;
+      --  Which loop filter deltas and whether segment features come with this frame.
+      Delta_Update    : Boolean := False;
+      Ref_Update      : Natural range 0 .. 15 := 0;
+      Mode_Update     : Natural range 0 .. 3 := 0;
+      Seg_Update_Data : Boolean := False;
       Base_Q          : Natural range 0 .. 255 := 0;
       Delta_Y_DC      : Integer := 0;
       Delta_UV_DC     : Integer := 0;
@@ -290,6 +302,10 @@ private
    --  One context per task that may decode tiles at once.
    Max_Contexts : constant := Worker_Pools.Max_Helpers + 1;
    type Tile_Context_Array is array (0 .. Max_Contexts - 1) of Tile_Context;
+
+   --  What Videolib.Internal.Codecs.VP9.Card keeps of a video that the graphics card decodes.
+   type Card_State is abstract tagged limited null record;
+   type Card_Access is access all Card_State'Class;
 
    type VP9_Decoder is new Codec_Decoder with record
       Track          : Videolib.Tracks.Track_Info;
@@ -332,6 +348,15 @@ private
       Contexts       : Positive := 1;
       Tiles          : Tile_Context_Array;
       Workers        : Worker_Pools.Pool_Access := null;
+      --  The graphics card. Asked is the last size and format that it was offered, so that it is asked once.
+      Card           : Card_Access := null;
+      Card_Broken    : Boolean := False;
+      Card_Given_Up  : Boolean := False;
+      Asked_Width    : Natural := 0;
+      Asked_Height   : Natural := 0;
+      Asked_Format   : Sample_Format;
+      --  Frames before the next key frame are left out after the card failed.
+      Recovering     : Boolean := False;
    end record;
 
 end Videolib.Internal.Codecs.VP9;

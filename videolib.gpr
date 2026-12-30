@@ -4,6 +4,7 @@ with "jpeglib";
 with "giflib";
 with "zlib";
 with "textrender";
+with "config/videolib_config.gpr";
 
 --  The videolib runtime library. Checks, assertions and overflow checks stay on in every mode
 --  (plan section 1.1); the release mode only raises the optimisation level.
@@ -21,16 +22,35 @@ library project Videolib is
    type AVC_Type is ("enabled", "disabled");
    AVC : AVC_Type := external ("VIDEOLIB_AVC", "enabled");
 
+   --  "disabled" leaves out everything that uses the system's Vulkan library to decode on the graphics card.
+   type Vulkan_Type is ("enabled", "disabled");
+   Vulkan : Vulkan_Type := external ("VIDEOLIB_VULKAN", "enabled");
+
+   Sources := ("src");
+   Variant := "";
+   case Vulkan is
+      when "enabled" =>
+         case Videolib_Config.Alire_Host_OS is
+            when "windows" => Sources := Sources & ("src/vulkan", "src/vulkan/windows");
+            when others    => Sources := Sources & ("src/vulkan", "src/vulkan/posix");
+         end case;
+      when "disabled" =>
+         Sources := Sources & ("src/vulkan_off");
+         Variant := "no_vulkan/";
+   end case;
    case AVC is
       when "enabled" =>
-         for Source_Dirs use ("src", "src/avc");
-         for Object_Dir use "obj/" & Build_Mode & "/" & Library_Kind;
-         for Library_Dir use "lib/" & Build_Mode & "/" & Library_Kind;
+         case Vulkan is
+            when "enabled"  => Sources := Sources & ("src/avc", "src/avc/vulkan");
+            when "disabled" => Sources := Sources & ("src/avc", "src/avc/vulkan_off");
+         end case;
       when "disabled" =>
-         for Source_Dirs use ("src", "src/avc_off");
-         for Object_Dir use "obj/no_avc/" & Build_Mode & "/" & Library_Kind;
-         for Library_Dir use "lib/no_avc/" & Build_Mode & "/" & Library_Kind;
+         Sources := Sources & ("src/avc_off");
+         Variant := Variant & "no_avc/";
    end case;
+   for Source_Dirs use Sources;
+   for Object_Dir use "obj/" & Variant & Build_Mode & "/" & Library_Kind;
+   for Library_Dir use "lib/" & Variant & Build_Mode & "/" & Library_Kind;
    for Library_Name use "videolib";
    for Library_Kind use Library_Kind;
    for Create_Missing_Dirs use "True";

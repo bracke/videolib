@@ -163,6 +163,13 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | elementary_video | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | elementary_video | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
 
+### On the graphics card
+
+| Codec | Support | Profile |
+|---|---|---|
+| vp9 | implemented_unverified | profiles 0 and 2; written from the interface's specification and not tested, for want of a card that decodes VP9 through Vulkan |
+| avc | verified | Constrained Baseline, Main, High and High 10 profiles without slice groups, 4:2:0, 8 and 10 bits, progressive and interlaced, as far as the card goes |
+
 ### Features
 
 | Feature | Support |
@@ -182,6 +189,9 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | audio_decoding | verified |
 | fragmented_mp4 | verified |
 | parallel_decoding | verified |
+| card_decoding | verified |
+| card_rendering | verified |
+| card_images | verified |
 
 <!-- support:end -->
 

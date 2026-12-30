@@ -1,3 +1,7 @@
+with System;
+with Ada.Strings.Unbounded;
+with Videolib.Cards;
+with Videolib.Internal.Codecs.VP9.Card;
 with Interfaces;
 with Videolib.Internal.Codecs.VP9_Transforms;
 with Videolib.Internal.Edge_Filters;
@@ -16,6 +20,7 @@ package body Videolib.Internal.Codecs.VP9 is
 
    procedure Copy_Row is new Videolib.Internal.Row_Copies (Natural, Interfaces.Unsigned_8, Pixel_Array);
 
+   use type Videolib.Cards.Card_Use;
    use type Ada.Streams.Stream_Element_Offset;
    use type Buffers.Byte_Array_Access;
    use type Interfaces.Unsigned_16;
@@ -501,15 +506,57 @@ package body Videolib.Internal.Codecs.VP9 is
       Codec.Delta_Enabled := True;
       Codec.Ref_Delta := [1, 0, -1, -1];
       Codec.Mode_Delta := [0, 0];
-      Codec.Header.Sign_Bias := [others => 0];
       Codec.Probs := (others => <>);
    end Setup_Past_Independence;
+
+   procedure Leave_Card (Codec : in out VP9_Decoder; Env : in out Environment) is
+   begin
+      Card.Close (Codec);
+      Env.On_Card := False;
+   end Leave_Card;
+
+   --  A key frame needs nothing from before it: the moment to go to the graphics card, to another session on it, or
+   --  to leave it.
+   procedure Choose_Card (Codec : in out VP9_Decoder; Env : in out Environment; Status : out Status_Code) is
+      H      : Frame_Header renames Codec.Header;
+      Reason : Ada.Strings.Unbounded.Unbounded_String;
+      Room   : Boolean;
+   begin
+      Status := Ok;
+      if Env.Card = Videolib.Cards.Off or else Codec.Card_Given_Up then
+         return;
+      elsif Codec.Card /= null then
+         if Card.Fits (Codec) then
+            return;
+         end if;
+         Leave_Card (Codec, Env);
+      elsif Codec.Asked_Width = H.Width and then Codec.Asked_Height = H.Height and then Codec.Asked_Format = H.Format
+        and then Env.Card /= Videolib.Cards.Require
+      then
+         return;
+      end if;
+      Release_Storage (Codec);
+      Codec.Asked_Width := H.Width;
+      Codec.Asked_Height := H.Height;
+      Codec.Asked_Format := H.Format;
+      Card.Open (Codec, Room, Reason);
+      if Codec.Card /= null then
+         Env.On_Card := True;
+      elsif Env.Card = Videolib.Cards.Require then
+         Fail (Env, Status, Codec_Card_Not_Used, Ada.Strings.Unbounded.To_String (Reason),
+               (if Room then Unsupported_Feature else Over_Limit));
+      else
+         Add (Env.Diagnostics, Codec_Card_Not_Used, Videolib.Diagnostics.Information,
+              Detail => Ada.Strings.Unbounded.To_String (Reason));
+      end if;
+   end Choose_Card;
 
    --  compute_image_size (sections 6.2.6 and 7.2.6), with the limits and the per-block storage.
    procedure Compute_Image_Size (Codec : in out VP9_Decoder; Env : in out Environment; Status : out Status_Code) is
       H         : Frame_Header renames Codec.Header;
       Same_Size : constant Boolean :=
         Codec.Sized and then H.Width = Codec.Last_Width and then H.Height = Codec.Last_Height;
+      Was_Sized : constant Boolean := Codec.Sized;
    begin
       Status := Ok;
       if H.Width > Env.Bounds.Max_Side or else H.Height > Env.Bounds.Max_Side
@@ -523,11 +570,17 @@ package body Videolib.Internal.Codecs.VP9 is
       H.SB_Cols := (H.MI_Cols + 7) / 8;
       H.SB_Rows := (H.MI_Rows + 7) / 8;
       H.Use_Prev_MVs := Same_Size and then Codec.Last_Shown and then not H.Error_Resilient and then not H.Is_Intra;
-      if not Same_Size then
-         if Codec.Sized then
-            Add (Env.Diagnostics, Codec_Dimension_Change, Warning,
-                 "VP9 frame size changed to" & Natural'Image (H.Width) & " x" & Natural'Image (H.Height));
+      if H.Key then
+         Choose_Card (Codec, Env, Status);
+         if Status /= Ok then
+            return;
          end if;
+      end if;
+      if Was_Sized and then not Same_Size then
+         Add (Env.Diagnostics, Codec_Dimension_Change, Warning,
+              "VP9 frame size changed to" & Natural'Image (H.Width) & " x" & Natural'Image (H.Height));
+      end if;
+      if Codec.Card = null and then (not Same_Size or else Codec.Grid = null) then
          Allocate_Grids (Codec, Status);
          if Status = Out_Of_Memory then
             Add (Env.Diagnostics, Out_Of_Memory_Condition, Detail => "VP9 block state");
@@ -613,6 +666,7 @@ package body Videolib.Internal.Codecs.VP9 is
       end if;
       Profile := F (R, 1);
       Profile := Profile + 2 * F (R, 1);
+      H.Profile := Profile;
       if Profile = 3 and then F (R, 1) /= 0 then
          Fail (Env, Status, Codec_Bad_Bitstream, "reserved bit after profile 3 is set");
          return;
@@ -627,6 +681,12 @@ package body Videolib.Internal.Codecs.VP9 is
       end if;
       H.Last_Was_Key := Codec.Last_Key;
       H.Key := F (R, 1) = 0;
+      if Codec.Recovering then
+         if not H.Key then
+            return;
+         end if;
+         Codec.Recovering := False;
+      end if;
       Codec.Last_Key := H.Key;
       H.Show_Frame := F (R, 1) = 1;
       H.Error_Resilient := F (R, 1) = 1;
@@ -761,6 +821,7 @@ package body Videolib.Internal.Codecs.VP9 is
          H.Parallel_Mode := F (R, 1) = 1;
       end if;
       H.Context_Index := F (R, 2);
+      H.Coded_Context := H.Context_Index;
       if H.Is_Intra or else H.Error_Resilient then
          Setup_Past_Independence (Codec);
          if H.Key or else H.Error_Resilient or else H.Reset_Context = 3 then
@@ -775,14 +836,19 @@ package body Videolib.Internal.Codecs.VP9 is
       H.Filter_Level := F (R, 6);
       H.Sharpness := F (R, 3);
       Codec.Delta_Enabled := F (R, 1) = 1;
-      if Codec.Delta_Enabled and then F (R, 1) = 1 then
+      H.Ref_Update := 0;
+      H.Mode_Update := 0;
+      H.Delta_Update := Codec.Delta_Enabled and then F (R, 1) = 1;
+      if H.Delta_Update then
          for I in Ref_Deltas'Range loop
             if F (R, 1) = 1 then
+               H.Ref_Update := H.Ref_Update + 2 ** (I - Ref_Deltas'First);
                Codec.Ref_Delta (I) := S (R, 6);
             end if;
          end loop;
          for I in Mode_Deltas'Range loop
             if F (R, 1) = 1 then
+               H.Mode_Update := H.Mode_Update + 2 ** (I - Mode_Deltas'First);
                Codec.Mode_Delta (I) := S (R, 6);
             end if;
          end loop;
@@ -797,6 +863,7 @@ package body Videolib.Internal.Codecs.VP9 is
 
       --  segmentation_params.
       Codec.Seg_Enabled := F (R, 1) = 1;
+      H.Seg_Update_Data := False;
       if Codec.Seg_Enabled then
          Codec.Seg_Update_Map := F (R, 1) = 1;
          if Codec.Seg_Update_Map then
@@ -808,7 +875,8 @@ package body Videolib.Internal.Codecs.VP9 is
                Codec.Seg_Pred (I) := (if Codec.Seg_Temporal and then F (R, 1) = 1 then F (R, 8) else 255);
             end loop;
          end if;
-         if F (R, 1) = 1 then
+         H.Seg_Update_Data := F (R, 1) = 1;
+         if H.Seg_Update_Data then
             Codec.Seg_Abs := F (R, 1) = 1;
             for I in Feature_Flags'Range (1) loop
                for J in Feature_Flags'Range (2) loop
@@ -1846,7 +1914,19 @@ package body Videolib.Internal.Codecs.VP9 is
       P_Info  : constant Videolib.Packets.Packet_Info := Videolib.Packets.Info (Item);
       Output  : Frame_Layout;
       Storage : Buffers.Shared_Buffer;
+      Samples : System.Address := System.Null_Address;
    begin
+      if Codec.Card /= null then
+         Card.Fetch (Codec, B, Samples, Status);
+         if Status = Io_Error then
+            --  The card failed: the picture is lost.
+            Status := Ok;
+            return;
+         elsif Status /= Ok then
+            Fail (Env, Status, Codec_Bad_Bitstream, "the graphics card could not decode a picture");
+            return;
+         end if;
+      end if;
       Compute_Layout
         (YUV_Format (Pic.Format.Shift_X, Pic.Format.Shift_Y, Deep), Pic.Width, Pic.Height, Pic.Format.Depth,
          Output_Alignment, Output, Status);
@@ -1857,11 +1937,12 @@ package body Videolib.Internal.Codecs.VP9 is
       if Status /= Ok then
          return;
       end if;
-      declare
-         Target : Byte_Array renames Storage.Data.all;
-      begin
+      if Codec.Card /= null then
+         Card.Hand_Out (Codec, B, Samples, Output, Storage);
+      else
          for P in Plane_Index loop
             declare
+               Target : Byte_Array renames Storage.Data.all;
                Source : Plane renames Pic.Planes (P);
                O      : constant Plane_Layout := Output.Planes (Plane_Number (Natural (P) + 1));
             begin
@@ -1885,7 +1966,7 @@ package body Videolib.Internal.Codecs.VP9 is
                end loop;
             end;
          end loop;
-      end;
+      end if;
       declare
          use Videolib.Colour;
          Info  : Videolib.Frames.Frame_Info;
@@ -1929,6 +2010,65 @@ package body Videolib.Internal.Codecs.VP9 is
       Status := Ok;
    end Emit_Picture;
 
+   --  What follows the uncompressed header, decoded into Codec.Current by the processor.
+   procedure Decode_Contents
+     (Codec        : in out VP9_Decoder;
+      Env          : in out Environment;
+      Data         : Buffers.Byte_Array_Access;
+      First        : Byte_Offset;
+      Size         : Byte_Count;
+      Header_Bytes : Byte_Count;
+      Status       : out Status_Code)
+   is
+      H     : Frame_Header renames Codec.Header;
+      Tiles : constant Byte_Count := Header_Bytes + Byte_Count (H.Header_Size);
+      D     : Bool_Decoder;
+   begin
+      Load_Probs (Codec, H.Context_Index);
+      Load_Probs2 (Codec, H.Context_Index);
+      Codec.Counts := (others => <>);
+      if not Init_Bool (D, Data, First + Byte_Offset (Header_Bytes), Byte_Count (H.Header_Size)) then
+         Fail (Env, Status, Codec_Bad_Bitstream, "compressed header has a set marker bit");
+         return;
+      end if;
+      Read_Compressed_Header (Codec, D);
+      Decode_Tiles (Codec, Env, Data, First + Byte_Offset (Tiles), Size - Tiles, Status);
+      if Status /= Ok then
+         return;
+      end if;
+
+      --  refresh_probs (section 6.1.2).
+      if not H.Error_Resilient and then not H.Parallel_Mode then
+         Load_Probs (Codec, H.Context_Index);
+         Adapt_Coef_Probs (Codec);
+         if not H.Is_Intra then
+            Load_Probs2 (Codec, H.Context_Index);
+            Adapt_Noncoef_Probs (Codec);
+         end if;
+      end if;
+      if H.Refresh_Context then
+         Codec.Saved (H.Context_Index) := Codec.Probs;
+      end if;
+
+      --  Section 8.1 step 3: the segmentation map persists.
+      if Codec.Seg_Enabled and then Codec.Seg_Update_Map then
+         for Row in 0 .. H.MI_Rows - 1 loop
+            for Col in 0 .. H.MI_Cols - 1 loop
+               Codec.Prev_Segments (Row, Col) := Codec.Grid (Row, Col).Segment;
+            end loop;
+         end loop;
+      end if;
+      for Row in 0 .. H.MI_Rows - 1 loop
+         for Col in 0 .. H.MI_Cols - 1 loop
+            declare
+               M : Mode_Info renames Codec.Grid (Row, Col);
+            begin
+               Codec.Previous (Row, Col) := (Refs => M.Refs, MVs => [M.Sub_MVs (0, 3), M.Sub_MVs (1, 3)]);
+            end;
+         end loop;
+      end loop;
+   end Decode_Contents;
+
    ---------------------------------------------------------------------------------------------------------------
    --  One frame (section 6.1 and 8.1). Shown is the buffer to present, if any.
 
@@ -1952,7 +2092,7 @@ package body Videolib.Internal.Codecs.VP9 is
       Key := False;
       Which := 0;
       Read_Uncompressed_Header (Codec, Env, R, Status);
-      if Status /= Ok then
+      if Status /= Ok or else Codec.Recovering then
          return;
       end if;
       if H.Show_Existing then
@@ -1987,7 +2127,19 @@ package body Videolib.Internal.Codecs.VP9 is
          end loop;
          pragma Assert (Found, "nine buffers and eight slots always leave one free");
       end;
-      Prepare_Picture (Codec, Codec.Current, H.Width, H.Height, H.Format, Status);
+      if Codec.Card /= null then
+         declare
+            Pic : Picture renames Codec.Pool (Codec.Current);
+         begin
+            Pic.Width := H.Width;
+            Pic.Height := H.Height;
+            Pic.Format := H.Format;
+         end;
+         Card.Decode_Picture
+           (Codec, Data (First .. First + Byte_Offset (Size) - 1), Natural (Header_Bytes));
+      else
+         Prepare_Picture (Codec, Codec.Current, H.Width, H.Height, H.Format, Status);
+      end if;
       if Status = Out_Of_Memory then
          Add (Env.Diagnostics, Out_Of_Memory_Condition, Detail => "VP9 frame buffer");
          return;
@@ -1998,44 +2150,11 @@ package body Videolib.Internal.Codecs.VP9 is
       Codec.Pool (Codec.Current).Colour_Space := H.Colour_Space;
       Codec.Pool (Codec.Current).Colour_Range := H.Colour_Range;
 
-      Load_Probs (Codec, H.Context_Index);
-      Load_Probs2 (Codec, H.Context_Index);
-      Codec.Counts := (others => <>);
-      declare
-         D : Bool_Decoder;
-      begin
-         if not Init_Bool (D, Data, First + Byte_Offset (Header_Bytes), Byte_Count (H.Header_Size)) then
-            Fail (Env, Status, Codec_Bad_Bitstream, "compressed header has a set marker bit");
+      if Codec.Card = null then
+         Decode_Contents (Codec, Env, Data, First, Size, Header_Bytes, Status);
+         if Status /= Ok then
             return;
          end if;
-         Read_Compressed_Header (Codec, D);
-      end;
-      Header_Bytes := Header_Bytes + Byte_Count (H.Header_Size);
-      Decode_Tiles (Codec, Env, Data, First + Byte_Offset (Header_Bytes), Size - Header_Bytes, Status);
-      if Status /= Ok then
-         return;
-      end if;
-
-      --  refresh_probs (section 6.1.2).
-      if not H.Error_Resilient and then not H.Parallel_Mode then
-         Load_Probs (Codec, H.Context_Index);
-         Adapt_Coef_Probs (Codec);
-         if not H.Is_Intra then
-            Load_Probs2 (Codec, H.Context_Index);
-            Adapt_Noncoef_Probs (Codec);
-         end if;
-      end if;
-      if H.Refresh_Context then
-         Codec.Saved (H.Context_Index) := Codec.Probs;
-      end if;
-
-      --  Section 8.1 step 3: the segmentation map persists.
-      if Codec.Seg_Enabled and then Codec.Seg_Update_Map then
-         for Row in 0 .. H.MI_Rows - 1 loop
-            for Col in 0 .. H.MI_Cols - 1 loop
-               Codec.Prev_Segments (Row, Col) := Codec.Grid (Row, Col).Segment;
-            end loop;
-         end loop;
       end if;
 
       --  Reference update (section 8.10).
@@ -2047,15 +2166,6 @@ package body Videolib.Internal.Codecs.VP9 is
             Codec.Slots (I) := (Valid => True, Buffer => Codec.Current);
             Codec.Pool (Codec.Current).Users := Codec.Pool (Codec.Current).Users + 1;
          end if;
-      end loop;
-      for Row in 0 .. H.MI_Rows - 1 loop
-         for Col in 0 .. H.MI_Cols - 1 loop
-            declare
-               M : Mode_Info renames Codec.Grid (Row, Col);
-            begin
-               Codec.Previous (Row, Col) := (Refs => M.Refs, MVs => [M.Sub_MVs (0, 3), M.Sub_MVs (1, 3)]);
-            end;
-         end loop;
       end loop;
       Shown := H.Show_Frame;
       Key := H.Key;
@@ -2077,12 +2187,34 @@ package body Videolib.Internal.Codecs.VP9 is
       end if;
       Release_Storage (Codec);
       Clear_State (Codec);
+      Card.Close (Codec);
+      Codec.Card_Broken := False;
+      Codec.Card_Given_Up := False;
+      Codec.Recovering := False;
+      Codec.Asked_Width := 0;
+      Codec.Asked_Height := 0;
       Codec.Track := Track;
       Codec.Account := Env.Account;
       Codec.Workers := Env.Pool;
       Codec.Contexts := 1 + (if Env.Pool = null then 0 else Worker_Pools.Helpers (Env.Pool.all));
       Status := Ok;
    end Configure;
+
+   --  The card failed: go on without it at the next key frame.
+   procedure Give_Up_Card (Codec : in out VP9_Decoder; Env : in out Environment; Status : in out Status_Code) is
+   begin
+      Clear_State (Codec);
+      Leave_Card (Codec, Env);
+      Codec.Card_Broken := False;
+      Codec.Card_Given_Up := True;
+      Codec.Recovering := True;
+      if Env.Card = Videolib.Cards.Require then
+         Fail (Env, Status, Codec_Card_Lost, "the graphics card stopped working", Io_Error);
+      else
+         Add (Env.Diagnostics, Codec_Card_Lost, Videolib.Diagnostics.Warning,
+              Detail => "decoding goes on without the graphics card at the next key frame");
+      end if;
+   end Give_Up_Card;
 
    overriding procedure Decode
      (Codec  : in out VP9_Decoder;
@@ -2161,7 +2293,10 @@ package body Videolib.Internal.Codecs.VP9 is
             Which : Buffer_Index;
          begin
             Decode_Frame (Codec, Env, Payload.Data, Frames (I).First, Frames (I).Size, Shown, Key, Which, Status);
-            if Status /= Ok then
+            if Codec.Card_Broken then
+               Give_Up_Card (Codec, Env, Status);
+               return;
+            elsif Status /= Ok then
                return;
             end if;
             if Shown then
@@ -2176,6 +2311,9 @@ package body Videolib.Internal.Codecs.VP9 is
       --  of a scalable stream are decoded, not displayed).
       if Show then
          Emit_Picture (Codec, Env, Show_Buffer, Show_Key, Item, Sink, Status);
+         if Codec.Card_Broken then
+            Give_Up_Card (Codec, Env, Status);
+         end if;
       else
          Status := Ok;
       end if;
@@ -2197,6 +2335,7 @@ package body Videolib.Internal.Codecs.VP9 is
 
    overriding procedure Close (Codec : in out VP9_Decoder) is
    begin
+      Card.Close (Codec);
       Release_Storage (Codec);
    end Close;
 

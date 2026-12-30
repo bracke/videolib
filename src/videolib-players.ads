@@ -1,6 +1,7 @@
 with Ada.Finalization;
 with Ada.Strings.Unbounded;
 with Imagelib;
+with Videolib.Cards;
 with Videolib.Filters;
 with Videolib.Frames;
 with Videolib.Limits;
@@ -44,6 +45,7 @@ package Videolib.Players is
    --  @param Name_Shown The name the system shows for the sound.
    --  @param Bounds The limits.
    --  @param Filters What is done to the pictures (Videolib.Filters); by default interlaced video is deinterlaced.
+   --  @param Card Whether the graphics card decodes (Videolib.Cards).
    procedure Play_Memory
      (Item       : in out Player;
       Data       : Byte_Array;
@@ -51,7 +53,8 @@ package Videolib.Players is
       Sound      : Boolean := True;
       Name_Shown : String := "videolib";
       Bounds     : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
-      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced);
+      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced;
+      Card       : Videolib.Cards.Card_Use := Videolib.Cards.Off);
 
    --  Start playing a video file, stopping what Item played.
    --  @param Item The player.
@@ -61,6 +64,7 @@ package Videolib.Players is
    --  @param Name_Shown The name the system shows for the sound.
    --  @param Bounds The limits.
    --  @param Filters What is done to the pictures (Videolib.Filters); by default interlaced video is deinterlaced.
+   --  @param Card Whether the graphics card decodes (Videolib.Cards).
    procedure Play_File
      (Item       : in out Player;
       Path       : String;
@@ -68,7 +72,8 @@ package Videolib.Players is
       Sound      : Boolean := True;
       Name_Shown : String := "videolib";
       Bounds     : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
-      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced);
+      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced;
+      Card       : Videolib.Cards.Card_Use := Videolib.Cards.Off);
 
    --  Pause: picture and sound stop at once, and Position stays. Nothing unless Playing.
    --  @param Item The player.

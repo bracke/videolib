@@ -55,6 +55,7 @@ package body Videolib.Players is
       Sound  : Boolean := True;
       Bounds : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
       Filters : Videolib.Filters.Filter_List;
+      Card   : Videolib.Cards.Card_Use := Videolib.Cards.Off;
    end record;
 
    task type Runner (Link : not null access Control) is
@@ -399,6 +400,7 @@ package body Videolib.Players is
       end select;
       --  The sound output takes channels without their positions, so what it gets is stereo.
       Choices.Filters := Mine.Filters;
+      Choices.Card := Mine.Card;
       Choices.Audio_Output := Videolib.Audio.Stereo_Mix;
       if Mine.Data = null then
          Videolib.Playback.Open_File
@@ -673,12 +675,13 @@ package body Videolib.Players is
       Sound      : Boolean := True;
       Name_Shown : String := "videolib";
       Bounds     : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
-      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced)
+      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced;
+      Card       : Videolib.Cards.Card_Use := Videolib.Cards.Off)
    is
    begin
       Start (Item, (Data => new Byte_Array'(Data), Path => Null_Unbounded_String,
                     Name => To_Unbounded_String (Name_Shown), Sound => Sound, Bounds => Bounds,
-                    Filters => Filters), Status);
+                    Filters => Filters, Card => Card), Status);
    end Play_Memory;
 
    procedure Play_File
@@ -688,12 +691,13 @@ package body Videolib.Players is
       Sound      : Boolean := True;
       Name_Shown : String := "videolib";
       Bounds     : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
-      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced)
+      Filters    : Videolib.Filters.Filter_List := Videolib.Filters.Deinterlaced;
+      Card       : Videolib.Cards.Card_Use := Videolib.Cards.Off)
    is
    begin
       Start (Item, (Data => null, Path => To_Unbounded_String (Path), Name => To_Unbounded_String (Name_Shown),
                     Sound => Sound, Bounds => Bounds,
-                    Filters => Filters), Status);
+                    Filters => Filters, Card => Card), Status);
       if Status = Ok then
          Item.Path := To_Unbounded_String (Path);
          Item.Bounds := Bounds;

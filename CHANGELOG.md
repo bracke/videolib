@@ -2,6 +2,16 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Graphics card
+
+- H.264 can be decoded and pictures rendered on the graphics card through the system's Vulkan library: `Card` in
+  `Decoders.Configure`, `Session_Options` and `Players`, and `Videolib.Card_Rendering`. Off by default; `Prefer` falls
+  back to the processor, `Require` refuses with the reason. `Videolib.Cards.Report` describes the card.
+- Rendered images can be handed to another Vulkan device of the program without copying them through memory.
+- VP9 on the graphics card is written for drivers that offer it, but unverified.
+- The build option `VIDEOLIB_VULKAN=disabled` leaves all of it out.
+- VP9: error-resilient pictures that are not key frames use the sign biases of their header; they were taken as zero.
+
 ### More audio formats
 
 - Extended HE-AAC (xHE-AAC, ISO/IEC 23003-3) plays in MP4, QuickTime and Matroska: speech and music coding, band

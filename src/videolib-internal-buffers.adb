@@ -11,8 +11,25 @@ package body Videolib.Internal.Buffers is
    procedure Free_Cell is new Ada.Unchecked_Deallocation (Storage_Cell, Cell_Access);
    procedure Free_Counter is new Ada.Unchecked_Deallocation (Counter, Counter_Access);
 
+   procedure Free_Source is new Ada.Unchecked_Deallocation (Late_Source'Class, Late_Access);
+
+   protected body Fetch_Turn is
+      entry Take when not Taken is
+      begin
+         Taken := True;
+      end Take;
+
+      procedure Give is
+      begin
+         Taken := False;
+      end Give;
+   end Fetch_Turn;
+
    overriding procedure Finalize (Cell : in out Storage_Cell) is
    begin
+      if Cell.Source /= null then
+         Free_Source (Cell.Source);
+      end if;
       if Cell.Bytes /= null then
          Free_Bytes (Cell.Bytes);
       end if;
@@ -88,7 +105,34 @@ package body Videolib.Internal.Buffers is
 
    function Is_Null (Item : Shared_Buffer) return Boolean is (Item.Cell = null);
 
-   function Data (Item : Shared_Buffer) return not null Byte_Array_Access is (Item.Cell.Bytes);
+   function Data (Item : Shared_Buffer) return not null Byte_Array_Access is
+      Cell : constant Cell_Access := Item.Cell;
+   begin
+      if Cell.Waiting then
+         Cell.Source.Turn.Take;
+         begin
+            if Cell.Waiting then
+               Fill (Cell.Source.all, Cell.Bytes.all);
+               Cell.Waiting := False;
+            end if;
+         exception
+            when others =>
+               Cell.Source.Turn.Give;
+               raise;
+         end;
+         Cell.Source.Turn.Give;
+      end if;
+      return Cell.Bytes;
+   end Data;
+
+   procedure Attach (Item : Shared_Buffer; Source : not null Late_Access) is
+   begin
+      Item.Cell.Source := Source;
+      Item.Cell.Waiting := True;
+   end Attach;
+
+   function Source_Of (Item : Shared_Buffer) return Late_Access is
+     (if Item.Cell = null then null else Item.Cell.Source);
 
    function Length (Item : Shared_Buffer) return Byte_Count is
      (if Item.Cell = null then 0 else Byte_Count (Item.Cell.Bytes'Length));

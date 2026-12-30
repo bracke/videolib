@@ -46,6 +46,8 @@ package Videolib.Internal.Codecs.AVC is
 
    overriding function Uses_Workers (Codec : AVC_Decoder) return Boolean is (True);
 
+   overriding function Uses_Card (Codec : AVC_Decoder) return Boolean is (True);
+
    --  Every frame of the picture buffer may leave at once, before an IDR picture.
    overriding function Max_Outputs_Per_Packet (Codec : AVC_Decoder) return Positive is (18);
 
@@ -253,6 +255,10 @@ private
    type Group_Map_Access is access Group_Map;
    type Map_Table is array (PPS_Id) of Group_Map_Access;
 
+   --  What Videolib.Internal.Codecs.AVC.Card keeps of a video that the graphics card decodes.
+   type Card_State is abstract tagged limited null record;
+   type Card_Access is access all Card_State'Class;
+
    type AVC_Decoder is new Codec_Decoder with record
       Track         : Videolib.Tracks.Track_Info;
       Account       : Memory_Budget.Account;
@@ -298,6 +304,13 @@ private
       Groups        : Group_Map_Access;
       Explicit_Maps : Map_Table := [others => null];
       Map_Bytes     : Byte_Count := 0;
+
+      --  The video on the graphics card, or null when the processor decodes. The card is Broken once it failed; it is
+      --  given up after the packet, and until a picture comes that decoding can start with, all are skipped.
+      Card          : Card_Access := null;
+      Card_Broken   : Boolean := False;
+      Card_Given_Up : Boolean := False;
+      Recovering    : Boolean := False;
 
       --  Nothing is decoded before an IDR picture or, after a seek, an intra picture. Pictures that precede
       --  the latter in output order are dropped: they refer to pictures before it.

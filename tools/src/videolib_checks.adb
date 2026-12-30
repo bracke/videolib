@@ -167,6 +167,14 @@ package body Videolib_Checks is
             end if;
          end loop;
       end loop;
+      Append (T, LF & "### On the graphics card" & LF & LF
+              & "| Codec | Support | Profile |" & LF & "|---|---|---|" & LF);
+      for C in Codec_Id loop
+         if Card_Support (C) /= Unsupported then
+            Append (T, "| " & Codec_Image (C) & " | " & Level_Image (Card_Support (C)) & " | " & Card_Profile (C)
+                    & " |" & LF);
+         end if;
+      end loop;
       Append (T, LF & "### Features" & LF & LF & "| Feature | Support |" & LF & "|---|---|" & LF);
       for F in Feature loop
          Append (T, "| " & Ada.Characters.Handling.To_Lower (Feature'Image (F)) & " | "
