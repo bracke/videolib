@@ -54,6 +54,22 @@ package Videolib.Internal.Sample_Filters is
       Result : in out Window)
      with Pre => Width <= 64 and then Rows <= Last_Row + 1 and then Step in 1 | Stride and then From <= 4 * Stride;
 
+   --  The same from any array to another, without a window. Rows of Source are Source_Stride apart and Step is 1 or
+   --  that; Width is a multiple of four, and no other samples of Result are written. Samples up to seven after the
+   --  last that the filter needs must be there.
+   procedure Filter
+     (Source        : Pixel_Array;
+      From          : Natural;
+      Source_Stride : Positive;
+      Step          : Positive;
+      Taps          : Tap_Set;
+      Width         : Positive;
+      Rows          : Positive;
+      Result        : in out Pixel_Array;
+      To            : Natural;
+      Result_Stride : Positive)
+     with Pre => Width <= 64 and then Width mod 4 = 0;
+
    --  Result := (A + B + 1) / 2 for Rows rows of Width samples; A starts at From_A and B at From_B.
    procedure Average
      (A, B           : Window;

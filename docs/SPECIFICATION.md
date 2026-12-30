@@ -158,6 +158,11 @@ widens a requirement.
 | Motion JPEG written | JFIF 1.02; §M36 | Colours are converted to full-range BT.601, which is all JFIF knows, instead of storing others that readers would misread. Chroma keeps its resolution, except that 4:1:0 becomes 4:2:0, since jpeglib has no chroma row for four rows; RGB becomes 4:4:4. |
 | GIF written | §M36 | Each picture has its own colours. The colours are chosen in videolib: giflib's own choice works with 5 bits a channel. |
 | Alpha in Motion JPEG | §M36 | Refused unless `Drop_Alpha`. |
+| Quality of lossy encoders | §M37 | One scale for H.264, VP8 and VP9: a quality stands for a quantiser step in samples, whatever the codec calls it, so that the same number means about the same loss. |
+| Hidden pictures of VP9 | VP9 Annex B; §M37 | Up to eight pictures form a group whose last is coded first and hidden, in the packet of the first one shown after it; it is shown later by a header alone. Every packet therefore shows exactly one picture and packets stay in the order of the pictures. |
+| VP8 without hidden pictures | RFC 6386 §9.1; §M37 | Containers count a packet as a picture shown, and VP8 has no superframes to put two into one packet, so none is written and `Between` has no effect. |
+| Order of H.264 packets | §M37 | Decoding times are those of the pictures as many places earlier as the order changes by, so no picture is late; the first ones lie before the first presentation time. |
+| Floating point in encoders | §M37 | Transforms and costs of the lossy encoders are calculated in floating point, which nothing that a decoder does depends on. Packets are the same for every number of workers on one machine, but not promised across processors. |
 | Quality changes | §M34 task 3 | Only at the start of a segment and only where the new pictures go on exactly where the old ones end; the packet that begins them carries the new headers. |
 | VC-1 of an unknown rate in MPEG streams | §M29 | Pictures are decoded at even distances: the distance of the last two times of the stream, over the pictures between them. |
 | AVC starting points | H.264 §7.4.1.2.1; §M13 task 8 | Decoding starts at an IDR picture or, after a seek, at an intra picture; pictures that precede the latter in output order are dropped, since they refer to pictures before it. |

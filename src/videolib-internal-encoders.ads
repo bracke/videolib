@@ -1,6 +1,7 @@
 with Videolib.Frames;
 with Videolib.Internal.Codecs;
 with Videolib.Internal.Byte_Lists;
+with Videolib.Internal.Sample_Filters;
 with Videolib.Tracks;
 
 --  What the encoders of all codecs have in common. Videolib.Encoders checks the pictures, queues the packets and gives
@@ -10,6 +11,9 @@ package Videolib.Internal.Encoders is
    --  How much time to spend on small packets.
    type Effort is (Fast, Normal, Best);
 
+   --  The profiles of H.264 that are written.
+   type AVC_Profile is (Baseline, Main, High);
+
    --  What the caller wants, checked.
    --  @field Quality 1 to 100, for codecs that lose something.
    --  @field Effort_Level How much time to spend.
@@ -18,6 +22,12 @@ package Videolib.Internal.Encoders is
    --  @field Loops How often an animation is shown, 0 without end.
    --  @field Dither Whether colours that a palette lacks are mixed from its neighbours.
    --  @field Drop_Alpha Whether alpha is left out where the codec has none.
+   --  @field Bit_Rate Bits per second to keep to, 0 for the same quality throughout.
+   --  @field Rate_Known Whether Rate is meaningful.
+   --  @field Rate Pictures per second.
+   --  @field Between How many pictures may lie between those they are predicted from, both ways.
+   --  @field Profile For H.264.
+   --  @field Rebuild Whether the sink wants to be told what a decoder will show.
    type Plan is record
       Quality      : Positive := 90;
       Effort_Level : Effort := Normal;
@@ -26,7 +36,16 @@ package Videolib.Internal.Encoders is
       Loops        : Natural := 0;
       Dither       : Boolean := False;
       Drop_Alpha   : Boolean := False;
+      Bit_Rate     : Natural_64 := 0;
+      Rate_Known   : Boolean := False;
+      Rate         : Ratio := (25, 1);
+      Between      : Natural := 0;
+      Profile      : AVC_Profile := High;
+      Rebuild      : Boolean := False;
    end record;
+
+   --  The step of the quantiser, in samples, that stands for a quality, the same for all codecs.
+   function Quality_Step (Quality : Positive) return Long_Float;
 
    --  Where packets go.
    type Packet_Sink is limited interface;
@@ -43,6 +62,16 @@ package Videolib.Internal.Encoders is
       Picture : Natural_64;
       Key     : Boolean;
       Length  : Tick := -1) is abstract;
+
+   --  What a decoder will show for a picture, if the plan asks for it: its samples as the codec keeps them. Row 0 of
+   --  plane 0 .. 2 begins at First, and rows are Stride apart.
+   procedure Rebuilt
+     (Sink    : in out Packet_Sink;
+      Picture : Natural_64;
+      Plane   : Natural;
+      Samples : Sample_Filters.Pixel_Array;
+      First   : Natural;
+      Stride  : Positive) is null;
 
    type Video_Encoder is abstract tagged limited null record;
    type Encoder_Access is access Video_Encoder'Class;
@@ -63,7 +92,8 @@ package Videolib.Internal.Encoders is
       Track  : in out Videolib.Tracks.Track_Info;
       Status : out Status_Code) is abstract;
 
-   --  Encode a picture. Packets may come later, but in the order of the pictures.
+   --  Encode a picture. Packets may come later: in the order of the pictures, or, if Reordering says so, with some up
+   --  to that many packets after a picture shown later.
    procedure Encode
      (Coder  : in out Video_Encoder;
       Frame  : Videolib.Frames.Frame;
@@ -79,6 +109,9 @@ package Videolib.Internal.Encoders is
       Status : out Status_Code) is abstract;
 
    procedure Close (Coder : in out Video_Encoder) is abstract;
+
+   --  How far pictures and packets may be out of order.
+   function Reordering (Coder : Video_Encoder) return Natural is (0);
 
    --  Whether helper tasks are of use to it.
    function Uses_Workers (Coder : Video_Encoder) return Boolean is (False);

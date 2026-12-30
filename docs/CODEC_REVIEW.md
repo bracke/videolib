@@ -10,7 +10,7 @@ secondary sources that have not been checked against the patent owners' lists.
 | Question | Record |
 |---|---|
 | Source of the code | Written in Ada for this project from Rec. ITU-T H.264 (08/2024). No existing implementation was copied, translated or linked |
-| In the default build | **Yes**, by owner decision 2026-12-27. The build option `VIDEOLIB_AVC=disabled` leaves the decoder's sources out; AVC media are then refused with `Unsupported_Codec` |
+| In the default build | **Yes**, by owner decision 2026-12-27. The build option `VIDEOLIB_AVC=disabled` leaves the sources of the decoder and the encoder out; both then answer `Unsupported_Codec` |
 | Patent licence included | **None** |
 | Europe | A community list (Wikimedia, "Have the patents for H.264 MPEG-4 AVC expired yet?") gives January 2025 for the last European patents. To be confirmed for each country against the patent pool's list |
 | United States | The same kind of source names patents active until at least the end of 2027 |
@@ -18,7 +18,12 @@ secondary sources that have not been checked against the patent owners' lists.
 | Test data | The conformance streams are fetched at test time and never redistributed (TESTING.md). The four committed samples are this project's own pictures, encoded offline |
 | Owner's approval for distribution | **Open** |
 
-Whoever ships or uses a build that contains the decoder has to settle the patent position for their countries.
+The encoder (M37) was written from the same Recommendation. It uses no tool that the decoder does not: CABAC, B pictures and
+8x8 transforms, which the Main and High profiles add to Baseline. The terms of encoders have been others than those of decoders: the
+pool's licence counted encoded streams that are sold as well as programs. Methods of deciding what to encode (motion search,
+rate control) are not part of the standard, so the pool's list does not cover patents on them; none was searched for.
+
+Whoever ships or uses a build that contains the decoder or the encoder has to settle the patent position for their countries.
 
 To leave it out, build with `-XVIDEOLIB_AVC=disabled`, or set it in the `alire.toml` of the crate that uses videolib:
 
@@ -29,6 +34,15 @@ VIDEOLIB_AVC = "disabled"
 
 `Videolib.Capabilities.Binding_Support (MP4, AVC)` tells an application which build it has: `Verified` with the
 decoder, `Optional` without.
+
+## VP8 and VP9
+
+| Question | Record |
+|---|---|
+| Source of the code | Written in Ada for this project from RFC 6386 and the VP9 specification 0.7. No existing implementation was copied, translated or linked |
+| Patent licence | Google grants anyone who implements the "WebM Specifications" a royalty-free licence to the patents it owns or can license that such an implementation necessarily infringes (webmproject.org/license/bitstream, read 2026-12-30). It says "make, use, sell", and does not tell encoders from decoders. It ends for whoever sues over an implementation of these specifications |
+| What it leaves open | It is Google's alone: nobody else's patents are licensed. Its text names neither VP8 nor VP9 but "the WebM codecs" |
+| Owner's approval for distribution | **Open** |
 
 ## AAC (LC, Main, SSR, LTP, HE-AAC, HE-AAC v2 and xHE-AAC)
 

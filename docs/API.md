@@ -219,7 +219,8 @@ track number that `Add_Track` gave, `Finish`. `Abandon`, or finalization before 
 
 `Videolib.Encoders.Encoder` takes frames: `Configure` with the `Frame_Info` of the first, `Track` for `Writers.Add_Track`, `Submit`
 for each frame, `Receive` until `Need_Input`, and at the end `Drain` and `Receive` until `End_Of_Stream`. `Encoder_Settings` names
-the codec, quality, effort and what a codec may leave out. See ENCODING.md.
+the codec, quality or bit rate, effort, key pictures and what a codec may leave out. Packets of H.264 come in the order of
+decoding, with their times; the lossy encoders give the first ones only after some frames. See ENCODING.md.
 
 ## Subtitles
 

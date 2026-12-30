@@ -96,7 +96,7 @@ HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what 
 - Writes Matroska, WebM, MP4, QuickTime, AVI, MPEG transport stream, IVF and Y4M files without encoding: copies between
   containers, cuts, joins, added subtitles, chapters and tags (`Videolib.Copying`, `Videolib.Writers`,
   `examples/copy_video`; [WRITING.md](docs/WRITING.md)). A target appears only when it is complete.
-- Encodes raw video, FFV1, Motion JPEG and GIF (`Videolib.Encoders`, `examples/encode_video`; [ENCODING.md](docs/ENCODING.md)).
+- Encodes H.264, VP8, VP9, raw video, FFV1, Motion JPEG and GIF (`Videolib.Encoders`, `examples/encode_video`; [ENCODING.md](docs/ENCODING.md)).
 - Charges every allocation and every unit of work to a per-session budget, including the working storage of
   jpeglib and giflib; malformed, truncated and hostile input ends in a status and a bounded diagnostic list,
   never an exception or unbounded work.
@@ -143,9 +143,9 @@ complete headless program (`alr --chdir=examples build && examples/bin/inspect_v
 
 ## AVC (H.264), AAC, AC-3 and DTS
 
-The MIT licence covers the code of the AVC, AAC, AC-3 and DTS decoders, but **no patent licence** comes with them. Read
+The MIT licence covers the code of the AVC decoder and encoder and of the AAC, AC-3 and DTS decoders, but **no patent licence** comes with them. Read
 [docs/CODEC_REVIEW.md](docs/CODEC_REVIEW.md) before you ship them. AAC, AC-3 and DTS have no build option. To leave the
-AVC decoder out, set the option in the `alire.toml` of your crate:
+AVC decoder and encoder out, set the option in the `alire.toml` of your crate:
 
 ```toml
 [gpr-set-externals]

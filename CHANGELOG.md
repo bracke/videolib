@@ -4,7 +4,7 @@
 
 ### Encoding
 
-- New `Videolib.Encoders`: raw video, FFV1, Motion JPEG and GIF from frames of every pixel format; the example `encode_video`.
+- New `Videolib.Encoders`: H.264 (Baseline, Main and High), VP8, VP9, raw video, FFV1, Motion JPEG and GIF from frames of every pixel format; the example `encode_video`.
 - `Videolib.Writers` writes GIF files.
 - `Capabilities.Feature` has `Writing` and `Encoding`.
 

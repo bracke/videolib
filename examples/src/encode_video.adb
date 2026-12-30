@@ -17,9 +17,11 @@ with Videolib.Writers;
 
 --  Encodes the pictures of a video again and copies its sound.
 --
---     encode_video TARGET SOURCE CODEC [QUALITY]
+--     encode_video TARGET SOURCE CODEC [QUALITY | RATEk]
 --
---  CODEC is raw, ffv1, mjpeg or gif, QUALITY from 1 to 100 for mjpeg. The extension of TARGET names the container.
+--  CODEC is h264, vp8, vp9, raw, ffv1, mjpeg or gif. QUALITY from 1 to 100 is for the first three and mjpeg; instead
+--  of it, h264, vp8 and vp9 take a rate in thousands of bits per second, as 800k. The extension of TARGET names the
+--  container.
 --  TARGET appears when it is complete, and one that is there is not replaced.
 procedure Encode_Video is
    use Ada.Command_Line;
@@ -123,16 +125,21 @@ procedure Encode_Video is
    end Take_Pictures;
 begin
    if Argument_Count not in 3 | 4 then
-      Put_Line (Standard_Error, "usage: encode_video TARGET SOURCE raw|ffv1|mjpeg|gif [QUALITY]");
+      Put_Line (Standard_Error, "usage: encode_video TARGET SOURCE h264|vp8|vp9|raw|ffv1|mjpeg|gif [QUALITY | RATEk]");
       Set_Exit_Status (Failure);
       return;
    end if;
    Settings.Codec :=
-     (if Argument (3) = "raw" then Raw_Video elsif Argument (3) = "ffv1" then FFV1
+     (if Argument (3) = "h264" then AVC elsif Argument (3) = "vp8" then VP8 elsif Argument (3) = "vp9" then VP9
+      elsif Argument (3) = "raw" then Raw_Video elsif Argument (3) = "ffv1" then FFV1
       elsif Argument (3) = "mjpeg" then MJPEG elsif Argument (3) = "gif" then GIF_Animation
       else raise Constraint_Error);
    if Argument_Count = 4 then
-      Settings.Quality := Positive'Value (Argument (4));
+      if Argument (4)'Length > 1 and then Argument (4) (Argument (4)'Last) = 'k' then
+         Settings.Bit_Rate := 1_000 * Natural_64'Value (Argument (4) (Argument (4)'First .. Argument (4)'Last - 1));
+      else
+         Settings.Quality := Positive'Value (Argument (4));
+      end if;
    end if;
 
    Choice.Include_Audio := True;

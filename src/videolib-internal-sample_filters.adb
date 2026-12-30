@@ -15,6 +15,18 @@ package body Videolib.Internal.Sample_Filters is
          Rows   : Positive;
          Result : in out Window);
 
+      procedure Filter_Any
+        (Source        : Pixel_Array;
+         From          : Natural;
+         Source_Stride : Positive;
+         Step          : Positive;
+         Taps          : Tap_Set;
+         Width         : Positive;
+         Rows          : Positive;
+         Result        : in out Pixel_Array;
+         To            : Natural;
+         Result_Stride : Positive);
+
       procedure Average
         (A, B           : Window;
          From_A, From_B : Natural;
@@ -74,6 +86,73 @@ package body Videolib.Internal.Sample_Filters is
          end loop;
       end Filter;
 
+      --  Filtered with nothing for the first and the last tap.
+      function Six (S1, S2, S3, S4, S5, S6 : Run; Taps : Tap_Set) return Run
+        with Inline_Always;
+
+      function Six (S1, S2, S3, S4, S5, S6 : Run; Taps : Tap_Set) return Run is
+         Sum : Unsigned_16;
+      begin
+         return Result : Run do
+            for I in Run'Range loop
+               pragma Loop_Optimize (No_Unroll, Vector);
+               Sum := 16_384 + 64 + Unsigned_16 (S1 (I)) * Taps (1)
+                 + Unsigned_16 (S2 (I)) * Taps (2) + Unsigned_16 (S3 (I)) * Taps (3)
+                 + Unsigned_16 (S4 (I)) * Taps (4) + Unsigned_16 (S5 (I)) * Taps (5)
+                 + Unsigned_16 (S6 (I)) * Taps (6);
+               Sum := Greater (Shift_Right (Sum, 7), 128) - 128;
+               Result (I) := Unsigned_8 (Lesser (Sum, 255) and 255);
+            end loop;
+         end return;
+      end Six;
+
+      procedure Filter_Any
+        (Source        : Pixel_Array;
+         From          : Natural;
+         Source_Stride : Positive;
+         Step          : Positive;
+         Taps          : Tap_Set;
+         Width         : Positive;
+         Rows          : Positive;
+         Result        : in out Pixel_Array;
+         To            : Natural;
+         Result_Stride : Positive)
+      is
+         P, Q, Column : Natural;
+         Done         : Run;
+         Short_Taps   : constant Boolean := Taps (0) = 0 and then Taps (7) = 0;
+      begin
+         for Row in 0 .. Rows - 1 loop
+            Column := 0;
+            while Column < Width loop
+               P := From + Row * Source_Stride + Column;
+               Q := To + Row * Result_Stride + Column;
+               Done :=
+                 (if Short_Taps
+                  then Six (Source (P + Step .. P + Step + Length - 1),
+                            Source (P + 2 * Step .. P + 2 * Step + Length - 1),
+                            Source (P + 3 * Step .. P + 3 * Step + Length - 1),
+                            Source (P + 4 * Step .. P + 4 * Step + Length - 1),
+                            Source (P + 5 * Step .. P + 5 * Step + Length - 1),
+                            Source (P + 6 * Step .. P + 6 * Step + Length - 1), Taps)
+                  else Filtered (Source (P .. P + Length - 1),
+                                 Source (P + Step .. P + Step + Length - 1),
+                                 Source (P + 2 * Step .. P + 2 * Step + Length - 1),
+                                 Source (P + 3 * Step .. P + 3 * Step + Length - 1),
+                                 Source (P + 4 * Step .. P + 4 * Step + Length - 1),
+                                 Source (P + 5 * Step .. P + 5 * Step + Length - 1),
+                                 Source (P + 6 * Step .. P + 6 * Step + Length - 1),
+                                 Source (P + 7 * Step .. P + 7 * Step + Length - 1), Taps));
+               if Width - Column >= Length then
+                  Result (Q .. Q + Length - 1) := Done;
+               else
+                  Result (Q .. Q + Width - Column - 1) := Done (0 .. Width - Column - 1);
+               end if;
+               Column := Column + Length;
+            end loop;
+         end loop;
+      end Filter_Any;
+
       function Averaged (A, B : Run) return Run
         with Inline_Always;
 
@@ -125,6 +204,27 @@ package body Videolib.Internal.Sample_Filters is
          Short.Filter (Source, From, Step, Taps, Width, Rows, Result);
       else
          Long.Filter (Source, From, Step, Taps, Width, Rows, Result);
+      end if;
+   end Filter;
+
+   procedure Filter
+     (Source        : Pixel_Array;
+      From          : Natural;
+      Source_Stride : Positive;
+      Step          : Positive;
+      Taps          : Tap_Set;
+      Width         : Positive;
+      Rows          : Positive;
+      Result        : in out Pixel_Array;
+      To            : Natural;
+      Result_Stride : Positive) is
+   begin
+      if Width mod 16 = 0 then
+         Long.Filter_Any
+           (Source, From, Source_Stride, Step, Taps, Width, Rows, Result, To, Result_Stride);
+      else
+         Short.Filter_Any
+           (Source, From, Source_Stride, Step, Taps, Width, Rows, Result, To, Result_Stride);
       end if;
    end Filter;
 

@@ -34,6 +34,10 @@ package Videolib_Fixtures.Encoded is
    type Scene_Case_Array is array (Positive range <>) of Scene_Case;
    function Scene_Cases return Scene_Case_Array;
 
+   --  What the lossy encoders do with the scene. They calculate with floating point, in which processors and libraries
+   --  differ, so there are no digests; the names begin with that of the codec.
+   function Lossy_Cases return Scene_Case_Array;
+
    --  The digest of a layout's streams, in the order of Way.
    function Layout_Digest (Number : Positive) return String;
 
@@ -54,6 +58,10 @@ package Videolib_Fixtures.Encoded is
 
    --  Several digests as one.
    function Together (Digests : String) return String;
+
+   --  A Y4M file at 25 pictures per second in 4:2:0 of any size: shapes that move, grain that changes, and another
+   --  picture altogether from the one with the number Cut.
+   function Moving (Width, Height, Frames : Positive; Cut : Natural := 0) return Byte_Array;
 
    --  Decode the pictures of a file held in memory, one after the other.
    procedure Decode

@@ -554,8 +554,8 @@ package body Videolib.Testing.Test_Encoders is
       Check_Status (Status, Invalid_State, "drain before configure");
       Receive (Coder, Packet, Status);
       Check_Status (Status, Invalid_State, "receive before configure");
-      Configure (Coder, First.Info, (VP9, others => <>), Wide_Bounds, Status);
-      Check (Status = Unsupported_Codec and then not Can_Encode (VP9), "a codec without an encoder");
+      Configure (Coder, First.Info, (Theora, others => <>), Wide_Bounds, Status);
+      Check (Status = Unsupported_Codec and then not Can_Encode (Theora), "a codec without an encoder");
       Configure (Coder, First.Info, (others => <>), Wide_Bounds, Status, Workers => Wide_Bounds.Max_Workers + 2);
       Check_Status (Status, Over_Limit, "too many workers");
       declare

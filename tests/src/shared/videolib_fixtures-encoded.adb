@@ -183,6 +183,78 @@ package body Videolib_Fixtures.Encoded is
          S ("dithered.gif", (GIF_Animation, Dither => True, others => <>), GIF)];
    end Scene_Cases;
 
+   function Lossy_Cases return Scene_Case_Array is
+      use Videolib.Encoders;
+
+      function S (Name : String; Settings : Encoder_Settings; Container : Container_Kind) return Scene_Case is
+        (new String'(Name), Settings, Container, null);
+
+      H264 : constant Scene_Case_Array :=
+        [S ("h264_high.mp4", (AVC, Quality => 75, others => <>), MP4),
+         S ("h264_high_best.mkv", (AVC, Quality => 60, Effort => Best, others => <>), Matroska),
+         S ("h264_high_fast.ts", (AVC, Quality => 60, Effort => Fast, others => <>), MPEG_TS),
+         S ("h264_main.mov", (AVC, Quality => 50, Profile => Main_Profile, Key_Interval => 5, others => <>),
+            QuickTime),
+         S ("h264_main_in_order.mkv",
+            (AVC, Quality => 90, Profile => Main_Profile, Between => False, others => <>), Matroska),
+         S ("h264_baseline.avi", (AVC, Quality => 75, Profile => Baseline_Profile, Between => False, others => <>),
+            AVI),
+         S ("h264_baseline_best.mp4", (AVC, Quality => 30, Profile => Baseline_Profile, Effort => Best, others => <>),
+            MP4),
+         S ("h264_rate.mp4", (AVC, Bit_Rate => 600_000, Rate_Known => True, others => <>), MP4)];
+      Web : constant Scene_Case_Array :=
+        [S ("vp8_normal.webm", (VP8, Quality => 75, others => <>), WebM),
+         S ("vp8_fast.ivf", (VP8, Quality => 50, Effort => Fast, others => <>), IVF),
+         S ("vp8_best.mkv", (VP8, Quality => 90, Effort => Best, Key_Interval => 5, others => <>), Matroska),
+         S ("vp8_rate.webm", (VP8, Bit_Rate => 600_000, Rate_Known => True, others => <>), WebM),
+         S ("vp9_normal.webm", (VP9, Quality => 75, others => <>), WebM),
+         S ("vp9_fast.ivf", (VP9, Quality => 50, Effort => Fast, others => <>), IVF),
+         S ("vp9_best.mp4", (VP9, Quality => 60, Effort => Best, Key_Interval => 5, others => <>), MP4),
+         S ("vp9_in_order.mkv", (VP9, Quality => 90, Between => False, others => <>), Matroska),
+         S ("vp9_rate.webm", (VP9, Bit_Rate => 600_000, Rate_Known => True, others => <>), WebM)];
+   begin
+      return (if Can_Encode (AVC) then H264 & Web else Web);
+   end Lossy_Cases;
+
+   function Moving (Width, Height, Frames : Positive; Cut : Natural := 0) return Byte_Array is
+      B : Builder;
+
+      function Number (N : Positive) return String is (N'Image (2 .. N'Image'Last));
+
+      function Luma (X, Y, Frame : Natural) return Natural is
+         Grain : constant Natural := Natural
+           (Shift_Right ((Unsigned_32 (X) * 73_856_093 xor Unsigned_32 (Y) * 19_349_663
+                          xor Unsigned_32 (Frame) * 83_492_791) * 16#5BD1_E995#, 28));
+      begin
+         if Cut > 0 and then Frame >= Cut then
+            return 60 + (X * Y / 16 + 2 * Frame) mod 128 + Grain / 4;
+         elsif (X + 2 * Frame) mod 40 < 12 and then (Y + Frame) mod 32 < 14 then
+            return (if (X + Y) / 3 mod 2 = 0 then 225 else 30);
+         else
+            return 80 + (X + Y / 2 + Frame / 2) mod 96 + Grain;
+         end if;
+      end Luma;
+   begin
+      Videolib_Fixtures.Text
+        (B, "YUV4MPEG2 W" & Number (Width) & " H" & Number (Height) & " F25:1 Ip A1:1 C420jpeg" & ASCII.LF);
+      for Frame in 0 .. Frames - 1 loop
+         Videolib_Fixtures.Text (B, "FRAME" & ASCII.LF);
+         for Y in 0 .. Height - 1 loop
+            for X in 0 .. Width - 1 loop
+               U8 (B, Luma (X, Y, Frame));
+            end loop;
+         end loop;
+         for Plane in 1 .. 2 loop
+            for Y in 0 .. (Height + 1) / 2 - 1 loop
+               for X in 0 .. (Width + 1) / 2 - 1 loop
+                  U8 (B, 100 + (Plane * X + Y + Frame) mod 60);
+               end loop;
+            end loop;
+         end loop;
+      end loop;
+      return To_Array (B);
+   end Moving;
+
    function Together (Digests : String) return String is (GNAT.MD5.Digest (Digests));
 
    procedure Decode

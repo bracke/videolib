@@ -1,5 +1,10 @@
-separate (Videolib.Internal.Codecs.VP9)
-package body Loop_Filter is
+with Interfaces;
+with Videolib.Internal.Codecs.VP9.Shared;
+with Videolib.Internal.Edge_Filters;
+
+package body Videolib.Internal.Codecs.VP9.Loop_Filter is
+
+   use VP9.Shared;
 
    --  Loop filter frame init process (section 8.8.1).
    function Levels (Codec : VP9_Decoder) return Level_Table is
@@ -169,4 +174,4 @@ package body Loop_Filter is
       end loop;
    end Filter_Superblock;
 
-end Loop_Filter;
+end Videolib.Internal.Codecs.VP9.Loop_Filter;

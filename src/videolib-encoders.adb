@@ -2,10 +2,13 @@ with Ada.Unchecked_Deallocation;
 with Videolib.Colour;
 with Videolib.Internal.Buffers;
 with Videolib.Internal.Byte_Lists;
+with Videolib.Internal.Codecs.VP9.Encoding;
+with Videolib.Internal.Encoders.AVC_Option;
 with Videolib.Internal.Encoders.FFV1;
 with Videolib.Internal.Encoders.GIF;
 with Videolib.Internal.Encoders.MJPEG;
 with Videolib.Internal.Encoders.Raw;
+with Videolib.Internal.Encoders.VP8;
 with Videolib.Internal.Frame_Bridge;
 with Videolib.Internal.Memory_Budget;
 with Videolib.Internal.Muxing;
@@ -32,6 +35,23 @@ package body Videolib.Encoders is
 
    ---------------------------------------------------------------------------------------------------------------
    --  Packets
+
+   --  When the next packet is to be decoded: as many pictures earlier as the order changes by, so that no picture is
+   --  late. The first packets go before the first picture by the distance of the first two.
+   function Decoding_Time (Owner : in out Encoder) return Tick is
+      First  : constant Moment := Owner.Waiting.First_Element;
+      Early  : constant Natural_64 := Natural_64 (Owner.Reordering);
+      Step   : Tick := (if First.Has_End then Tick'Max (First.Length, 1) else 1);
+   begin
+      if Owner.Given < Early then
+         if Natural (Owner.Waiting.Length) > 1 then
+            Step := Moment_Lists.Element (Moment_Lists.Next (Owner.Waiting.First)).Time - First.Time;
+         end if;
+         return First.Time - Tick (Early - Owner.Given) * Step;
+      end if;
+      Owner.Waiting.Delete_First;
+      return First.Time;
+   end Decoding_Time;
 
    type Queue_Sink (Owner : not null access Encoder) is limited new Coders.Packet_Sink with record
       Status : Status_Code := Ok;
@@ -69,19 +89,31 @@ package body Videolib.Encoders is
          Sink.Status := Over_Limit;
          return;
       end if;
-      --  Pictures before it were left out.
-      loop
-         When_It := Owner.Moments.First_Element;
-         Owner.Moments.Delete_First;
-         exit when When_It.Picture = Picture;
-      end loop;
+      if Owner.Reordering = 0 then
+         --  Pictures before it were left out.
+         loop
+            When_It := Owner.Moments.First_Element;
+            Owner.Moments.Delete_First;
+            exit when When_It.Picture = Picture;
+         end loop;
+      else
+         declare
+            Place : Moment_Lists.Cursor := Owner.Moments.First;
+         begin
+            while Moment_Lists.Element (Place).Picture /= Picture loop
+               Moment_Lists.Next (Place);
+            end loop;
+            When_It := Moment_Lists.Element (Place);
+            Owner.Moments.Delete (Place);
+         end;
+      end if;
       Data.Read (Store'Access);
       if Sink.Status /= Ok then
          return;
       end if;
       Info.Track := Owner.Description.Id;
       Info.PTS := Videolib.Timestamps.At_Tick (When_It.Time);
-      Info.DTS := Info.PTS;
+      Info.DTS := (if Owner.Reordering = 0 then Info.PTS else Videolib.Timestamps.At_Tick (Decoding_Time (Owner)));
       if Length >= 0 then
          Info.Duration := Videolib.Timestamps.At_Tick (Length);
       elsif When_It.Has_End then
@@ -138,6 +170,10 @@ package body Videolib.Encoders is
       Item.Env.Pool := null;
    end Drop_Coder;
 
+   function Can_Encode (Codec : Codec_Id) return Boolean is
+     (Codec in Raw_Video | FFV1 | MJPEG | GIF_Animation | VP8 | VP9
+      or else (Codec = AVC and then Coders.AVC_Option.Enabled));
+
    function Usable (Info : Videolib.Frames.Frame_Info) return Boolean is
      (Info.Visible_Width > 0 and then Info.Visible_Height > 0
       and then Info.Crop_Left + Info.Visible_Width <= Info.Layout.Width
@@ -187,7 +223,10 @@ package body Videolib.Encoders is
         (case Settings.Codec is
             when Raw_Video => new Coders.Raw.Raw_Encoder,
             when FFV1      => new Coders.FFV1.FFV1_Encoder,
+            when AVC       => Coders.AVC_Option.Create,
             when MJPEG     => new Coders.MJPEG.MJPEG_Encoder,
+            when VP8       => new Coders.VP8.VP8_Encoder,
+            when VP9       => new Videolib.Internal.Codecs.VP9.Encoding.VP9_Encoder,
             when others    => new Coders.GIF.GIF_Encoder);
       if Workers > 1 and then Item.Coder.Uses_Workers then
          Item.Pool := new Worker_Pools.Pool;
@@ -202,11 +241,20 @@ package body Videolib.Encoders is
            (Like,
             (Quality      => Settings.Quality,
              Effort_Level => Coders.Effort'Val (Effort_Level'Pos (Settings.Effort)),
-             Key_Interval => Positive'Max (Settings.Key_Interval, 1),
+             Key_Interval =>
+               (if Settings.Key_Interval > 0 then Settings.Key_Interval
+                elsif Settings.Codec in AVC | VP8 | VP9 then 250
+                else 1),
              Slices       => Settings.Slices,
              Loops        => Settings.Loops,
              Dither       => Settings.Dither,
-             Drop_Alpha   => Settings.Drop_Alpha),
+             Drop_Alpha   => Settings.Drop_Alpha,
+             Bit_Rate     => Settings.Bit_Rate,
+             Rate_Known   => Settings.Rate_Known,
+             Rate         => Settings.Frame_Rate,
+             Between      => (if Settings.Between then 1 else 0),
+             Profile      => Coders.AVC_Profile'Val (H264_Profile'Pos (Settings.Profile)),
+             Rebuild      => False),
             Item.Env, Item.Description, Status);
       exception
          when Storage_Error =>
@@ -218,6 +266,8 @@ package body Videolib.Encoders is
       end if;
       Item.Queue.Clear;
       Item.Moments.Clear;
+      Item.Waiting.Clear;
+      Item.Reordering := Item.Coder.Reordering;
       Item.Taken := 0;
       Item.Given := 0;
       Item.Failed_With := Ok;
@@ -289,6 +339,9 @@ package body Videolib.Encoders is
                  Time    => Info.PTS.Value,
                  Length  => (if Info.Duration.Known then Info.Duration.Value else 0),
                  Has_End => Info.Duration.Known));
+      if Item.Reordering > 0 then
+         Item.Waiting.Append (Item.Moments.Last_Element);
+      end if;
       Item.Last_Time := Info.PTS.Value;
       Item.Taken := Item.Taken + 1;
       Work_Budget.Restart (Item.Env.Work);
@@ -360,6 +413,7 @@ package body Videolib.Encoders is
       Drop_Coder (Item);
       Item.Queue.Clear;
       Item.Moments.Clear;
+      Item.Waiting.Clear;
       Item.Current := Unconfigured;
       Item.Failed_With := Ok;
    end Close;

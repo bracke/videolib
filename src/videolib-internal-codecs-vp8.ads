@@ -1,6 +1,6 @@
+with Videolib.Internal.Codecs.VP8_Common;
 with Videolib.Internal.Codecs.VP8_Tables;
 with Videolib.Internal.Worker_Pools;
-with Videolib.Internal.Sample_Filters;
 
 --  @summary
 --  VP8 decoder (RFC 6386).
@@ -47,77 +47,19 @@ package Videolib.Internal.Codecs.VP8 is
 
 private
 
+   use VP8_Common;
    use VP8_Tables;
-
-   subtype Pixel_Array is Videolib.Internal.Sample_Filters.Pixel_Array;
-   type Pixel_Access is access Pixel_Array;
-
-   --  One plane of a picture, macroblock aligned.
-   type Plane is record
-      Data   : Pixel_Access;
-      Width  : Natural := 0;
-      Height : Natural := 0;
-   end record;
-
-   type Plane_Index is range 1 .. 3;
-   type Picture is array (Plane_Index) of Plane;
 
    --  Four pictures: the current one and the last, golden and altref references.
    type Picture_Slot is range 0 .. 3;
    type Picture_Pool is array (Picture_Slot) of Picture;
 
-   --  A motion vector in eighths of a pixel of its plane (luma vectors are always even).
-   type Motion_Vector is record
-      Row : Integer := 0;
-      Col : Integer := 0;
-   end record;
-
-   type MB_Mode is (DC_Pred, V_Pred, H_Pred, TM_Pred, B_Pred, Nearest_MV, Near_MV, Zero_MV, New_MV, Split_MV);
-   subtype Intra_Mode is MB_Mode range DC_Pred .. B_Pred;
-
-   --  0 is the current frame (intra), 1 last, 2 golden, 3 altref.
-   subtype Reference is Natural range 0 .. 3;
-
-   type Bmode_Array is array (0 .. 15) of Intra_Bmode;
-   type MV_Array is array (0 .. 15) of Motion_Vector;
-
-   --  The decoded prediction record of one macroblock.
-   type MB_Info is record
-      Y_Mode  : MB_Mode := DC_Pred;
-      UV_Mode : MB_Mode := DC_Pred;
-      Ref     : Reference := 0;
-      MV      : Motion_Vector;
-      Bmodes  : Bmode_Array := [others => B_DC];
-      MVs     : MV_Array;
-      Segment : Natural range 0 .. 3 := 0;
-      Skip    : Boolean := False;
-      Coded   : Boolean := False;
-   end record;
-
-   --  Rows -1 .. MB_Rows - 1 and columns -1 .. MB_Cols - 1; row and column -1 are the zero border.
-   type MB_Grid is array (Integer range <>, Integer range <>) of MB_Info;
-   type MB_Grid_Access is access MB_Grid;
-
-   type MV_Probs is array (0 .. 18) of Prob;
-   type MV_Prob_Pair is array (0 .. 1) of MV_Probs;
-   type Y_Mode_Probs is array (0 .. 3) of Prob;
-   type UV_Mode_Probs is array (0 .. 2) of Prob;
-
-   --  The probabilities that persist between frames (and are saved when refresh_entropy_probs is 0).
-   type Entropy is record
-      Coeff   : Prob_Table := Default_Coeff_Probs;
-      MV      : MV_Prob_Pair := [others => [others => 128]];
-      Y_Mode  : Y_Mode_Probs := [others => 128];
-      UV_Mode : UV_Mode_Probs := [others => 128];
-   end record;
-
    type Segment_Values is array (0 .. 3) of Integer;
    type Delta_Values is array (0 .. 3) of Integer;
    type Tree_Probs is array (0 .. 2) of Prob;
 
-   --  The dequantised coefficients of a block, of a macroblock (16 luma, 8 chroma and the luma DC block) and of the
-   --  macroblocks of a row.
-   type Block_Coeffs is array (0 .. 15) of Integer;
+   --  The dequantised coefficients of a macroblock (16 luma, 8 chroma and the luma DC block) and of the macroblocks of
+   --  a row.
    type MB_Coeffs is array (0 .. 24) of Block_Coeffs;
    type Row_Coeffs is array (Natural range <>) of MB_Coeffs;
    type Row_Coeffs_Access is access Row_Coeffs;

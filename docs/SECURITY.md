@@ -94,6 +94,8 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
   record within `Max_Metadata_Field`; each key frame reserves per slice 32 bytes (range coder) or 16 bytes
   (Golomb-Rice) per context of its two table sets, at most 32768 contexts each, released at the next key
   frame or when the decoder is closed. Every output frame is charged its picture.
+- H.264, VP8 and VP9 encoders reserve at Configure all that they keep: the pictures that wait for their group, the references
+  and the state of each block, together about 95, 37 and 108 MiB at 1920x1080. A coded picture is charged when it is complete.
 - GIF comments kept as tags are charged their length plus 64 bytes against `Max_Metadata_Bytes`.
 
 ## Work units
@@ -116,6 +118,9 @@ A work budget is charged before work is done and is never charged zero for a ste
 | VP8 frame | 384 per macroblock of each row decoded, 256 per macroblock of each row loop-filtered |
 | VP9 frame | 6144 per 64x64 superblock of each tile row decoded, 4096 per superblock of each row loop-filtered |
 | AVC picture | 768 per macroblock |
+| Encoding a picture in H.264 | 256 per macroblock, and again once, twice or four times that by effort; 256 more each time a picture is encoded again for its bit rate |
+| Encoding a picture in VP8 | 512, 768 or 1280 per macroblock by effort; 512 more each time again |
+| Encoding a picture in VP9 | 4096 per 64x64 superblock, and again twice, four or eight times that by effort; 8192 more each time again |
 | MPEG-1 and MPEG-2 picture | 384 per macroblock of the frame or field; 256 per macroblock when the picture size changes |
 | MPEG-4 Part 2, H.263 and Microsoft MPEG-4 picture | 384 per macroblock, 768 with a second (PB) picture; 256 per macroblock when the picture size changes |
 | FFV1 | 32 per coded initial-state context of the configuration record; per frame, the line width plus 1 for every line of every plane of every slice |

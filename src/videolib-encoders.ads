@@ -18,30 +18,45 @@ package Videolib.Encoders is
    --  Videolib.Writers puts into a file: Configure it with a description of the frames, give its Track to
    --  Writers.Add_Track, Submit the frames and write what Receive gives, then Drain and write the rest.
    --
+   --  H.264, VP8 and VP9 predict pictures from others and are by far the smallest. They write 8 bits in 4:2:0, to which
+   --  other formats are converted; RGB becomes YCbCr of the limited range. For H.264 this build must include it
+   --  (Can_Encode tells), and width and height must be even.
+   --
    --  Raw video and FFV1 keep every sample. Motion JPEG and GIF do not: Motion JPEG converts to what JFIF prescribes,
    --  8 bits, full range and the matrix of BT.601, and GIF to 256 colours of sRGB for each picture, as it is displayed.
    --  Only the visible part of the frames is encoded. What a codec cannot hold is refused by Configure, unless the
    --  settings allow to leave it out.
    --
    --  All frames must be like the one Configure was shown: in size, pixel format, depth and colours. Their times must
-   --  rise. The packets are the same for every number of workers.
+   --  rise. The packets are the same for every number of workers. They come in the order of the frames, except those of
+   --  H.264 with Between, which come in the order they are decoded in.
    --
    --  States, and Need_Input and Need_Output, are those of Videolib.Decoders: Submit answers Need_Output, and did not
    --  take the frame, while packets wait to be received. An Encoder is used by one task at a time.
 
    --  How much time to spend on small packets.
-   --  @enum Fast FFV1: Golomb-Rice codes, for 8-bit samples.
+   --  @enum Fast FFV1: Golomb-Rice codes, for 8-bit samples. H.264, VP8 and VP9: a third to half of the time of Normal,
+   --  for packets that are up to a quarter larger at the same quality.
    --  @enum Normal FFV1: the range coder.
-   --  @enum Best FFV1: the range coder with more contexts. Motion JPEG: Huffman tables made for every picture. GIF:
+   --  @enum Best H.264, VP8 and VP9: twice the time of Normal, for packets a few percent smaller. FFV1: the range coder
+   --  with more contexts. Motion JPEG: Huffman tables made for every picture. GIF:
    --  only the pixels that change are stored, and the colours are chosen with more care; with Fast, with less.
    type Effort_Level is (Fast, Normal, Best);
 
+   --  The profiles of H.264 that can be written.
+   --  @enum Baseline_Profile For the simplest decoders: no arithmetic coding, no pictures predicted from later ones.
+   --  @enum Main_Profile With both.
+   --  @enum High_Profile Also with transforms of 8x8 samples; smallest, and played by nearly everything.
+   type H264_Profile is (Baseline_Profile, Main_Profile, High_Profile);
+
    --  What is wanted. Codecs ignore what does not concern them.
-   --  @field Codec Raw_Video, FFV1, MJPEG or GIF_Animation.
-   --  @field Quality For Motion JPEG, from 1 to 100; 100 loses least.
+   --  @field Codec AVC, VP8, VP9, Raw_Video, FFV1, MJPEG or GIF_Animation.
+   --  @field Quality For H.264, VP8, VP9 and Motion JPEG, from 1 to 100; 100 loses least. The same number means about
+   --  the same loss in the first three.
    --  @field Effort How much time to spend.
-   --  @field Key_Interval For FFV1: every how many pictures one can be decoded without the one before. 0 is the usual
-   --  value of the codec: every picture.
+   --  @field Key_Interval For FFV1, H.264, VP8 and VP9: at least every how many pictures one can be decoded without
+   --  those before. 0 is the usual value of the codec: 1 for FFV1, 250 for the others, which also begin anew when the
+   --  scene changes.
    --  @field Slices For FFV1: into how many parts, at least, a picture is cut; they are encoded and decoded in
    --  parallel. 0 leaves it to the size of the picture.
    --  @field Rate_Known Whether Frame_Rate is meaningful.
@@ -49,7 +64,13 @@ package Videolib.Encoders is
    --  from it.
    --  @field Loops For GIF: how often the animation is shown; 0 without end.
    --  @field Dither For GIF: mix colours that are not among the 256 from those that are.
-   --  @field Drop_Alpha Leave out alpha if the codec has none (Motion JPEG), instead of refusing the frames.
+   --  @field Drop_Alpha Leave out alpha if the codec has none (Motion JPEG, H.264, VP8, VP9), instead of refusing the
+   --  frames.
+   --  @field Bit_Rate For H.264, VP8 and VP9: the bits per second to keep to on average; Quality is then not looked at,
+   --  and Frame_Rate must be known. 0 gives every picture the same quality, whatever it takes.
+   --  @field Profile For H.264: which decoders can play it.
+   --  @field Between For H.264 and VP9: whether pictures may be predicted from later ones as well. The packets are then
+   --  smaller, and come up to eight pictures later. Never with Baseline_Profile; VP8 ignores it.
    type Encoder_Settings is record
       Codec        : Codec_Id := FFV1;
       Quality      : Positive range 1 .. 100 := 90;
@@ -61,6 +82,9 @@ package Videolib.Encoders is
       Loops        : Natural range 0 .. 65_535 := 0;
       Dither       : Boolean := False;
       Drop_Alpha   : Boolean := False;
+      Bit_Rate     : Natural_64 := 0;
+      Profile      : H264_Profile := High_Profile;
+      Between      : Boolean := True;
    end record;
 
    --  An encoder's state.
@@ -78,7 +102,7 @@ package Videolib.Encoders is
    --  Whether there is an encoder for a codec.
    --  @param Codec The codec.
    --  @return True for those that Encoder_Settings names.
-   function Can_Encode (Codec : Codec_Id) return Boolean is (Codec in Raw_Video | FFV1 | MJPEG | GIF_Animation);
+   function Can_Encode (Codec : Codec_Id) return Boolean;
 
    --  Prepare for frames.
    --  @param Item The encoder; Unconfigured.
@@ -89,8 +113,8 @@ package Videolib.Encoders is
    --  Invalid_Argument, Over_Limit, Out_Of_Memory or Invalid_State.
    --  @param Token Cooperative cancellation for every later operation.
    --  @param Workers The most tasks that encode at the same time, the caller included; Workers - 1 above
-   --  Bounds.Max_Workers is Over_Limit. Motion JPEG encodes so many pictures at once, and its packets come up to
-   --  Workers - 1 pictures later.
+   --  Bounds.Max_Workers is Over_Limit. The rows of a picture are shared among them; Motion JPEG encodes so many
+   --  pictures at once, and its packets come up to Workers - 1 pictures later.
    procedure Configure
      (Item     : in out Encoder;
       Like     : Videolib.Frames.Frame_Info;
@@ -114,7 +138,7 @@ package Videolib.Encoders is
    --  Invalid_State; or a fatal status (the encoder is then Failed).
    procedure Submit (Item : in out Encoder; Frame : Videolib.Frames.Frame; Status : out Status_Code);
 
-   --  Receive the next packet, in the order of the frames.
+   --  Receive the next packet, in the order they are decoded in.
    --  @param Item The encoder.
    --  @param Packet The packet when Status is Ok; the null packet otherwise.
    --  @param Status Ok, Need_Input, End_Of_Stream, Invalid_State, or the failure status.
@@ -173,6 +197,8 @@ private
       Description : Videolib.Tracks.Track_Info;
       Queue       : Packet_Lists.List;
       Moments     : Moment_Lists.List;
+      Waiting     : Moment_Lists.List;   --  whose times are still to be used for decoding, if the order changes
+      Reordering  : Natural := 0;
       Taken       : Natural_64 := 0;
       Given       : Natural_64 := 0;
       Last_Time   : Tick := 0;

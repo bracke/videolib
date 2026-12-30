@@ -80,10 +80,10 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Elementary_Streams`, `Videolib.Sound_Frames` | pictures cut out of plain bytes; headers of sound frames |
 | `Videolib.Network.*` | files over HTTP, HLS, DASH and RTSP, and the rules for them (NETWORK.md) |
 | `Videolib.Outputs`, `Videolib.Writers`, `Videolib.Copying` | where written files go; packets into containers; copies, cuts and joins (WRITING.md) |
-| `Videolib.Encoders` | pictures into packets of raw video, FFV1, Motion JPEG and GIF (ENCODING.md) |
+| `Videolib.Encoders` | pictures into packets of H.264, VP8, VP9, raw video, FFV1, Motion JPEG and GIF (ENCODING.md) |
 | `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, sample kernels and filters |
 
-The AVC decoder is in `src/avc/`. The build option `VIDEOLIB_AVC=disabled` compiles `src/avc_off/` in its place
+The AVC decoder and encoder are in `src/avc/`. The build option `VIDEOLIB_AVC=disabled` compiles `src/avc_off/` in its place
 (CODEC_REVIEW.md).
 
 ## The graphics card
@@ -118,3 +118,13 @@ whatever container they came from (H.264 with lengths or start codes, AAC with o
 `Internal.Packet_Timing` works out times of decoding or presentation that the source did not tell. A `Muxing.Muxer` per container,
 in `Internal.Muxing.*`, writes the packets. `Copying` drives readers and a writer, moves the times of pieces so that they
 follow each other, and drops what is not shown.
+
+## Encoding
+
+`Encoders` keeps the times and the order; an `Internal.Encoders.Video_Encoder` per codec makes the packets. The lossy ones share
+`Stills` (any frame as 8-bit 4:2:0), `Lookahead` (what a picture costs alone and predicted, on a quarter of its size: cuts and
+groups), `Rate_Control`, `Measures` (differences of blocks) and `Motion` (reference planes and the search). H.264 is in
+`src/avc/` (`AVC_Search` decides, `AVC_Transforms`, `AVC_Slices` writes CAVLC and CABAC). VP8 is in `Encoders.VP8*`. The VP9 encoder is
+made of children of the decoder, `Codecs.VP9.Coding_*` and `.Encoding`, and uses its contexts, prediction, transforms, adaptation and
+loop filter, so that both sides cannot disagree. Rows of blocks are decided side by side by the worker pool, each some
+blocks behind the one above.

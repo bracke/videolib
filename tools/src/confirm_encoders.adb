@@ -11,7 +11,8 @@ with Videolib_Fixtures.Encoded;
 with Videolib_Fixtures.FFV1;
 with Videolib_Tool_Support;
 
---  Has FFmpeg decode what the encoders of videolib make of the pictures of Videolib_Fixtures.Encoded (M36-01, M36-02).
+--  Has FFmpeg decode what the encoders of videolib make of the pictures of Videolib_Fixtures.Encoded (M36-01, M36-02),
+--  and of the scene in H.264, VP8 and VP9 (M37-01), which must give the same samples as in videolib.
 --  FFV1 and raw video must give the source, GIF the same pixels as in videolib, Motion JPEG samples that differ by 2 at
 --  most, which is what two inverse transforms may differ by. Prints the digests for the table of that package. Run by
 --  hand when the encoders change; neither the tests nor check_all need FFmpeg.
@@ -203,6 +204,18 @@ begin
          end;
       end loop;
    end;
+   for Item of Encoded.Lossy_Cases loop
+      declare
+         Path : constant String := Folder & "/" & Item.Name.all;
+      begin
+         Encoded.Encode (Encoded.Scene, Item.Settings, Item.Container, Path, Digest, Pictures, Stored, Status);
+         if Status /= Ok or else not Stored or else Pictures /= Encoded.Scene_Frames then
+            Fail (Path & ": " & Status'Image & Pictures'Image);
+         else
+            Compare (Path, By_FFmpeg (Path, "yuv420p"), By_Videolib (Path, As_RGBA => False));
+         end if;
+      end;
+   end loop;
    Ada.Text_IO.Put_Line
      ("confirm_encoders:" & Checked'Image & " files compared with FFmpeg," & Left_Out'Image
       & " raw layouts that Matroska has no name for," & Failures'Image & " failures");
