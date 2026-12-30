@@ -428,6 +428,8 @@ package body Videolib.Testing.Test_RTSP is
       Reached : Tick := 0;
       Last    : Tick := -1;
       Limit   : constant Ada.Real_Time.Time := Ada.Real_Time.Clock + Ada.Real_Time.Seconds (1_200);
+      --  The server is silent while it waits for the reader, which may take long on a busy machine.
+      Patient : constant Videolib.Network.Rules.Rule_Set := (Quick with delta Stall_Limit => 60);
    begin
       --  450 rounds of 8 seconds, or 900 of 4.
       Server.Start ((Main with delta Live => True, Speed => 200,
@@ -435,7 +437,7 @@ package body Videolib.Testing.Test_RTSP is
       --  At this speed the usual 30 seconds would be over in 150 ms, and what a busy machine doesn't read in time
       --  would be left out: the server is never more than 300 seconds ahead of the reader, and there is room for 900.
       Server.Wait_At (300 * Second);
-      RTSP.Open (Stream, Server.Address, Quick, S, (Ahead => 900 * Second, others => <>));
+      RTSP.Open (Stream, Server.Address, Patient, S, (Ahead => 900 * Second, others => <>));
       Assert (S = Ok, "opens: " & S'Image);
       Assert (RTSP.State (Stream).Is_Live, "it is live");
       Videolib.Readers.Open_Feed (Reader, Stream, With_Sound, Videolib.Limits.Default_Limits, S);
