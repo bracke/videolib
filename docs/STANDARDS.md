@@ -55,5 +55,8 @@ available here; an inaccessible normative document is recorded as a blocker in R
 | DVB subtitles | ETSI EN 300 743 | V1.6.1, 2018 | Used (M31) |
 | Blu-ray and DVD subtitles, VobSub | No public specification. The form of the data was learnt by reading FFmpeg's decoders (`pgssubdec.c`, `dvdsubdec.c`), as the owner allowed on 2026-12-28; the code is this project's own | FFmpeg | Used (M31) |
 | Order of letters | Unicode Standard Annex 9, without its explicit formatting characters; Arabic presentation forms of the Unicode Standard | Unicode 15.1 | Used (M31) |
+| ProRes | SMPTE RDD 36, Apple ProRes Bitstream Syntax and Decoding Process, with Annex A (accuracy of the transform) | RDD 36:2022 | Used (M30) |
+| DNxHD, DNxHR (VC-3) | SMPTE ST 2019-1: syntax, decoding and the tables of every compression ID | ST 2019-1:2016 | Used (M30); see CODEC_REVIEW.md for ID 1271 |
+| MXF | SMPTE ST 377-1 (file format), ST 378 and ST 390 (operational patterns), ST 379 (generic container), ST 381, ST 382, ST 384, ST 386, ST 394, ST 331 (MPEG, sound, uncompressed and D-10 pictures), ST 2019-4 (VC-3), RDD 44 (ProRes), RFC 9043 (FFV1). The label of VC-1 is that of SMPTE's public register; ST 2037 itself was not consulted | the free editions of SMPTE's library, December 2026 | Used (M30) |
 | Vulkan | The Khronos registry (`vk.xml`, `video.xml`), Apache-2.0 OR MIT: records, constants and calls of `src/vulkan/` were written out from it. The rules of video decoding are those of the Vulkan specification. FFmpeg's Vulkan decoders were read for reference; the code is this project's own | registry of header version 372 | Used (M33) |
 | SPIR-V | Khronos SPIR-V specification; the shaders are assembled by `tools/src/make_shaders.adb` | 1.3 | Used (M33) |

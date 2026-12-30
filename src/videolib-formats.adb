@@ -5,12 +5,15 @@ with Videolib.Capabilities;
 with Videolib.Readers;
 with Videolib.Internal.Ebml;
 with Videolib.Internal.MPEG_Layouts;
+with Videolib.Internal.MXF_Structure;
 
 package body Videolib.Formats is
 
    function "+" (Text : String) return Ada.Strings.Unbounded.Unbounded_String
      renames Ada.Strings.Unbounded.To_Unbounded_String;
 
+   use type Ada.Streams.Stream_Element_Array;
+   use type Ada.Streams.Stream_Element;
    use type Ada.Streams.Stream_Element_Offset;
    use type Interfaces.Unsigned_32;
    use type Interfaces.Unsigned_64;
@@ -297,6 +300,18 @@ package body Videolib.Formats is
       end if;
       Any_Partial := Any_Partial or Partial;
 
+      Starts (Window, [Character'Val (16#06#), Character'Val (16#0E#), Character'Val (16#2B#),
+                       Character'Val (16#34#), Character'Val (16#02#), Character'Val (16#05#),
+                       Character'Val (16#01#), Character'Val (16#01#), Character'Val (16#0D#),
+                       Character'Val (16#01#), Character'Val (16#02#), Character'Val (16#01#),
+                       Character'Val (16#01#), Character'Val (16#02#)], Matches, Partial);
+      if Matches then
+         Kind := MXF;
+         Status := Ok;
+         return;
+      end if;
+      Any_Partial := Any_Partial or Partial;
+
       if Window'Length > 4 and then At_Offset (Window, 3) = 16#C5# and then At_Offset (Window, 4) in 4 .. 64 then
          --  SMPTE ST 421 Annex L: STRUCT_C, the picture size, and the size of STRUCT_B.
          declare
@@ -339,6 +354,30 @@ package body Videolib.Formats is
          Any_Partial := True;
       end if;
 
+      --  MXF: anything may come before the first partition (SMPTE ST 377-1, run-in).
+      for K in Window'Range loop
+         if Window'Last - K < 15 then
+            --  The start of a key, cut short.
+            declare
+               Root : constant Byte_Array (0 .. 3) := [16#06#, 16#0E#, 16#2B#, 16#34#];
+               Size : constant Byte_Offset := Byte_Offset'Min (4, Window'Last - K + 1);
+            begin
+               Any_Partial := Any_Partial
+                 or else ((K = Window'First or else Size = 4)
+                          and then Window (K .. K + Size - 1) = Root (0 .. Size - 1));
+            end;
+         elsif Window (K) = 16#06#
+           and then Videolib.Internal.MXF_Structure."="
+                      (Videolib.Internal.MXF_Structure.Kind_Of (Window (K .. K + 15)),
+                       Videolib.Internal.MXF_Structure.Partition)
+           and then Window (K + 13) = 2
+         then
+            Kind := MXF;
+            Status := Ok;
+            return;
+         end if;
+      end loop;
+
       Status := (if Any_Partial and then Window'Length < Detect_Window then Need_Input else Unknown_Format);
       Kind := Unknown_Container;
    end Detect;
@@ -368,7 +407,7 @@ package body Videolib.Formats is
       ("h264", Elementary_Video, True), ("264 ", Elementary_Video, True), ("avc ", Elementary_Video, True),
       ("m1v ", Elementary_Video, True), ("m2v ", Elementary_Video, True), ("mpv ", Elementary_Video, True),
       ("vc1 ", Elementary_Video, True), ("rcv ", RCV, True), ("evo ", MPEG_PS, True),
-      ("wmv ", ASF, True), ("asf ", ASF, True)];
+      ("wmv ", ASF, True), ("asf ", ASF, True), ("mxf ", MXF, True)];
 
    --  The internet media types of a container's video files.
    type Media_Type_Entry is record
@@ -382,7 +421,8 @@ package body Videolib.Formats is
       (+"video/mp4", MP4), (+"video/x-m4v", MP4), (+"video/3gpp", MP4), (+"video/3gpp2", MP4),
       (+"video/quicktime", QuickTime), (+"video/mp2t", MPEG_TS), (+"video/mpeg", MPEG_PS), (+"video/mp2p", MPEG_PS),
       (+"video/h264", Elementary_Video), (+"video/ogg", Ogg), (+"video/x-flv", FLV), (+"video/x-f4v", MP4),
-      (+"video/x-ms-wmv", ASF), (+"video/x-ms-asf", ASF), (+"video/vc1", Elementary_Video)];
+      (+"video/x-ms-wmv", ASF), (+"video/x-ms-asf", ASF), (+"video/vc1", Elementary_Video),
+      (+"application/mxf", MXF)];
 
    function Is_Readable (Kind : Container_Kind) return Boolean is
      (Videolib.Capabilities."=" (Videolib.Capabilities.Container_Support (Kind), Videolib.Capabilities.Verified));

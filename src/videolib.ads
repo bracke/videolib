@@ -149,12 +149,13 @@ is
    --  @enum FLV Flash video.
    --  @enum RCV VC-1 pictures with their sizes and times (SMPTE ST 421 Annex L), as test files have them.
    --  @enum ASF ASF: Windows Media video and audio.
+   --  @enum MXF MXF: the Material Exchange Format of SMPTE.
    type Container_Kind is
      (Unknown_Container, Y4M, IVF, AVI, GIF, Matroska, WebM, MP4, QuickTime, MPEG_TS, MPEG_PS,
-      Elementary_Video, Ogg, FLV, RCV, ASF);
+      Elementary_Video, Ogg, FLV, RCV, ASF, MXF);
 
    --  Containers that videolib demultiplexes.
-   subtype Demuxed_Container is Container_Kind range Y4M .. ASF;
+   subtype Demuxed_Container is Container_Kind range Y4M .. MXF;
 
    --  The codec of a track. Recognition is not support: see Videolib.Capabilities.
    --  @enum Unknown_Codec No mapping is known.
@@ -182,6 +183,8 @@ is
    --  @enum WMV1 Windows Media Video 7.
    --  @enum WMV2 Windows Media Video 8.
    --  @enum VC1 VC-1, which Windows Media Video 9 is.
+   --  @enum ProRes Apple ProRes 422 and 4444.
+   --  @enum VC3 VC-3, which DNxHD and DNxHR are.
    --  @enum Other_Video Another recognised video codec.
    --  @enum PCM_Audio Uncompressed PCM audio.
    --  @enum AAC AAC audio.
@@ -223,7 +226,7 @@ is
      (Unknown_Codec,
       Raw_Video, MJPEG, GIF_Animation, FFV1, VP8, VP9, AVC, MPEG1_Video, MPEG2_Video,
       HEVC, AV1, Theora, MPEG4_Part2, H263, Sorenson_H263, MS_MPEG4_V1, MS_MPEG4_V2, MS_MPEG4_V3,
-      VP3, VP6, Screen_Video, WMV1, WMV2, VC1, Other_Video,
+      VP3, VP6, Screen_Video, WMV1, WMV2, VC1, ProRes, VC3, Other_Video,
       PCM_Audio, AAC, MP3, MP2, MP1, Opus, Vorbis, FLAC, AC3, EAC3, ALAC, ADPCM, DTS, TTA,
       WavPack, TrueHD, MLP, Speex, AMR_NB, AMR_WB, Nellymoser, WMA, WMA_Pro, WMA_Lossless, WMA_Voice, Other_Audio,
       Text_UTF8, WebVTT, Styled_Subtitle, Timed_Text, TTML_Subtitle, Closed_Captions,

@@ -56,12 +56,19 @@ package body Videolib.Testing.Test_Recognition is
         [16#30#, 16#26#, 16#B2#, 16#75#, 16#8E#, 16#66#, 16#CF#, 16#11#,
          16#A6#, 16#D9#, 16#00#, 16#AA#, 16#00#, 16#62#, 16#CE#, 16#6C#];
       Packets    : Byte_Array (1 .. 377) := [others => 0];
+      Partition  : constant Byte_Array (1 .. 16) :=
+        [16#06#, 16#0E#, 16#2B#, 16#34#, 2, 5, 1, 1, 16#0D#, 1, 2, 1, 1, 2, 4, 0];
    begin
       Expect (Bytes ("OggS") & Zeros (1), Ogg, Ok, "Ogg page");
       Expect (Bytes ("OggS"), Unknown_Container, Need_Input, "Ogg without its version");
       Expect (Bytes ("OggS") & [1 => 1], Unknown_Container, Unknown_Format, "Ogg version 1");
       Expect (ASF_Header, ASF, Ok, "ASF header object");
       Expect (ASF_Header (1 .. 15), Unknown_Container, Need_Input, "ASF cut short");
+      Expect (Partition, MXF, Ok, "MXF header partition");
+      Expect (Zeros (100) & Partition, MXF, Ok, "MXF after a run-in");
+      Expect (Partition (1 .. 2), Unknown_Container, Need_Input, "MXF cut short");
+      Expect (Zeros (100) & Partition (1 .. 15), Unknown_Container, Need_Input, "MXF after a run-in, cut short");
+      Expect (Partition (1 .. 13) & [3, 4, 0], Unknown_Container, Unknown_Format, "a body partition is no start");
       Expect ([0, 0, 1], Unknown_Container, Need_Input, "a start code cut short");
       Expect ([0, 0, 1, 16#BA#, 16#44#] & Zeros (8) & [1 => 16#F8#] & [0, 0, 1, 16#BB#], MPEG_PS, Ok,
               "MPEG program stream");
@@ -106,6 +113,7 @@ package body Videolib.Testing.Test_Recognition is
       Expect ("m2ts", MPEG_TS);
       Expect ("vob", MPEG_PS);
       Expect ("wmv", ASF);
+      Expect ("mxf", MXF);
       Expect ("", Unknown_Container);
       Expect (".txt", Unknown_Container);
       Videolib.Formats.Probe_File ("fixtures/interop/avi_bgr24_32x24.avi", Info, Status);
@@ -132,13 +140,14 @@ package body Videolib.Testing.Test_Recognition is
                            +"mov", +"qt", +"ogg", +"ogv", +"flv", +"f4v", +"ts",
                            +"m2ts", +"mts", +"m2t", +"trp", +"tp", +"tod", +"mpg", +"mpeg",
                            +"vob", +"m2p", +"h264", +"264", +"avc", +"m1v", +"m2v", +"mpv",
-                           +"vc1", +"rcv", +"evo", +"wmv", +"asf"],
+                           +"vc1", +"rcv", +"evo", +"wmv", +"asf", +"mxf"],
              "the supported extensions");
       Check (Types = [+"video/x-msvideo", +"video/vnd.avi", +"image/gif", +"video/matroska", +"video/x-matroska",
                       +"video/webm", +"video/mp4", +"video/x-m4v", +"video/3gpp",
                       +"video/3gpp2", +"video/quicktime", +"video/mp2t", +"video/mpeg", +"video/mp2p",
                       +"video/h264", +"video/ogg", +"video/x-flv", +"video/x-f4v",
-                      +"video/x-ms-wmv", +"video/x-ms-asf", +"video/vc1"], "the supported media types");
+                      +"video/x-ms-wmv", +"video/x-ms-asf", +"video/vc1",
+                      +"application/mxf"], "the supported media types");
       for E of Extensions loop
          Check (Videolib.Formats.Is_Supported_Extension (To_String (E)), To_String (E) & " is supported");
          Covered (Videolib.Formats.Extension_Hint (To_String (E))) := True;

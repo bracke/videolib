@@ -1718,7 +1718,7 @@ package body Videolib.Internal.Codecs.FFV1 is
       pragma Unreferenced (Codec, Env, Sink);
    begin
       --  Every frame is output by Decode: nothing is held back.
-      Status := End_Of_Stream;
+      Status := Ok;
    end Flush;
 
    overriding procedure Reset (Codec : in out FFV1_Decoder; Env : in out Environment) is

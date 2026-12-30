@@ -42,14 +42,15 @@ with Videolib_Tool_Support;
 --  per-input time bound; the failing input is written to tests/fixtures/generated/ for reproduction.
 --
 --     alr --chdir=tools exec -- ./bin/fuzz_video [--iterations N] [--seed S] [--workers W]
---        [--vp9 DIRECTORY] [--windows DIRECTORY]
+--        [--vp9 DIRECTORY] [--windows DIRECTORY] [--production DIRECTORY]
 --
 --  With --workers, every decode runs with W decoding tasks (Videolib.Decoders.Configure), so the parallel paths
 --  of VP8, VP9 and FFV1 see the mutated inputs; Fuzz_Limits allow up to three.
 --
 --  With --vp9, the seeds are instead the VP9 conformance streams of Videolib_Fixtures.External.VP9_Fuzz_Seeds
 --  in DIRECTORY (the corpus fetch_vectors fills); a missing seed fails the run. --windows does
---  the same with the Windows Media files of Videolib_Fixtures.External.Windows_Fuzz_Seeds.
+--  the same with the Windows Media files of Videolib_Fixtures.External.Windows_Fuzz_Seeds;
+--  --production does it with the ProRes and MXF files of Studio_Fuzz_Seeds.
 --
 --  Mutations: bit flips, byte overwrites with boundary values, truncation, insertion, deletion, chunk
 --  duplication and size-field corruption (32-bit words set to 0, 1, 2**31 and 2**32 - 1). Every input is also
@@ -289,6 +290,7 @@ procedure Fuzz_Video is
      & "100:00:00.000 --> 100:00:01.000" & LF & "<c.x><b>y</b></c>" & LF;
 
    VP9_Directory : Ada.Strings.Unbounded.Unbounded_String;
+   Studio_Directory  : Ada.Strings.Unbounded.Unbounded_String;
    Windows_Directory : Ada.Strings.Unbounded.Unbounded_String;
 
    --  A forward-only adapter over an input, delivering at most 509 bytes a call.
@@ -524,9 +526,14 @@ procedure Fuzz_Video is
          elsif Ada.Command_Line.Argument (Index) = "--windows" and then Index < Ada.Command_Line.Argument_Count then
             Windows_Directory := Ada.Strings.Unbounded.To_Unbounded_String (Ada.Command_Line.Argument (Index + 1));
             Index := Index + 2;
+         elsif Ada.Command_Line.Argument (Index) = "--production"
+           and then Index < Ada.Command_Line.Argument_Count
+         then
+            Studio_Directory := Ada.Strings.Unbounded.To_Unbounded_String (Ada.Command_Line.Argument (Index + 1));
+            Index := Index + 2;
          else
             Ada.Text_IO.Put_Line ("usage: fuzz_video [--iterations N] [--seed S] [--workers W] "
-                                  & "[--vp9 DIRECTORY] [--windows DIRECTORY]");
+                                  & "[--vp9 DIRECTORY] [--windows DIRECTORY] [--production DIRECTORY]");
             Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
             return;
          end if;
@@ -543,6 +550,12 @@ procedure Fuzz_Video is
             Fuzz_File (Ada.Strings.Unbounded.To_String (Windows_Directory) & "/" & Seed_Name.all);
          end loop;
          Report ("Windows Media inputs");
+         return;
+      elsif Ada.Strings.Unbounded.Length (Studio_Directory) > 0 then
+         for Seed_Name of Videolib_Fixtures.External.Studio_Fuzz_Seeds loop
+            Fuzz_File (Ada.Strings.Unbounded.To_String (Studio_Directory) & "/" & Seed_Name.all);
+         end loop;
+         Report ("production format inputs");
          return;
       end if;
       for Fixture in 1 .. Videolib_Fixtures.Catalogue.Count loop

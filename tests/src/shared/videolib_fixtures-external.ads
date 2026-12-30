@@ -1652,6 +1652,89 @@ package Videolib_Fixtures.External is
    --  @return "" when every file exists with its digest; otherwise the first few missing or differing names.
    function Mismatches (Directory : String; Files : Corpus_Files) return String;
 
+   --  Production formats (M30) of Apple's, Avid's, Sony's and other programs, from FFmpeg's test suite: ProRes, VC-3
+   --  as files and as bare coding units, and MXF. Avid-00005.mxf has DV pictures, opatom_missing_index.mxf and
+   --  track_02_a01.mxf have only sound.
+   Studio_Directory : constant String := "production";
+
+   Studio_ProRes_URL   : constant String := "https://fate-suite.ffmpeg.org/prores/";
+   Studio_ProRes_Files : constant Corpus_Files :=
+     [(new String'("color-tags-fallback.mov"), "307f26be6840456055361064a885db1f"),
+      (new String'("gray.mov"), "ecb247c0cd84009ad75939b204530c56"),
+      (new String'("prores4444_with_transparency.mov"), "0b64a16906a3e7529796eb4711172a46"),
+      (new String'("Sequence_1-Apple_ProRes_422.mov"), "86626128da32714220f0ac96fc951da1"),
+      (new String'("Sequence_1-Apple_ProRes_422_HQ.mov"), "f45a4669a148fea917ed7b1c80a8f6ee"),
+      (new String'("Sequence_1-Apple_ProRes_422_LT.mov"), "f865e0eefae927665aa351afa6ddfdd7"),
+      (new String'("Sequence_1-Apple_ProRes_422_Proxy.mov"), "293713b1b880a27298ae508f83152591"),
+      (new String'("Sequence_1-Apple_ProRes_with_Alpha.mov"), "62177b5fcfcf78423180c899de3ad580")];
+
+   Studio_VC3_URL   : constant String := "https://fate-suite.ffmpeg.org/dnxhd/";
+   Studio_VC3_Files : constant Corpus_Files :=
+     [(new String'("dnxhd100_cid1260.mov"), "b48d69d67c6a48605152bbbd97a43009"),
+      (new String'("dnxhr444_cid1270.mov"), "6c5b35ab39150412e6069230bdf1a36f"),
+      (new String'("dnxhr_cid1271_12bit.mov"), "3ec2a1d22d016a417b0938fb56742ee7"),
+      (new String'("dnxhr_cid1274.dnxhr"), "c8046fcfef468020b61b6f7f2b9e0e12"),
+      (new String'("prefix-256x1536.dnxhr"), "98908c847417186a34d9bb5788f4a192"),
+      (new String'("prefix-256x1716.dnxhr"), "64278c34f6e95bd0e8bfeb73b85bd743"),
+      (new String'("prefix-256x2048.dnxhr"), "7f21970ce63b0bb60da11f868242f03e"),
+      (new String'("prefix-256x2160.dnxhr"), "688d851fcc7c04a2cbcd79f4c309a58a"),
+      (new String'("prefix-256x3212.dnxhr"), "aabd11ccf4fd85088994504563f46b84")];
+
+   Studio_MXF_URL   : constant String := "https://fate-suite.ffmpeg.org/mxf/";
+   Studio_MXF_Files : constant Corpus_Files :=
+     [(new String'("Avid-00005.mxf"), "91e4798527f10ee2075263a6394efba5"),
+      (new String'("C0023S01.mxf"), "2ba30253ee7be45ec8285eacc3718dd4"),
+      (new String'("Meridian-Apple_ProResProxy-HDR10.mxf"), "5888c229169fd1f0b474ed07751c1dc9"),
+      (new String'("multiple_components.mxf"), "8b22b22eb29f22af885f36c0879be5d8"),
+      (new String'("omneon_8.3.0.0_xdcam_startc_footer.mxf"), "5d653f1512dfdb28b11370b81e261ffc"),
+      (new String'("opatom_essencegroup_alpha_raw.mxf"), "4538949f5a43225ba3673ddad7a2a359"),
+      (new String'("opatom_missing_index.mxf"), "2dc13f1138611813ac1f784551426a59"),
+      (new String'("Sony-00001.mxf"), "6342c2c9778bcfd2ca6ea69c92b13d4b"),
+      (new String'("track_01_v02.mxf"), "b62cfa4d74069b636284f1daf5bd8a53"),
+      (new String'("track_02_a01.mxf"), "d60b99bad253ae27e21828c0e54872ef")];
+
+   Studio_Streams : constant MPEG4_Stream_List :=
+     [(new String'("color-tags-fallback.mov"), False, 16, 16, 2, "548d23809511ec8bf698e3640d3c4d15"),
+      (new String'("gray.mov"), False, 720, 576, 2, "52bfaa94d378e8e079fb7949c6c2bde9"),
+      (new String'("prores4444_with_transparency.mov"), False, 1_920, 1_080, 1, "495d13baa01eb05ed011a0761d73553a"),
+      (new String'("Sequence_1-Apple_ProRes_422.mov"), False, 1_920, 1_080, 2, "68a60e2a1ee3a695517aa2797af58e3e"),
+      (new String'("Sequence_1-Apple_ProRes_422_HQ.mov"), False, 1_920, 1_080, 2, "bc0f1ad21c10582ce0cb207ce604a139"),
+      (new String'("Sequence_1-Apple_ProRes_422_LT.mov"), False, 1_920, 1_080, 2, "ba84c320fa9a5287c4caca9c50e61d99"),
+      (new String'("Sequence_1-Apple_ProRes_422_Proxy.mov"),
+       False, 1_920, 1_080, 2, "59127abdc1e8d6d95c70d19ad2ca7bf2"),
+      (new String'("Sequence_1-Apple_ProRes_with_Alpha.mov"),
+       False, 1_920, 1_080, 2, "e6ee6bea5a1f3565445c5a5a96508aea"),
+      (new String'("dnxhd100_cid1260.mov"), False, 1_440, 1_080, 1, "058ff67181a84964921431c10be10c0a"),
+      (new String'("dnxhr444_cid1270.mov"), False, 1_920, 839, 1, "c99407da967bd7de05d226ef975341f9"),
+      (new String'("dnxhr_cid1271_12bit.mov"), False, 1_920, 1_080, 1, "6f0855d13d7e19fbf166f6b6208ec59c"),
+      (new String'("dnxhr_cid1274.dnxhr"), True, 3_840, 2_160, 4, "ec92c17b0af70a202acf93b5901b880f"),
+      (new String'("prefix-256x1536.dnxhr"), True, 256, 1_536, 5, "6610abd1cf7701b3af263a5fafb84867"),
+      (new String'("prefix-256x1716.dnxhr"), True, 256, 1_716, 5, "9b1a0911f89a788d3f39bffbca660cbf"),
+      (new String'("prefix-256x2048.dnxhr"), True, 256, 2_048, 5, "e942662eba022443c66c2d03de5f00c7"),
+      (new String'("prefix-256x2160.dnxhr"), True, 256, 2_160, 5, "3d79dc1592baa739436d541fb2a1f4b7"),
+      (new String'("prefix-256x3212.dnxhr"), True, 256, 3_212, 5, "bec2ab33fe374d20d8c11f68afbe78e7"),
+      (new String'("C0023S01.mxf"), False, 352, 288, 95, "96c15f00f0d6d965a84f85f6c2f50e46"),
+      (new String'("Meridian-Apple_ProResProxy-HDR10.mxf"), False, 1_280, 720, 5, "d964b2829247351b11dc2dc1936f3232"),
+      (new String'("multiple_components.mxf"), False, 640, 480, 6, "da408b20d59c97dd31bc307282619c32"),
+      (new String'("omneon_8.3.0.0_xdcam_startc_footer.mxf"),
+       False, 1_920, 1_080, 18, "1a45e0284dfd5fddaedc39e879d3d3fa"),
+      (new String'("opatom_essencegroup_alpha_raw.mxf"), False, 1_920, 1_080, 1, "9f1ca9b68e1ee3dd6ad5d58f0f2bdd07"),
+      (new String'("Sony-00001.mxf"), False, 720, 576, 4, "d5e159f6be5819883fe0b52318731b53"),
+      (new String'("track_01_v02.mxf"), False, 1_280, 720, 10, "a4c75a63e7f1c0ad5ab209e9aeba8cc5")];
+
+   --  Those to begin fuzzing with.
+   Studio_Fuzz_Seeds : constant array (1 .. 10) of Name_Access :=
+     [new String'("gray.mov"),
+      new String'("Sequence_1-Apple_ProRes_422_Proxy.mov"),
+      new String'("prores4444_with_transparency.mov"),
+      new String'("C0023S01.mxf"),
+      new String'("multiple_components.mxf"),
+      new String'("omneon_8.3.0.0_xdcam_startc_footer.mxf"),
+      new String'("opatom_essencegroup_alpha_raw.mxf"),
+      new String'("Sony-00001.mxf"),
+      new String'("track_01_v02.mxf"),
+      new String'("track_02_a01.mxf")];
+
    --  Windows Media video (M29) of Microsoft's encoders: VC-1 streams of every profile from FFmpeg's test suite, and
    --  files of Windows Media Video 7, 8 and 9 from there and from the MPlayer project's samples. They are opened as
    --  they are; wmv_drm.wmv is protected.

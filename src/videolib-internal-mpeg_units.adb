@@ -156,6 +156,10 @@ package body Videolib.Internal.MPEG_Units is
          --  Pictures shown before this one get their times from it.
          Item.Clock_Known := False;
          Item.Timed := Unknown;
+         if DTS.Known and then Item.Form /= AVC_Video then
+            Item.Clock_Known := True;
+            Item.Clock := Milli * DTS.Value;
+         end if;
       end if;
       if Item.Counted and then DTS.Known then
          Item.Count_From := DTS.Value;
@@ -180,6 +184,16 @@ package body Videolib.Internal.MPEG_Units is
          Item.Shape.Bits := (if Layout.Bits = 16 then 16 else 24);
       end if;
    end Set_PCM;
+
+   procedure Set_Rate (Item : in out Cutter; Above, Below : Positive_64) is
+   begin
+      --  Rates outside these are none.
+      if Above / Below <= 1_000 and then Below / Above <= 1_000 then
+         Item.Frame_Lasts :=
+           Tick (Long_Float'Rounding
+                   (Long_Float (Milli * Clock_Rate) * Long_Float (Below) / Long_Float (Above)));
+      end if;
+   end Set_Rate;
 
    procedure Interrupt (Item : in out Cutter) is
    begin
@@ -325,6 +339,10 @@ package body Videolib.Internal.MPEG_Units is
             Item.Clock := Milli * Result.PTS.Value - Tick (Reference - Item.Anchor_Reference) * Item.Anchor_Lasts;
          end if;
          Show_Anchor;
+         if Item.Counted then
+            Result.DTS := Unknown;
+            Result.Leads := (if Item.Clock_Known then At_Tick (Ticks (Item.Clock)) else Unknown);
+         end if;
          Item.Ready.Append (Result);
          Item.Anchor := True;
          Item.Anchor_PTS := Result.PTS;
@@ -434,6 +452,8 @@ package body Videolib.Internal.MPEG_Units is
             case Item.Form is
                when MPEG_Video | VC1_Video =>
                   Result.Duration := Natural_64 (Item.Frame_Lasts / 2 * Tick (Pic.Fields));
+               when MPEG4_Video =>
+                  Result.Duration := Natural_64 (if Item.Counted then Item.Frame_Lasts else Item.Frame_Lasts / Milli);
                when others =>
                   Result.Duration := (if Pic.Second then 0 else Natural_64 (Item.Frame_Lasts / Milli));
             end case;
@@ -446,7 +466,7 @@ package body Videolib.Internal.MPEG_Units is
             Result.Broken := Item.Broken;
             Item.Broken := False;
             Item.Wait_Key := False;
-            if Item.Form in MPEG_Video | VC1_Video then
+            if Item.Form in MPEG_Video | VC1_Video or else (Item.Form = MPEG4_Video and then Item.Counted) then
                Post_Picture (Item, Result, Pic.Kind, Pic.Reference);
             else
                Item.Ready.Append (Result);
@@ -665,6 +685,9 @@ package body Videolib.Internal.MPEG_Units is
             Pic.Data_Seen := True;
             Pic.Commence := First;
             Pic.Key := At_Place (Item, First + 4) < 64;
+            Pic.Kind :=
+              (case At_Place (Item, First + 4) / 64 is
+                  when 0 => I_Picture, when 2 => B_Picture, when others => P_Picture);
          end if;
       end if;
    end Read_MPEG4;

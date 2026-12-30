@@ -49,7 +49,15 @@ package Videolib.Internal.Containers.MPEG is
 
 private
 
-   package Key_Indexes is new Videolib.Internal.Indexes (Position => Byte_Count);
+   --  Where decoding can start in bare pictures.
+   --  @field Offset Where the picture is.
+   --  @field Leads When the first of the pictures coded after it is shown, if that is before it.
+   type Key_Position is record
+      Offset : Byte_Count := 0;
+      Leads  : Videolib.Timestamps.Timestamp;
+   end record;
+
+   package Key_Indexes is new Videolib.Internal.Indexes (Position => Key_Position);
 
    --  @field Owner Its program.
    --  @field Kind What it holds.

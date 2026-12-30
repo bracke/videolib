@@ -2057,7 +2057,9 @@ package body Videolib.Testing.Test_Audio is
                       --  Made of a published stream in HD_In_Containers.
                       or else (Kind = MPEG_PS and then Codec in AAC | TrueHD)
                       --  Published files, in Windows_Sound.
-                      or else (Kind = ASF and then Codec in WMA_Pro | WMA_Lossless | WMA_Voice)),
+                      or else (Kind = ASF and then Codec in WMA_Pro | WMA_Lossless | WMA_Voice)
+                      --  In Test_MXF.
+                      or else (Kind = MXF and then Codec = PCM_Audio)),
                    Kind'Image & "/" & Codec'Image & ": advertised exactly when a sample verifies it");
          end loop;
       end loop;

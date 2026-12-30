@@ -569,6 +569,8 @@ package body Videolib.Internal.Containers.Matroska is
          return VP9;
       elsif Id = "V_AV1" then
          return AV1;
+      elsif Id = "V_PRORES" then
+         return ProRes;
       elsif Id = "V_FFV1" then
          return FFV1;
       elsif Id = "V_MPEG1" then
@@ -591,6 +593,25 @@ package body Videolib.Internal.Containers.Matroska is
          begin
             if Tag /= "" then
                return Videolib.Internal.Video_Tags.Codec_Of (Tag);
+            end if;
+         end;
+         return Other_Video;
+      elsif Id = "V_QUICKTIME" then
+         --  The sample description of a QuickTime file: its size, then the name of the format. Only formats that need
+         --  no more than their name are taken.
+         declare
+            From   : constant Natural := (if Natural (Codec_Data.Length) >= 86 then 4 else 0);
+            Tag    : String (1 .. 4);
+            Result : Codec_Id;
+         begin
+            if Natural (Codec_Data.Length) >= From + 4 then
+               for K in Tag'Range loop
+                  Tag (K) := Character'Val (Codec_Data.Element (From + K - 1));
+               end loop;
+               Result := Videolib.Internal.Video_Tags.Codec_Of (Tag);
+               if Result in Videolib.ProRes | Videolib.VC3 | MJPEG | H263 | MPEG1_Video | MPEG2_Video then
+                  return Result;
+               end if;
             end if;
          end;
          return Other_Video;
@@ -945,7 +966,7 @@ package body Videolib.Internal.Containers.Matroska is
       State.Number := Number;
       State.Id := Track.Id;
       State.Intra := Track.Kind in Videolib.Tracks.Audio_Track | Videolib.Tracks.Subtitle_Track
-        or else Codec in Raw_Video | MJPEG | FFV1;
+        or else Codec in Raw_Video | MJPEG | FFV1 | Videolib.ProRes | Videolib.VC3;
 
       Track.Support := Ok;
       if Codec = Unknown_Codec then

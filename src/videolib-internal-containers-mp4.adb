@@ -1631,7 +1631,7 @@ package body Videolib.Internal.Containers.MP4 is
                   Track.Codec := MPEG1_Video;
                elsif Videolib.Internal.Video_Tags.Codec_Of (Format)
                  in MPEG1_Video | MPEG2_Video | MPEG4_Part2 | H263 | Sorenson_H263 | MS_MPEG4_V1 .. MS_MPEG4_V3 | FFV1
-                   | VP3
+                   | VP3 | ProRes | VC3
                then
                   Track.Codec := Videolib.Internal.Video_Tags.Codec_Of (Format);
                elsif Format = "raw " then

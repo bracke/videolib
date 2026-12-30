@@ -130,6 +130,15 @@ is
    --  @enum Asf_Bad_Packet A data packet of an ASF file is damaged, or a part of a media object is missing (warning).
    --  @enum Asf_Truncated An ASF file ends inside a data packet (warning).
    --  @enum Asf_Protected An ASF file is protected by digital rights management.
+   --  @enum Mxf_Bad_Partition A partition of an MXF file is damaged.
+   --  @enum Mxf_Bad_Metadata The header metadata of an MXF file are damaged or missing.
+   --  @enum Mxf_Bad_Index An index table segment of an MXF file is damaged; it is left out (warning).
+   --  @enum Mxf_Bad_Element Pictures or sound in an MXF file are damaged or lie outside any track (warning).
+   --  @enum Mxf_Truncated An MXF file ends inside a triplet (warning).
+   --  @enum Mxf_Protected Pictures or sound in an MXF file are encrypted.
+   --  @enum Mxf_External_Essence The pictures and sound that an MXF file describes are in other files.
+   --  @enum Mxf_Edits_Ignored An MXF file shows several parts of a track, or another order; all is played as stored
+   --  (warning).
    --  @enum Codec_Bad_Configuration Codec configuration (private data, sequence header) is invalid.
    --  @enum Codec_Bad_Bitstream The bitstream violates its specification.
    --  @enum Codec_Missing_Reference A frame needs a reference that is not available.
@@ -205,6 +214,9 @@ is
       Rcv_Bad_Header,
       --  ASF.
       Asf_Bad_Header, Asf_Bad_Object, Asf_Bad_Packet, Asf_Truncated, Asf_Protected,
+      --  MXF.
+      Mxf_Bad_Partition, Mxf_Bad_Metadata, Mxf_Bad_Index, Mxf_Bad_Element, Mxf_Truncated, Mxf_Protected,
+      Mxf_External_Essence, Mxf_Edits_Ignored,
       --  Codec bitstreams.
       Codec_Bad_Configuration, Codec_Bad_Bitstream, Codec_Missing_Reference, Codec_Unsupported_Tool,
       Codec_Checksum_Mismatch, Codec_Dimension_Change, Codec_Format_Changed,

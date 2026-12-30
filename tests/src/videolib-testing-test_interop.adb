@@ -293,7 +293,9 @@ package body Videolib.Testing.Test_Interop is
       (AVI, FFV1), (MP4, FFV1), (QuickTime, FFV1),
       (MP4, MJPEG), (QuickTime, MJPEG), (Matroska, MPEG1_Video), (Matroska, MPEG2_Video), (AVI, MPEG1_Video),
       (AVI, MPEG2_Video), (QuickTime, MPEG1_Video), (QuickTime, MPEG2_Video),
-      (ASF, WMV1), (ASF, WMV2), (ASF, VC1), (AVI, VC1), (RCV, VC1), (Elementary_Video, VC1), (ASF, WMA)];
+      (ASF, WMV1), (ASF, WMV2), (ASF, VC1), (AVI, VC1), (RCV, VC1), (Elementary_Video, VC1), (ASF, WMA),
+      (QuickTime, ProRes), (Matroska, ProRes), (QuickTime, VC3), (Matroska, VC3),
+      (MXF, ProRes), (MXF, VC3), (MXF, MPEG2_Video), (MXF, FFV1), (MXF, Raw_Video), (MXF, PCM_Audio)];
 
    --  Verified beyond the required matrix with only this project's generated fixtures: FFmpeg cannot put VP8
    --  in MP4, and no independent VP8-in-MP4 sample with clear terms is known (docs/FORMAT_SUPPORT.md). It has no
@@ -301,12 +303,14 @@ package body Videolib.Testing.Test_Interop is
    --  Microsoft's first MPEG-4 any more: the pictures of the fetched AVI file are put into the other containers. Nor
    --  does it write TrueHD into program streams, as HD DVDs have it, VP6 into Matroska, or VP8 into Flash video.
    --  The packets of the fetched VC-1 streams are put into the containers they do not come in, and those of other
-   --  samples into ASF files, by this project's own writers.
+   --  samples into ASF files, by this project's own writers. So are MPEG-4 and VC-1 into MXF, and ProRes and VC-3 into
+   --  MP4 and AVI.
    Generated_Only : constant array (Positive range <>) of Binding :=
      [(MP4, VP8), (Matroska, MP1), (MPEG_TS, MP1), (MPEG_PS, MP1), (MPEG_PS, AAC),
       (Matroska, MS_MPEG4_V1), (QuickTime, MS_MPEG4_V1), (MPEG_PS, TrueHD),
       (Matroska, VP6), (FLV, VP8),
-      (Matroska, VC1), (MP4, VC1), (MPEG_TS, VC1), (MPEG_PS, VC1), (ASF, MJPEG), (ASF, AVC)];
+      (Matroska, VC1), (MP4, VC1), (MPEG_TS, VC1), (MPEG_PS, VC1), (ASF, MJPEG), (ASF, AVC),
+      (MP4, ProRes), (MP4, VC3), (AVI, VC3), (MXF, MPEG4_Part2), (MXF, VC1)];
 
    type Binding_Set is array (Container_Kind, Codec_Id) of Boolean;
 
@@ -387,6 +391,8 @@ package body Videolib.Testing.Test_Interop is
       or else (B = (ASF, WMA_Pro) and then Videolib_Fixtures.External.Windows_Pro_Files'Length > 0)
       or else (B = (ASF, WMA_Lossless) and then Videolib_Fixtures.External.Windows_Lossless_Files'Length > 0)
       or else (B = (ASF, WMA_Voice) and then Videolib_Fixtures.External.Windows_Voice_Files'Length > 0)
+      or else (B in (MXF, Raw_Video) | (MXF, PCM_Audio)
+               and then Videolib_Fixtures.External.Studio_MXF_Files'Length > 0)
       or else (B = (AVI, MS_MPEG4_V1) and then Videolib_Fixtures.External.Microsoft_Files'Length > 0));
 
    procedure Matrix_Reconciled (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -419,6 +425,7 @@ package body Videolib.Testing.Test_Interop is
             Check (Codec /= AVC
                    or else Caps.Binding_Support (Kind, Codec) =
                      (if Kind not in AVI | Matroska | MP4 | QuickTime | MPEG_TS | MPEG_PS | Elementary_Video | FLV | ASF
+                                      | MXF
                       then (if Kind in Demuxed_Container then Caps.Planned else Caps.Unsupported)
                       elsif Build_Options.With_AVC then Caps.Verified
                       else Caps.Optional),

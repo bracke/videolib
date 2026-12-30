@@ -225,7 +225,8 @@ package body Videolib.Testing.Test_Coded is
 
    --  A QuickTime file of the packets, the first one a random-access point.
    function QuickTime_Of
-     (Packets : Data_Vectors.Vector; Tag : String; Width, Height : Positive) return Byte_Array
+     (Packets : Data_Vectors.Vector; Tag : String; Width, Height : Positive; Brand : String := "qt  ")
+      return Byte_Array
    is
       package F4 renames Videolib_Fixtures.MP4;
       V : F4.Track_Spec;
@@ -236,7 +237,7 @@ package body Videolib.Testing.Test_Coded is
          V.Samples.Append
            (F4.Sample'(Data => Videolib_Fixtures.AVI.From (Packets (I)), Duration => 40, Sync => I = 1, others => <>));
       end loop;
-      M.Brand := "qt  ";
+      M.Brand := Brand;
       M.Tracks.Append (V);
       return Videolib_Fixtures.To_Array (F4.Build (M).File);
    end QuickTime_Of;
@@ -371,6 +372,14 @@ package body Videolib.Testing.Test_Coded is
       Check_Group (Coded.VP9_HDR);
       Check_Group (Coded.AVC_HDR);
    end Deep_Pictures;
+
+   procedure Studio_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (Coded.Studio);
+      Check_Group (Coded.Deep_Studio);
+      Check_Group (Coded.Full_Studio);
+   end Studio_Pictures;
 
    procedure Windows_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -685,6 +694,60 @@ package body Videolib.Testing.Test_Coded is
       end if;
    end Flash_Files;
 
+   procedure Studio_Files (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Folder : constant String := "fixtures/external/" & External.Studio_Directory;
+      Bad    : constant String :=
+        (if Ada.Directories.Exists (Folder)
+         then External.Mismatches (Folder, External.Studio_ProRes_Files)
+              & External.Mismatches (Folder, External.Studio_VC3_Files)
+              & External.Mismatches (Folder, External.Studio_MXF_Files)
+         else "missing at " & Folder);
+
+      procedure Check_Refused (Name : String) is
+         R : Readers.Reader;
+         S : Status_Code;
+      begin
+         Readers.Open_File (R, Folder & "/" & Name, Readers.Default_Options, Defaults, S);
+         Check_Status (S, Unsupported_Codec, Name & " is refused");
+      end Check_Refused;
+
+      --  Coding units of one size, one after the other.
+      procedure Check_Units (Item : External.MPEG4_Stream) is
+         Whole   : Bytes_Access := Load_Whole (Folder & "/" & Item.Name.all);
+         Size    : constant Byte_Offset := Whole'Length / Byte_Offset (Item.Frames);
+         Packets : Data_Vectors.Vector;
+      begin
+         for K in 1 .. Byte_Offset (Item.Frames) loop
+            Packets.Append (Whole (Whole'First + (K - 1) * Size .. Whole'First + K * Size - 1));
+         end loop;
+         Free (Whole);
+         declare
+            Got : constant Outcome := Decode (AVI_Of (Packets, "AVdh", Item.Width, Item.Height), 4);
+         begin
+            Check (Got.Status = Ok and then Natural (Got.Pictures.Length) = Item.Frames
+                   and then Got.Whole = Item.Pictures,
+                   Item.Name.all & ": " & Got.Status'Image & Got.Pictures.Length'Image & " pictures, " & Got.Whole);
+         end;
+      end Check_Units;
+   begin
+      Check (Bad = "", "ProRes, VC-3 and MXF files (run fetch_vectors): " & Bad);
+      if Bad /= "" then
+         return;
+      end if;
+      for Item of External.Studio_Streams loop
+         if Item.Is_Stream then
+            Check_Units (Item);
+         else
+            Check_Foreign (Folder, [Item], Seeks => 6);
+         end if;
+      end loop;
+      --  DV, and sound alone.
+      Check_Refused ("Avid-00005.mxf");
+      Check_Refused ("opatom_missing_index.mxf");
+      Check_Refused ("track_02_a01.mxf");
+   end Studio_Files;
+
    procedure Windows_Files (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Folder : constant String := "fixtures/external/" & External.Windows_Directory;
@@ -754,6 +817,7 @@ package body Videolib.Testing.Test_Coded is
               ((case Kind is
                    when AVI => AVI_Of (Packets, Tag, Width, Height),
                    when Matroska => Matroska_Of (Packets, Tag, Width, Height),
+                   when MP4 => QuickTime_Of (Packets, Tag, Width, Height, Brand => "isom"),
                    when others => QuickTime_Of (Packets, Tag, Width, Height)), Kind);
          end loop;
       end Check_Kinds;
@@ -770,6 +834,10 @@ package body Videolib.Testing.Test_Coded is
       Check_Format ("fixtures/coded/microsoft_v3.avi", "DIV3", MS_MPEG4_V3);
       Check_Format ("fixtures/coded/mpeg1_simple.avi", "MPG1", MPEG1_Video);
       Check_Format ("fixtures/coded/mpeg2_fields.mkv", "MPG2", MPEG2_Video);
+      Check_Kinds ("fixtures/coded/prores_hq.mov", "apch", Videolib.ProRes, [MP4, Matroska, QuickTime]);
+      Check_Kinds ("fixtures/coded/prores_4444_alpha8.mov", "ap4h", Videolib.ProRes, [MP4, QuickTime]);
+      Check_Kinds ("fixtures/coded/dnxhr_hqx.mov", "AVdh", VC3, [AVI, MP4, Matroska, QuickTime]);
+      Check_Kinds ("fixtures/coded/dnxhr_sq.mkv", "AVdn", VC3, [AVI, MP4, Matroska, QuickTime]);
       --  VP3, VP6 and Screen Video: the pictures of fetched and generated files in the other containers.
       declare
          Folder : constant String := "fixtures/external/" & External.Flash_Directory;
@@ -978,7 +1046,7 @@ package body Videolib.Testing.Test_Coded is
          elsif Item.Name (1 .. 12) = "microsoft_v2" then "MP42"
          else "DIV3");
    begin
-      for Item of Coded.Cases when Item.Kind not in Coded.Windows .. Coded.AVC_HDR loop
+      for Item of Coded.Cases when Item.Kind not in Coded.Windows .. Coded.Full_Studio loop
          declare
             Whole : constant Data_Vectors.Vector := Packets_Of (Load (Path (Item)));
          begin
@@ -1450,12 +1518,16 @@ package body Videolib.Testing.Test_Coded is
       Register_Routine (T, Changed_Headers'Access,
                         "M14-03, M14-04 refused profiles, repeated fields, missing and damaged slices");
       Register_Routine (T, Microsoft_Pictures'Access, "M23-03 Microsoft MPEG-4: pictures and times");
+      Register_Routine (T, Studio_Pictures'Access,
+                        "M30-01, M30-02 ProRes, DNxHR and MXF: pictures and times");
       Register_Routine (T, Windows_Pictures'Access, "M29-02 Windows Media Video 7 and 8, ASF: pictures and times");
+      Register_Routine (T, Studio_Files'Access,
+                        "M30-01, M30-02 ProRes, VC-3 and MXF files of other programs: pictures, times, seeks");
       Register_Routine (T, Windows_Files'Access,
                         "M29-01, M29-02 VC-1 and Windows Media files of other encoders: pictures, times, seeks");
       Register_Routine (T, Foreign_Files'Access, "M23-01, M23-02, M23-03 files of other encoders");
-      Register_Routine (T, Containers'Access, "M14-03, M23-03 AVI, Matroska and QuickTime carry every format");
-      Register_Routine (T, Seeks'Access, "M14-03, M23-03, M24-02, M29-02 seeks to every picture");
+      Register_Routine (T, Containers'Access, "M14-03, M23-03, M30-03 AVI, Matroska, MP4 and QuickTime carry them");
+      Register_Routine (T, Seeks'Access, "M14-03, M23-03, M24-02, M29-02, M30-02 seeks to every picture");
       Register_Routine (T, False_Marks'Access, "M23-03 seeks in files that mark predicted pictures as sync points");
       Register_Routine (T, Thumbnail_Pictures'Access, "M14-03, M23-03, M29-02 thumbnails");
       Register_Routine (T, Playback_Sessions'Access, "M14-03, M23-02, M23-03 playback shows every picture once");

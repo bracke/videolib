@@ -268,6 +268,9 @@ begin
    Downloaded_Corpus (External.Windows_Directory, External.Windows_Pro_URL, External.Windows_Pro_Files);
    Downloaded_Corpus (External.Windows_Directory, External.Windows_Lossless_URL, External.Windows_Lossless_Files);
    Downloaded_Corpus (External.Windows_Directory, External.Windows_Voice_URL, External.Windows_Voice_Files);
+   Downloaded_Corpus (External.Studio_Directory, External.Studio_ProRes_URL, External.Studio_ProRes_Files);
+   Downloaded_Corpus (External.Studio_Directory, External.Studio_VC3_URL, External.Studio_VC3_Files);
+   Downloaded_Corpus (External.Studio_Directory, External.Studio_MXF_URL, External.Studio_MXF_Files);
    Downloaded_Corpus (External.DTS_Directory, External.DTS_Base_URL, External.DTS_Files);
    Downloaded_Corpus (External.DTS_Directory, External.DTS_HD_Base_URL, External.DTS_HD_Files);
    Downloaded_Corpus (External.MLP_Directory, External.MLP_Base_URL, External.MLP_Files);

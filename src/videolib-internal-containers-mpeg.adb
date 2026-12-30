@@ -132,6 +132,7 @@ package body Videolib.Internal.Containers.MPEG is
    is
       From   : Byte_Count := D.Layout.First;
       Time   : Tick := 0;
+      Leads  : TS.Timestamp;
       Stream : Positive;
       Item   : MPEG_Units.Unit;
       When_Shown : TS.Timestamp;
@@ -143,11 +144,12 @@ package body Videolib.Internal.Containers.MPEG is
          return;
       end if;
       if not Key_Indexes.Is_Empty (D.Keys) then
-         From := Key_Indexes.Point (D.Keys, Key_Indexes.Length (D.Keys)).Where;
+         From := Key_Indexes.Point (D.Keys, Key_Indexes.Length (D.Keys)).Where.Offset;
+         Leads := Key_Indexes.Point (D.Keys, Key_Indexes.Length (D.Keys)).Where.Leads;
          Time := Key_Indexes.Last_Time (D.Keys);
       end if;
       Walkers.Start
-        (D.Scout, Env, D.Layout, Walkers.Table (D.Main), From, Quiet => True, Time => Time);
+        (D.Scout, Env, D.Layout, Walkers.Table (D.Main), From, Quiet => True, Time => Time, Leads => Leads);
       Scan :
       loop
          Walkers.Step (D.Scout, Env, Status);
@@ -158,7 +160,7 @@ package body Videolib.Internal.Containers.MPEG is
             if When_Shown.Known then
                D.Scan_End := Tick'Max (D.Scan_End, When_Shown.Value + Tick (Item.Duration));
                if Item.Key and then (Key_Indexes.Is_Empty (D.Keys) or else Item.Offset > From) then
-                  Key_Indexes.Append (D.Keys, When_Shown.Value, Item.Offset, Status);
+                  Key_Indexes.Append (D.Keys, When_Shown.Value, (Item.Offset, Item.Leads), Status);
                   if Status = Over_Limit then
                      Add (Env.Diagnostics, Index_Limit, Warning, "key frame index limit reached");
                      Status := Ok;
@@ -872,9 +874,11 @@ package body Videolib.Internal.Containers.MPEG is
                Status := End_Of_Stream;
                return;
             end if;
-            Offset := Key_Indexes.Point (D.Keys, Found).Where;
+            Offset := Key_Indexes.Point (D.Keys, Found).Where.Offset;
             Time := TS.At_Tick (Key_Indexes.Point (D.Keys, Found).Time);
-            Walkers.Start (D.Main, Env, D.Layout, Walkers.Table (D.Main), Offset, Time => Time.Value);
+            Walkers.Start
+              (D.Main, Env, D.Layout, Walkers.Table (D.Main), Offset, Time => Time.Value,
+               Leads => Key_Indexes.Point (D.Keys, Found).Where.Leads);
             Landed := Time;
          end;
          return;

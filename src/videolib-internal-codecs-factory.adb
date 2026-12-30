@@ -6,7 +6,9 @@ with Videolib.Internal.Codecs.MPEG4;
 with Videolib.Internal.Codecs.Raw;
 with Videolib.Internal.Codecs.Screen_Video;
 with Videolib.Internal.Codecs.Theora;
+with Videolib.Internal.Codecs.ProRes;
 with Videolib.Internal.Codecs.VC1;
+with Videolib.Internal.Codecs.VC3;
 with Videolib.Internal.Codecs.VP6;
 with Videolib.Internal.Codecs.VP8;
 with Videolib.Internal.Codecs.FFV1;
@@ -40,6 +42,10 @@ package body Videolib.Internal.Codecs.Factory is
             return new Theora.Theora_Decoder;
          when Videolib.VC1 =>
             return new VC1.VC1_Decoder;
+         when Videolib.ProRes =>
+            return new ProRes.ProRes_Decoder;
+         when Videolib.VC3 =>
+            return new VC3.VC3_Decoder;
          when Videolib.VP6 =>
             return new VP6.VP6_Decoder;
          when Videolib.Screen_Video =>
@@ -55,6 +61,7 @@ package body Videolib.Internal.Codecs.Factory is
      (Codec in Raw_Video | Videolib.MJPEG | GIF_Animation | Videolib.VP8 | Videolib.VP9 | Videolib.FFV1 | MPEG4_Part2
       | MPEG1_Video | MPEG2_Video | Videolib.H263 | Sorenson_H263 | MS_MPEG4_V1 .. MS_MPEG4_V3
       | Videolib.Theora | Videolib.VP3 | Videolib.VP6 | Videolib.Screen_Video | WMV1 | WMV2 | Videolib.VC1
+      | Videolib.ProRes | Videolib.VC3
       or else (Codec = Videolib.AVC and then AVC_Option.Enabled));
 
 end Videolib.Internal.Codecs.Factory;

@@ -1,3 +1,4 @@
+with Ada.Strings.Fixed;
 package body Videolib_Fixtures.Coded is
 
    type Text is not null access constant String;
@@ -377,9 +378,92 @@ package body Videolib_Fixtures.Coded is
        S ("-c:v libvpx-vp9 -b:v 300k -g 6 -deadline good -cpu-used 2 -row-mt 0"),
        S ("VP9 in Flash video, named by four letters"),
        S ("daaaeeca17f6e8ef222c326b008830306fd6c3e5053ac670dac3686f46734e20"),
-       S ("8a0f3df4f71f862c8f235f445c87c008"))];
+       S ("8a0f3df4f71f862c8f235f445c87c008")),
+      (S ("prores_proxy.mov"), Deep_Studio, FFmpeg, 144, 96, False, True, 4, 8,
+       S ("-c:v prores_ks -profile:v 0"),
+       S ("ProRes 422 Proxy in QuickTime"),
+       S ("4877a96f8637634158b115af4537e1cdac3de1426b6a902ac3cd1a1011e783a5"),
+       S ("55bc8d1dd87440942c43f12021b7cd6e")),
+      (S ("prores_lt.mov"), Deep_Studio, FFmpeg, 144, 96, False, True, 4, 8,
+       S ("-c:v prores_ks -profile:v 1"),
+       S ("ProRes 422 LT in QuickTime"),
+       S ("264fe191031ab7b58bada9e1d6465e5d9bda887e82f6e5e2c7f7e6b887440ca5"),
+       S ("ff012ad21bf4db926b834daa788d0885")),
+      (S ("prores_422.mov"), Deep_Studio, FFmpeg, 144, 96, True, True, 4, 8,
+       S ("-c:v prores_ks -profile:v 2 -flags +ildct -top 1"),
+       S ("ProRes 422 , interlaced in QuickTime"),
+       S ("8f333c5a37db21ea29d5110ff1f7e2537d341671fc4580089a5417c4587c3706"),
+       S ("9fba76507f8763433108a554a4ebb667")),
+      (S ("prores_hq.mov"), Deep_Studio, FFmpeg, 144, 96, False, True, 4, 8,
+       S ("-c:v prores_ks -profile:v 3"),
+       S ("ProRes 422 HQ in QuickTime"),
+       S ("c67665838ce01f12ca6caa5621b7ed41bc80b6b5c852c935e93e97683eaf687d"),
+       S ("a726cf746beb00c14616183f47a78753")),
+      (S ("prores_4444.mov"), Full_Studio, FFmpeg, 144, 96, False, True, 4, 8,
+       S ("-c:v prores_ks -profile:v 4 -pix_fmt yuv444p10le"),
+       S ("ProRes 4444 in QuickTime"),
+       S ("61a0118e54496467a4ea5dbb94a715be9a1f0089de3f22e861eb2225d824b813"),
+       S ("37e24aa0f41d4d428c8675ecbfd5f0cd")),
+      (S ("prores_4444_alpha8.mov"), Full_Studio, FFmpeg, 144, 96, False, True, 4, 8,
+       S ("-c:v prores_ks -profile:v 4 -alpha_bits 8 -pix_fmt yuva444p10le"),
+       S ("ProRes 4444 with transparency of 8 bits in QuickTime"),
+       S ("ad0fcff06d40b42260db943dd3fda0df88dd50e86e6c8f2dee5e762ad569f485"),
+       S ("79a7ef9d0a45e20be4b5eb43f8323182")),
+      (S ("prores_xq_alpha16.mov"), Full_Studio, FFmpeg, 144, 96, True, True, 4, 8,
+       S ("-c:v prores_ks -profile:v 5 -alpha_bits 16 -flags +ildct -top 1 -pix_fmt yuva444p10le"),
+       S ("ProRes 4444 XQ, interlaced, with transparency of 16 bits in QuickTime"),
+       S ("e6ed4845b745755c4d5ba1ba61421497d57f0d80ea1ddf7878da880089bfd41d"),
+       S ("d669efbfaa81d552d3afeeda29fdd019")),
+      (S ("prores.mkv"), Deep_Studio, FFmpeg, 138, 90, False, True, 4, 8,
+       S ("-c:v prores_ks -profile:v 0"),
+       S ("ProRes 422 Proxy with an odd number of blocks in Matroska"),
+       S ("2cf91d8095f507c40cbf988b6a4e80e0a5eeb05827e8437d0bbff5b3df74bf3a"),
+       S ("dcfd196706b32600ab84b2047943cf94")),
+      (S ("dnxhr_lb.mov"), Studio, Source_Closer, 256, 128, False, True, 3, 20,
+       S ("-c:v dnxhd -profile:v dnxhr_lb"),
+       S ("DNxHR LB in QuickTime"),
+       S ("77f43ceb289d5d744cd42980660c44427bf59e8a7c469fe80567e89fe5c81116"),
+       S ("4e1e2a60ad68120d4bc54e0bf3d6a408")),
+      (S ("dnxhr_sq.mkv"), Studio, Source_Closer, 256, 128, False, True, 3, 20,
+       S ("-c:v dnxhd -profile:v dnxhr_sq"),
+       S ("DNxHR SQ in Matroska"),
+       S ("211e71fc58702d1822dc8e7443453703980ea9c499bb3a8ebe6fa562469ba237"),
+       S ("4e1e2a60ad68120d4bc54e0bf3d6a408")),
+      (S ("dnxhr_hq.mxf"), Studio, Source_Closer, 256, 128, False, True, 3, 20,
+       S ("-c:v dnxhd -profile:v dnxhr_hq"),
+       S ("DNxHR HQ in MXF"),
+       S ("81101db31a62b49e9fb6c4df4748a5ca2022780ad0318fabd8de1e3f3175e692"),
+       S ("9f5bb663093756ee206dfa2783af5e1e")),
+      (S ("dnxhr_hqx.mov"), Deep_Studio, Source_Closer, 256, 128, False, True, 3, 40,
+       S ("-c:v dnxhd -profile:v dnxhr_hqx"),
+       S ("DNxHR HQX in QuickTime"),
+       S ("422c17b44bfda52a555a114cd454f3df60af28af4a3a21e7f9cdb023a0ab7c03"),
+       S ("e1de3e3d1319f37b67114ad5b8cba0f4")),
+      (S ("mxf_mpeg2.mxf"), Studio, FFmpeg, 128, 96, False, True, 13, 2,
+       S ("-c:v mpeg2video -bf 2 -g 6 -q:v 3"),
+       S ("MPEG-2 4:2:2 with B pictures in MXF"),
+       S ("f8d2de12a26048d5e350b773dbcdc26f8ac53bac5ccdd6e1950652367dbb82f8"),
+       S ("0b7befb7d8abf120570fd86ed50dd21c")),
+      (S ("mxf_prores.mxf"), Deep_Studio, FFmpeg, 144, 96, False, True, 4, 8,
+       S ("-c:v prores_ks -profile:v 0"),
+       S ("ProRes 422 Proxy in MXF"),
+       S ("f6c1f8c119c00c508b8f156dc70185106deba495eb5a438967a8026ea208c55c"),
+       S ("55bc8d1dd87440942c43f12021b7cd6e")),
+      (S ("mxf_ffv1.mxf"), Deep_Studio, FFmpeg, 64, 48, False, True, 4, 0,
+       S ("-c:v ffv1 -level 3 -slices 4 -g 1"),
+       S ("FFV1 version 3 in MXF"),
+       S ("cace9d994a3cd2c50523b1e273096845e30129d92023ecd889fd902cd3c98140"),
+       S ("4c3200b5270ff373535246d0ede5daf9")),
+      (S ("mxf_avc.mxf"), AVC_Streams, FFmpeg, 128, 96, False, False, 13, 0,
+       S ("-c:v libx264 -preset medium -crf 20 -g 6 -bf 2"),
+       S ("H.264 with B pictures in MXF"),
+       S ("ae53a765ac19ebe9596ea9253e81234211ba5e6f9351d4386424bfe802953539"),
+       S ("c7180505d4c0bee6752238c3ee41bc76"))];
 
    function Cases return Case_List is (Table);
+
+   function Has_Alpha (Item : Case_Info) return Boolean is
+     (Item.Kind = Full_Studio and then Ada.Strings.Fixed.Index (Item.Options.all, "alpha_bits") > 0);
 
    --  Sample (X, Y) of a plane at full size: a slope with texture that moves left, and a square that moves the
    --  other way.
@@ -397,9 +481,9 @@ package body Videolib_Fixtures.Coded is
       B : Builder;
    begin
       for F in 0 .. Item.Frames - 1 loop
-         for Plane in 0 .. 2 loop
+         for Plane in 0 .. (if Has_Alpha (Item) then 3 else 2) loop
             declare
-               Scale : constant Positive := (if Plane = 0 then 1 else 2);
+               Scale : constant Positive := (if Plane = 0 or else Item.Kind = Full_Studio then 1 else 2);
                Rows  : constant Positive := (if Item.Tall_Chroma then 1 else Scale);
             begin
                for Y in 0 .. Item.Height / Rows - 1 loop

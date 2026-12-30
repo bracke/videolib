@@ -36,6 +36,10 @@ package body Videolib.Internal.Video_Tags is
          return WMV2;
       elsif Upper in "WMV3" | "WVC1" | "WMVA" | "VC-1" then
          return VC1;
+      elsif Upper in "APCN" | "APCS" | "APCO" | "APCH" | "AP4H" | "AP4X" then
+         return ProRes;
+      elsif Upper in "AVDN" | "AVDH" then
+         return VC3;
       elsif Upper = "VP31" then
          return VP3;
       elsif Upper in "VP60" | "VP61" | "VP62" | "VP6F" | "VP6A" then

@@ -181,7 +181,8 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
       Discover : Boolean := False;
       Only     : Integer := All_Streams;
       Quiet    : Boolean := False;
-      Time     : Tick := 0)
+      Time     : Tick := 0;
+      Leads    : Videolib.Timestamps.Timestamp := Videolib.Timestamps.Unknown)
    is
       --  Whatever goes wrong here goes wrong again in Step.
       Status : Status_Code;
@@ -202,6 +203,7 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
       W.Chunk_At := 0;
       W.Chunk_Fill := 0;
       W.Time := Time;
+      W.Leads := Leads;
       W.Fresh := True;
       W.Account := Env.Account;
       if W.Layout.Kind /= MPEG_Layouts.Transport and then W.Table.Programs.Is_Empty then
@@ -1701,7 +1703,7 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
             MPEG_Units.Mark
               (S.Cut,
                PTS    => (if W.Table.Streams (1).Form = MPEG_Units.AVC_Video then TS.Unknown else TS.At_Tick (W.Time)),
-               DTS    => (if W.Table.Streams (1).Form = MPEG_Units.AVC_Video then TS.At_Tick (W.Time) else TS.Unknown),
+               DTS    => (if W.Table.Streams (1).Form = MPEG_Units.AVC_Video then TS.At_Tick (W.Time) else W.Leads),
                Offset => W.Position);
          else
             MPEG_Units.Mark (S.Cut, TS.Unknown, TS.Unknown, W.Position);

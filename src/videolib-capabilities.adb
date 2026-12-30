@@ -75,6 +75,11 @@ package body Videolib.Capabilities is
       (AVI, WMV2, Verified), (AVI, VC1, Verified), (Matroska, WMV1, Verified), (Matroska, WMV2, Verified),
       (Matroska, VC1, Verified), (MP4, VC1, Verified), (MPEG_TS, VC1, Verified), (MPEG_PS, VC1, Verified),
       (Elementary_Video, VC1, Verified), (RCV, VC1, Verified),
+      (QuickTime, ProRes, Verified), (MP4, ProRes, Verified), (Matroska, ProRes, Verified),
+      (QuickTime, VC3, Verified), (MP4, VC3, Verified), (Matroska, VC3, Verified), (AVI, VC3, Verified),
+      (MXF, ProRes, Verified), (MXF, VC3, Verified), (MXF, MPEG2_Video, Verified), (MXF, MPEG4_Part2, Verified),
+      (MXF, AVC, AVC_Level), (MXF, VC1, Verified), (MXF, Raw_Video, Verified), (MXF, FFV1, Verified),
+      (MXF, PCM_Audio, Verified),
       (ASF, WMA, Verified), (ASF, WMA_Pro, Verified), (ASF, WMA_Lossless, Verified), (ASF, WMA_Voice, Verified),
       (ASF, MP3, Verified), (ASF, MP2, Verified), (ASF, AAC, Verified), (ASF, AC3, Verified),
       (ASF, PCM_Audio, Verified), (ASF, ADPCM, Verified), (AVI, WMA, Verified), (Matroska, WMA, Verified),
@@ -131,6 +136,9 @@ package body Videolib.Capabilities is
                   when AVI => "BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800",
                   when Matroska => "V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY",
                   when QuickTime => "'raw ' 24-bit RGB, rows padded to an even length",
+                  when MXF =>
+                    "SMPTE ST 384, 8 bits: 4:2:0 in planes, UYVY, YUY2, RGB with or without transparency, and gray,"
+                    & " whole pictures or fields one after the other",
                   when others => ""),
             when MJPEG =>
               "baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native"
@@ -209,6 +217,14 @@ package body Videolib.Capabilities is
             when VC1 =>
               "VC-1, which Windows Media Video 9 is ('WMV3', 'WVC1'): Simple, Main and Advanced profiles, progressive"
               & " and interlaced frames and fields, I, P, B and BI pictures, slices; YUV420_8",
+            when ProRes =>
+              "422 Proxy, LT, 422 and HQ ('apco', 'apcs', 'apcn', 'apch'): YUV422_16 with 10 bits; 4444 and 4444 XQ"
+              & " ('ap4h', 'ap4x'): YUV444_16 with 12 bits; progressive and interlaced; transparency of 8 and 16 bits,"
+              & " with 16 bits YUVA444_16 with 16 bits",
+            when VC3 =>
+              "DNxHD and DNxHR ('AVdn', 'AVdh'): every compression ID of SMPTE ST 2019-1 (1235 to 1274), progressive,"
+              & " fields and macroblocks of both kinds, constant and variable size; 4:2:2 and 4:2:0 of 8, 10 and 12"
+              & " bits, 4:4:4 and RGB of 10 and 12 bits, transparency",
             when WMA =>
               "Windows Media Audio 1 and 2 via audiolib: 8 to 48 kHz, mono and stereo; format tags 0x0160 and 0x0161"
               & (if Kind = Matroska then " in A_MS/ACM" else ""),
@@ -235,6 +251,9 @@ package body Videolib.Capabilities is
                     & " alaw and ulaw (ITU-T G.711) via audiolib, 1 to 8 channels",
                   when MPEG_TS => "LPCM of Blu-ray discs, 16 to 24-bit, 1 to 8 channels, via audiolib",
                   when MPEG_PS => "LPCM of DVDs, 16 to 24-bit, 1 to 8 channels, via audiolib",
+                  when MXF =>
+                    "SMPTE ST 382, 16 to 32-bit, 1 to 8 channels, A-law, and the AES3 elements of type D-10"
+                    & " (ST 331), via audiolib",
                   when FLV => "8 and 16-bit, A-law and mu-law, 1 and 2 channels, via audiolib",
                   when others => ""),
             when FLAC =>

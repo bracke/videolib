@@ -116,6 +116,7 @@ package Videolib.Internal.Containers.MPEG_Walkers is
    --  @param Only The one stream to read, All_Streams or No_Streams.
    --  @param Quiet Whether units come without their bytes.
    --  @param Time For Pictures: the time of the first unit.
+   --  @param Leads For Pictures: when the first of the pictures coded after that unit is shown, if known.
    procedure Start
      (W        : in out Walker;
       Env      : in out Environment;
@@ -125,7 +126,8 @@ package Videolib.Internal.Containers.MPEG_Walkers is
       Discover : Boolean := False;
       Only     : Integer := All_Streams;
       Quiet    : Boolean := False;
-      Time     : Tick := 0);
+      Time     : Tick := 0;
+      Leads    : Videolib.Timestamps.Timestamp := Videolib.Timestamps.Unknown);
 
    --  Read a few packets.
    --  @param W The walker.
@@ -287,6 +289,7 @@ private
       Chunk_At  : Byte_Count := 0;
       Chunk_Fill : Byte_Count := 0;
       Time      : Tick := 0;
+      Leads     : Videolib.Timestamps.Timestamp;
       Fresh     : Boolean := True;
    end record;
 

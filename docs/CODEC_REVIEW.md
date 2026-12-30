@@ -154,6 +154,19 @@ decoder, `Optional` without.
 | Test data | Committed files of this project's own pictures and sound, encoded offline by FFmpeg, which has no VC-1 encoder; the VC-1 streams and the files of other programs are fetched and not redistributed |
 | Owner's approval for distribution | **Open** |
 
+## ProRes, DNxHD and DNxHR, MXF
+
+| Question | Record |
+|---|---|
+| Source of the code | Written in Ada for this project from documents that SMPTE offers free of charge: RDD 36 (ProRes), ST 2019-1 (VC-3, which DNxHD and DNxHR are) and the MXF family. No other decoder's source was read for them; the number tables are those of the documents |
+| In the default build | **Yes**, with no option to leave them out |
+| Patent licence included | **None** |
+| Patents and names | Not reviewed for any country. Apple licenses ProRes to makers of products and asks for its approval; "ProRes" is a trademark of Apple, "DNxHD" and "DNxHR" are trademarks of Avid |
+| Where the pictures differ from FFmpeg's | VC-3 by up to 8 of 255 at 8 bits and 22 of 1023 at 10 bits at single samples, because videolib scales the coefficients as formula 8.1 of ST 2019-1 says and FFmpeg adds a quarter of a step. ProRes by at most 1 of 1023, or 4 where a file uses levels below 4 |
+| A contradiction in the standard | The weights of compression ID 1271 stand in Annex D of ST 2019-1 under a title that does not match; those of ID 1241 are used |
+| Test data | Committed files of this project's own pictures, encoded offline by FFmpeg; 27 files of other programs are fetched and not redistributed |
+| Owner's approval for distribution | **Open** |
+
 ## Subtitles
 
 | Question | Record |

@@ -2,6 +2,18 @@
 
 ## 0.1.0-dev (unreleased)
 
+### ProRes, DNxHD, DNxHR and MXF
+
+- ProRes (all profiles, interlaced, transparency) and DNxHD and DNxHR (all compression IDs) play from QuickTime, MP4,
+  Matroska and MXF, in 10, 12 or 16 bits where they were coded so.
+- MXF files (`.mxf`) play, with ProRes, DNxHD, DNxHR, MPEG-2, MPEG-4 Part 2, H.264, VC-1, FFV1 and uncompressed pictures
+  and uncompressed sound.
+- FFV1 files end with Ok instead of End_Of_Stream when their decoder is drained, like every other codec.
+- Codecs that Matroska files name in the QuickTime way (`V_QUICKTIME`) play.
+- Bare VC-1 streams give the pictures before a key picture their times after a seek.
+- `Video_Description` has `Shown_Left`, `Shown_Top`, `Shown_Width` and `Shown_Height`; `Container_Kind`, `Codec_Id` and the
+  diagnostics have new values, which a `case` without `others` has to name.
+
 ### Windows Media
 
 - Windows Media files (`.wmv`, `.asf`) play: Windows Media Video 7, 8 and 9 and VC-1 with all three profiles, interlaced

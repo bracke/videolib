@@ -38,7 +38,8 @@ procedure Check_All is
 
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
    Completed : constant String :=
-     "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M13 M14 M15 M16 M17 M18 M22 M23 M24 M25 M26 M27 M28 M29 M31 M32 M33";
+     "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M13 M14 M15 M16 M17 M18 M22 M23 M24 M25 M26 M27 M28 M29 M30"
+     & " M31 M32 M33";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks; M14 and
    --  M23 to M39 follow it too, see docs/ROADMAP.md).
@@ -516,7 +517,11 @@ procedure Check_All is
           Lane ("M29-03 Windows Media fuzz: mutated VC-1, ASF and RCV files never raise", Tool ("fuzz_video"),
                 [A ("--iterations"), A ((if Release then "200" else "20")), A ("--windows"),
                  A (Root & "/tests/fixtures/external/" & Videolib_Fixtures.External.Windows_Directory)],
-                Stamp => "fuzz-windows")],
+                Stamp => "fuzz-windows"),
+          Lane ("M30-03 production format fuzz: mutated ProRes and MXF files never raise", Tool ("fuzz_video"),
+                [A ("--iterations"), A ((if Release then "100" else "10")), A ("--production"),
+                 A (Root & "/tests/fixtures/external/" & Videolib_Fixtures.External.Studio_Directory)],
+                Stamp => "fuzz-production")],
          Print => Fuzz_Print);
    end Check_Optimizations;
 

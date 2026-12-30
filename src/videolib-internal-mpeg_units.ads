@@ -17,7 +17,7 @@ with Videolib.Tracks;
 --  and tell the time only of the first one that starts in a packet (Rec. ITU-T H.222.0 section 2.4.3.7). A Cutter takes
 --  the bytes as they come, finds the units, and gives each a time: its own, or the one that follows from the units
 --  before it. Times count in 1/90000 s. Files of nothing but H.264, MPEG-1, MPEG-2 or VC-1 pictures use it too, with
---  times counted from the start.
+--  times counted from the start, and those whose container tells no times.
 package Videolib.Internal.MPEG_Units is
 
    --  How the bytes are divided.
@@ -84,6 +84,7 @@ package Videolib.Internal.MPEG_Units is
    --  @field Key Whether decoding can start here.
    --  @field Offset The Offset of the piece its first byte came in; for a Counted cutter, of the byte itself.
    --  @field Broken Whether data is missing before it.
+   --  @field Leads For a Counted cutter: when the first of the pictures coded after it is shown, if that is before it.
    type Unit is record
       Storage  : Buffers.Shared_Buffer;
       Size     : Byte_Count := 0;
@@ -93,6 +94,7 @@ package Videolib.Internal.MPEG_Units is
       Key      : Boolean := False;
       Offset   : Byte_Count := 0;
       Broken   : Boolean := False;
+      Leads    : Videolib.Timestamps.Timestamp;
    end record;
 
    --  How PCM samples lie in the stream.
@@ -143,7 +145,7 @@ package Videolib.Internal.MPEG_Units is
    --  Note that the next byte starts a PES packet, or in a counted stream a piece of the file.
    --  @param Item The cutter.
    --  @param PTS The time of the first unit that starts from here on, when it is told.
-   --  @param DTS Its decoding time.
+   --  @param DTS Its decoding time. In a counted stream that isn't H.264: Leads of that unit.
    --  @param Offset Where the packet starts in the source.
    --  @param Ahead Bytes of PCM data that belong to the packet before.
    procedure Mark
@@ -161,6 +163,12 @@ package Videolib.Internal.MPEG_Units is
    --  @param Item The cutter.
    --  @param Layout The layout.
    procedure Set_PCM (Item : in out Cutter; Layout : PCM_Shape);
+
+   --  Tell how often the pictures of a counted MPEG-4 stream come, which it need not say itself.
+   --  @param Item The cutter, just started.
+   --  @param Above Pictures in Below seconds.
+   --  @param Below See Above.
+   procedure Set_Rate (Item : in out Cutter; Above, Below : Positive_64);
 
    --  Data is missing: drop the unit under way, and go on where decoding can start.
    --  @param Item The cutter.

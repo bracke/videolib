@@ -14,6 +14,8 @@ with Videolib.Testing.Test_Playback;
 with Videolib.Testing.Test_Players;
 with Videolib.Testing.Test_Streams;
 with Videolib.Testing.Test_Ogg_Flash;
+with Videolib.Testing.Test_MXF;
+with Videolib.Testing.Test_Professional;
 with Videolib.Testing.Test_Windows;
 with Videolib.Testing.Test_Styled;
 with Videolib.Testing.Test_Subtitles;
@@ -56,6 +58,8 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_Subtitles.Test);
       Add (Result, new Videolib.Testing.Test_Ogg_Flash.Test);
       Add (Result, new Videolib.Testing.Test_Windows.Test);
+      Add (Result, new Videolib.Testing.Test_MXF.Test);
+      Add (Result, new Videolib.Testing.Test_Professional.Test);
       Add (Result, new Videolib.Testing.Test_Styled.Test);
       Add (Result, new Videolib.Testing.Test_FFV1.Test);
       Add (Result, new Videolib.Testing.Test_VP8.Test);

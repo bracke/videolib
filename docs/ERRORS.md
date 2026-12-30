@@ -152,6 +152,14 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `asf_bad_packet` | A data packet of an ASF file is damaged, or a part of a media object is missing (warning). |
 | `asf_truncated` | An ASF file ends inside a data packet (warning). |
 | `asf_protected` | An ASF file is protected by digital rights management. |
+| `mxf_bad_partition` | A partition of an MXF file is damaged. |
+| `mxf_bad_metadata` | The header metadata of an MXF file are damaged or missing. |
+| `mxf_bad_index` | An index table segment of an MXF file is damaged and left out, or pictures of many sizes in one piece have no index and can't be told apart. |
+| `mxf_bad_element` | Pictures or sound in an MXF file are damaged or lie outside any track (warning); reading goes on after them. |
+| `mxf_truncated` | An MXF file ends inside a triplet (warning). |
+| `mxf_protected` | Pictures or sound in an MXF file are encrypted; the track is refused. |
+| `mxf_external_essence` | The pictures or sound that an MXF file describes are in other files, which aren't opened. |
+| `mxf_edits_ignored` | An MXF file shows several parts of a track, or another order; all is played as stored (warning). |
 | `codec_bad_configuration` | Codec configuration (private data, sequence header) is invalid. |
 | `codec_bad_bitstream` | The bitstream violates its specification. |
 | `codec_missing_reference` | A frame needs a reference that is not available. |

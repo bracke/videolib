@@ -57,6 +57,11 @@ package Videolib.Tracks is
    --  @field Raw_Row_Alignment For raw tracks: source rows are padded to a multiple of this many bytes
    --  (4 for DIB, 1 otherwise).
    --  @field Raw_Bottom_Up For raw tracks: the source stores the bottom row first (DIB with a positive height).
+   --  @field Shown_Left The first visible column, when the container says which part of the picture is to be
+   --  shown.
+   --  @field Shown_Top The first visible row.
+   --  @field Shown_Width The width of that part; 0 when the container does not say.
+   --  @field Shown_Height Its height.
    --  @field Raw_Swap_Chroma For raw planar tracks: the source stores Cr before Cb (YV12).
    type Video_Description is record
       Size_Known     : Boolean := False;
@@ -80,6 +85,10 @@ package Videolib.Tracks is
       Alpha          : Boolean := False;
       Raw_Row_Alignment : Positive := 1;
       Raw_Bottom_Up     : Boolean := False;
+      Shown_Left        : Natural := 0;
+      Shown_Top         : Natural := 0;
+      Shown_Width       : Natural := 0;
+      Shown_Height      : Natural := 0;
       Raw_Swap_Chroma   : Boolean := False;
    end record;
 

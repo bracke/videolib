@@ -5,6 +5,7 @@ with Videolib.Internal.Containers.GIF;
 with Videolib.Internal.Containers.IVF;
 with Videolib.Internal.Containers.Matroska;
 with Videolib.Internal.Containers.MP4;
+with Videolib.Internal.Containers.MXF;
 with Videolib.Internal.Containers.MPEG;
 with Videolib.Internal.Containers.Ogg;
 with Videolib.Internal.Containers.RCV;
@@ -37,6 +38,8 @@ package body Videolib.Internal.Containers.Factory is
             return new Containers.RCV.RCV_Demuxer;
          when Videolib.ASF =>
             return new Containers.ASF.ASF_Demuxer;
+         when Videolib.MXF =>
+            return new Containers.MXF.MXF_Demuxer;
          when others =>
             return null;
       end case;

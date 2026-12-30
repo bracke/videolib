@@ -26,6 +26,24 @@ package body Videolib.Decoders is
       Info.Sequence := Sink.Owner.Sequence;
       Info.Track := Sink.Owner.Config.Id;
       Info.Light := Videolib.Colour.Merge (Info.Light, Sink.Owner.Config.Video.Light);
+      declare
+         V : Videolib.Tracks.Video_Description renames Sink.Owner.Config.Video;
+      begin
+         if V.Shown_Width > 0 and then V.Shown_Height > 0
+           and then V.Shown_Left + V.Shown_Width <= Info.Visible_Width
+           and then V.Shown_Top + V.Shown_Height <= Info.Visible_Height
+           and then (V.Shown_Width < Info.Visible_Width or else V.Shown_Height < Info.Visible_Height)
+         then
+            Info.Crop_Left := Info.Crop_Left + V.Shown_Left;
+            Info.Crop_Top := Info.Crop_Top + V.Shown_Top;
+            Info.Visible_Width := V.Shown_Width;
+            Info.Visible_Height := V.Shown_Height;
+            if V.Aspect_Known then
+               Info.Aspect_Known := True;
+               Info.Sample_Aspect := V.Sample_Aspect;
+            end if;
+         end if;
+      end;
       Sink.Owner.Sequence := Sink.Owner.Sequence + 1;
       Frame_Bridge.Update (Stamped, Info);
       Sink.Owner.Queue.Append (Stamped);

@@ -1,6 +1,7 @@
 with Ada.Command_Line;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
+with Ada.Strings.Fixed;
 with Ada.Text_IO;
 with GNAT.MD5;
 with GNAT.SHA256;
@@ -27,6 +28,7 @@ procedure Make_Coded_Samples is
    use type Videolib.Status_Code;
    package Processes renames Project_Tools.Processes;
    package Coded renames Videolib_Fixtures.Coded;
+   use type Coded.Group;
    use type Coded.Maker;
    subtype Bytes is Ada.Streams.Stream_Element_Array;
    subtype Offset is Ada.Streams.Stream_Element_Offset;
@@ -80,12 +82,18 @@ procedure Make_Coded_Samples is
 
    --  The bytes of a picture.
    function Picture_Size (Item : Coded.Case_Info) return Offset is
-     ((if Item.Kind in Coded.Deep_Group then 2 else 1)
+     ((if Item.Kind = Coded.Full_Studio
+       then 2 * Offset (Item.Width * Item.Height) * (if Coded.Has_Alpha (Item) then 4 else 3)
+       else (if Item.Kind in Coded.Deep_Group then 2 else 1)
       * Offset (Item.Width * Item.Height + 2 * ((Item.Width + 1) / 2)
-              * (if Item.Tall_Chroma then Item.Height else (Item.Height + 1) / 2)));
+              * (if Item.Tall_Chroma then Item.Height else (Item.Height + 1) / 2))));
 
-   function Format (Item : Coded.Case_Info) return String is
-     ((if Item.Tall_Chroma then "yuv422p" else "yuv420p") & (if Item.Kind in Coded.Deep_Group then "10le" else ""));
+   --  The format of the source, or that of FFmpeg's pictures.
+   function Format (Item : Coded.Case_Info; Decoded : Boolean := False) return String is
+     (if Item.Kind = Coded.Full_Studio then
+        (if Coded.Has_Alpha (Item) then "yuva444p" else "yuv444p") & (if Decoded then "12le" else "10le")
+      else (if Item.Tall_Chroma then "yuv422p" else "yuv420p")
+           & (if Item.Kind in Coded.Deep_Group then "10le" else ""));
 
    --  Decode a file with videolib. Last is the end of its pictures in Result.
    procedure Decode (Path : String; Result : out Bytes; Last : out Offset) is
@@ -159,6 +167,30 @@ procedure Make_Coded_Samples is
       return Sum;
    end Error;
 
+   --  The largest difference of pictures whose samples have 16 bits, in steps of FFmpeg's.
+   function Deep_Difference (Item : Coded.Case_Info; Mine, Theirs : Bytes) return Natural is
+      --  Pictures with 16 bits of transparency have 16 bits everywhere; FFmpeg's have 12.
+      Deeper  : constant Positive :=
+        (if Ada.Strings.Fixed.Index (Item.Options.all, "alpha_bits 16") > 0 then 16 else 1);
+      Samples : constant Offset := Offset (Item.Width * Item.Height);
+      Result  : Natural := 0;
+
+      function Word (Data : Bytes; I : Offset) return Natural is
+        (Natural (Data (Data'First + 2 * I)) + 256 * Natural (Data (Data'First + 2 * I + 1)));
+   begin
+      for I in 0 .. Offset (Theirs'Length) / 2 - 1 loop
+         declare
+            Alpha : constant Boolean := Coded.Has_Alpha (Item) and then I mod (4 * Samples) >= 3 * Samples;
+            Value : constant Long_Float :=
+              Long_Float (Word (Mine, I))
+              * (if Deeper = 1 then 1.0 elsif Alpha then 4_095.0 / 65_535.0 else 1.0 / 16.0);
+         begin
+            Result := Natural'Max (Result, abs (Natural (Long_Float'Rounding (Value)) - Word (Theirs, I)));
+         end;
+      end loop;
+      return Result;
+   end Deep_Difference;
+
    procedure Make (Item : Coded.Case_Info) is
       Source : constant Bytes := Coded.Raw_Frames (Item);
       Path   : constant String := Target & "/" & Item.Name.all;
@@ -177,7 +209,7 @@ procedure Make_Coded_Samples is
            & " -flags:v +bitexact -fflags +bitexact " & Path);
       Run ("decode " & Item.Name.all, Processes.Locate_Command ("ffmpeg"),
            "-hide_banner -loglevel error -y -flags:v +bitexact -idct simple -i " & Path
-           & " -fps_mode passthrough -pix_fmt " & Format (Item) & " -f rawvideo decoded.yuv");
+           & " -fps_mode passthrough -pix_fmt " & Format (Item, Decoded => True) & " -f rawvideo decoded.yuv");
       Decode (Path, Mine, Last);
       declare
          Theirs : constant Bytes := Read_File (Work & "/decoded.yuv");
@@ -189,10 +221,14 @@ procedure Make_Coded_Samples is
             return;
          end if;
          Shared := (if Theirs'Length = Size then Size else Size - 2 * One);
-         for I in Theirs'Range loop
-            Peak := Natural'Max
-              (Peak, abs (Integer (Mine (if I <= Shared then I else I + One)) - Integer (Theirs (I))));
-         end loop;
+         if Item.Kind in Coded.Deep_Studio | Coded.Full_Studio then
+            Peak := Deep_Difference (Item, Mine, Theirs);
+         else
+            for I in Theirs'Range loop
+               Peak := Natural'Max
+                 (Peak, abs (Integer (Mine (if I <= Shared then I else I + One)) - Integer (Theirs (I))));
+            end loop;
+         end if;
          if Shared < Size
            and then Error (Mine (Shared + 1 .. Shared + One), Source (Shared + 1 .. Shared + One))
                     > 2 * Error (Mine (1 .. One), Source (1 .. One)) + Long_Long_Integer (One) * 8
