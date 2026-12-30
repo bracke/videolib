@@ -20,7 +20,8 @@ package Videolib_Fixtures.Interop is
    --  @enum WebM_File WebM.
    --  @enum MP4_File ISO BMFF MP4.
    --  @enum MOV_File QuickTime.
-   type Container is (Y4M_File, AVI_File, GIF_File, Matroska_File, WebM_File, MP4_File, MOV_File);
+   --  @enum FLV_File Flash video.
+   type Container is (Y4M_File, AVI_File, GIF_File, Matroska_File, WebM_File, MP4_File, MOV_File, FLV_File);
 
    --  The codecs of the samples.
    --  @enum Raw Uncompressed video.
@@ -28,7 +29,10 @@ package Videolib_Fixtures.Interop is
    --  @enum GIF_Codec GIF animation.
    --  @enum VP8_Codec VP8.
    --  @enum VP9_Codec VP9 (lossless mode).
-   type Codec is (Raw, MJPEG, GIF_Codec, VP8_Codec, VP9_Codec, AVC_Codec);
+   --  @enum AVC_Codec H.264.
+   --  @enum Screen_1 Flash Screen Video.
+   --  @enum Screen_2 Flash Screen Video version 2.
+   type Codec is (Raw, MJPEG, GIF_Codec, VP8_Codec, VP9_Codec, AVC_Codec, Screen_1, Screen_2);
 
    --  The raw video FFmpeg reads.
    --  @enum YUV420P Planar Y, Cb, Cr with chroma halved both ways (limited range).

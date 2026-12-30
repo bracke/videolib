@@ -112,12 +112,17 @@ package Videolib.Packets is
    function Payload (Item : Packet) return Byte_Array
      with Pre => not Is_Null (Item);
 
-   --  Whether the container attached side data to the packet (a Matroska BlockAdditional with BlockAddID 1).
+   --  The identifier of side data that is not the container's: the Codec_Private of the track for this packet and those
+   --  that follow. The parts of a chained Ogg file have headers of their own.
+   New_Headers : constant Natural_64 := Natural_64'Last;
+
+   --  Whether the container attached side data to the packet: a Matroska BlockAdditional with BlockAddID 1, or
+   --  New_Headers.
    --  @param Item The packet.
    --  @return True when Side_Data has content.
    function Has_Side_Data (Item : Packet) return Boolean;
 
-   --  The identifier of the side data (Matroska BlockAddID).
+   --  The identifier of the side data (Matroska BlockAddID, or New_Headers).
    --  @param Item The packet.
    --  @return The identifier, 0 without side data.
    function Side_Data_Id (Item : Packet) return Natural_64;

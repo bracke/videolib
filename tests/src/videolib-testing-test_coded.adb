@@ -2,6 +2,7 @@ with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
+with Ada.Unchecked_Deallocation;
 with GNAT.MD5;
 with GNAT.SHA256;
 with Imagelib;
@@ -86,6 +87,20 @@ package body Videolib.Testing.Test_Coded is
       Ada.Streams.Stream_IO.Close (File);
       return Result (1 .. Last);
    end Load;
+
+   type Bytes_Access is access Byte_Array;
+   procedure Free is new Ada.Unchecked_Deallocation (Byte_Array, Bytes_Access);
+
+   function Load_Whole (File_Path : String) return Bytes_Access is
+      File   : Ada.Streams.Stream_IO.File_Type;
+      Result : constant Bytes_Access := new Byte_Array (1 .. Byte_Offset (Ada.Directories.Size (File_Path)));
+      Last   : Byte_Offset;
+   begin
+      Ada.Streams.Stream_IO.Open (File, Ada.Streams.Stream_IO.In_File, File_Path);
+      Ada.Streams.Stream_IO.Read (File, Result.all, Last);
+      Ada.Streams.Stream_IO.Close (File);
+      return Result;
+   end Load_Whole;
 
    procedure Add_Picture (F : Frames.Frame; Context : in out GNAT.MD5.Context) is
       procedure Add_Plane (Data : Byte_Array; Layout : Videolib.Pixel_Formats.Plane_Layout) is
@@ -281,6 +296,8 @@ package body Videolib.Testing.Test_Coded is
                      declare
                         Got : constant Outcome := Decode (Data, Workers);
                         Gap : Boolean := False;
+                        --  In Flash video H.264 pictures start later by as much as they are reordered.
+                        First : constant Tick := (if Item.Name.all = "flash_avc.flv" then 80 * Ms else 0);
                      begin
                         Check_Status (Got.Status, Ok, Item.Name.all & ": decoded");
                         Check (Natural (Got.Pictures.Length) = Item.Frames,
@@ -291,7 +308,7 @@ package body Videolib.Testing.Test_Coded is
                            --  Xvid leaves a packet empty before the first one that holds two pictures: one gap.
                            Gap := Gap or else (Item.Name (1 .. 4) = "xvid"
                                                and then Got.Pictures (I).Time = Tick (I) * 40 * Ms);
-                           Check (Got.Pictures (I).Time = (Tick (I - 1) + Boolean'Pos (Gap)) * 40 * Ms,
+                           Check (Got.Pictures (I).Time = First + (Tick (I - 1) + Boolean'Pos (Gap)) * 40 * Ms,
                                   Item.Name.all & ": time of picture" & I'Image & Got.Pictures (I).Time'Image);
                         end loop;
                         Check (Got.Live = 0, Item.Name.all & ": memory left");
@@ -328,6 +345,19 @@ package body Videolib.Testing.Test_Coded is
       Check_Group (Coded.Streams);
       Check_Group (Coded.AVC_Streams);
    end Stream_Pictures;
+
+   procedure Ogg_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (Coded.Ogg_Video);
+   end Ogg_Pictures;
+
+   procedure Flash_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (Coded.Flash);
+      Check_Group (Coded.AVC_Flash);
+   end Flash_Pictures;
 
    procedure Deep_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -530,7 +560,9 @@ package body Videolib.Testing.Test_Coded is
       end loop;
    end Foreign_MPEG;
 
-   procedure Check_Seeks (Data : Byte_Array; Want : Picture_Vectors.Vector; Label : String);
+   --  Seek to every picture, last to first and then in jumps, or Most times altogether.
+   procedure Check_Seeks
+     (Data : Byte_Array; Want : Picture_Vectors.Vector; Label : String; Most : Positive := Positive'Last);
 
    procedure Foreign_Recordings (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -568,13 +600,89 @@ package body Videolib.Testing.Test_Coded is
       end loop;
    end Foreign_Recordings;
 
+   --  Files of the foreign lists whose pictures are H.264.
+   function Is_AVC (Name : String) return Boolean is
+     (Name in "Enigma_Principles_of_Lust-part.flv" | "streamloop.flv" | "multitrack.flv");
+
+   --  Files as other programs made them, opened as they are; Seeks of each.
+   procedure Check_Foreign (Folder : String; Streams : External.MPEG4_Stream_List; Seeks : Positive) is
+   begin
+      for Item of Streams loop
+         declare
+            --  Too large for the stack.
+            Whole : Bytes_Access := Load_Whole (Folder & "/" & Item.Name.all);
+            Data  : Byte_Array renames Whole.all;
+            R     : Readers.Reader;
+            S     : Status_Code;
+            Early : Natural := 0;
+         begin
+            Readers.Open_Memory (R, Data, Readers.Default_Options, Defaults, S);
+            Check_Status (S, (if Is_AVC (Item.Name.all) and then not Build_Options.With_AVC then Unsupported_Codec
+                              else Ok), Item.Name.all & ": open");
+            if S = Ok then
+               Check (Videolib.Capabilities.Is_Supported (Readers.Container (R), Video_Track (R).Codec),
+                      Item.Name.all & ": the binding is claimed");
+               Readers.Close (R);
+               declare
+                  Got : constant Outcome := Decode (Data, 4);
+               begin
+                  Check_Status (Got.Status, Ok, Item.Name.all & ": decoded");
+                  Check (Natural (Got.Pictures.Length) = Item.Frames and then Got.Whole = Item.Pictures,
+                         Item.Name.all & ":" & Got.Pictures.Length'Image & " pictures, " & Got.Whole);
+                  Check (Got.Live = 0, Item.Name.all & ": memory left");
+                  for I in 2 .. Got.Pictures.Last_Index loop
+                     Early := Early + Boolean'Pos (Got.Pictures (I).Time <= Got.Pictures (I - 1).Time);
+                  end loop;
+                  Check (Early = 0, Item.Name.all & ": times" & Early'Image);
+                  Check_Seeks (Data, Got.Pictures, Item.Name.all, Most => Seeks);
+               end;
+            end if;
+            Free (Whole);
+         end;
+      end loop;
+   end Check_Foreign;
+
+   procedure Theora_Vectors (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Folder : constant String := "fixtures/external/" & External.Theora_Directory;
+      Bad    : constant String :=
+        (if Ada.Directories.Exists (Folder) then External.Mismatches (Folder, External.Theora_Files)
+         else "missing at " & Folder);
+   begin
+      Check (Bad = "", "Theora test files (run fetch_vectors): " & Bad);
+      if Bad = "" then
+         Check_Foreign (Folder, External.Theora_Streams, Seeks => 12);
+      end if;
+   end Theora_Vectors;
+
+   procedure Flash_Files (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Folder : constant String := "fixtures/external/" & External.Flash_Directory;
+      Bad    : constant String :=
+        (if Ada.Directories.Exists (Folder)
+         then External.Mismatches (Folder, External.VP3_Files) & External.Mismatches (Folder, External.Ogg_Files)
+              & External.Mismatches (Folder, External.QuickTime_VP3_Files)
+              & External.Mismatches (Folder, External.VP6_Files)
+              & External.Mismatches (Folder, External.Flash_VP6_Files)
+              & External.Mismatches (Folder, External.FLV_Files) & External.Mismatches (Folder, External.Screen_Files)
+         else "missing at " & Folder);
+   begin
+      Check (Bad = "", "VP3, VP6, Ogg and Flash files (run fetch_vectors): " & Bad);
+      if Bad = "" then
+         Check_Foreign (Folder, External.Flash_Streams, Seeks => 40);
+      end if;
+   end Flash_Files;
+
    ------------------------------------------------------------------------------------------------------------
    --  Every container that is claimed for a format
 
    procedure Containers (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
 
-      procedure Check_Format (File_Path, Tag : String; Codec : Codec_Id) is
+      type Kind_List is array (Positive range <>) of Container_Kind;
+
+      --  The pictures of a file in each of Kinds.
+      procedure Check_Kinds (File_Path, Tag : String; Codec : Codec_Id; Kinds : Kind_List) is
          Data    : constant Byte_Array := Load (File_Path);
          Packets : constant Data_Vectors.Vector := Packets_Of (Data);
          Want    : constant Outcome := Decode (Data);
@@ -602,9 +710,18 @@ package body Videolib.Testing.Test_Coded is
          Height := Video_Track (R).Video.Coded_Height;
          Readers.Close (R);
          Check (Want.Status = Ok and then not Want.Pictures.Is_Empty, Tag & ": the original decodes");
-         Check_File (AVI_Of (Packets, Tag, Width, Height), AVI);
-         Check_File (Matroska_Of (Packets, Tag, Width, Height), Matroska);
-         Check_File (QuickTime_Of (Packets, Tag, Width, Height), QuickTime);
+         for Kind of Kinds loop
+            Check_File
+              ((case Kind is
+                   when AVI => AVI_Of (Packets, Tag, Width, Height),
+                   when Matroska => Matroska_Of (Packets, Tag, Width, Height),
+                   when others => QuickTime_Of (Packets, Tag, Width, Height)), Kind);
+         end loop;
+      end Check_Kinds;
+
+      procedure Check_Format (File_Path, Tag : String; Codec : Codec_Id) is
+      begin
+         Check_Kinds (File_Path, Tag, Codec, [AVI, Matroska, QuickTime]);
       end Check_Format;
    begin
       Check_Format ("fixtures/coded/mpeg4_simple.avi", "XVID", MPEG4_Part2);
@@ -614,6 +731,19 @@ package body Videolib.Testing.Test_Coded is
       Check_Format ("fixtures/coded/microsoft_v3.avi", "DIV3", MS_MPEG4_V3);
       Check_Format ("fixtures/coded/mpeg1_simple.avi", "MPG1", MPEG1_Video);
       Check_Format ("fixtures/coded/mpeg2_fields.mkv", "MPG2", MPEG2_Video);
+      --  VP3, VP6 and Screen Video: the pictures of fetched and generated files in the other containers.
+      declare
+         Folder : constant String := "fixtures/external/" & External.Flash_Directory;
+      begin
+         if Ada.Directories.Exists (Folder & "/vp31.avi")
+           and then Ada.Directories.Exists (Folder & "/interlaced32x32.avi")
+         then
+            Check_Format (Folder & "/vp31.avi", "VP31", VP3);
+            Check_Kinds (Folder & "/interlaced32x32.avi", "VP62", VP6, [AVI, Matroska]);
+         else
+            Check (False, "VP3 and VP6 files are missing (run fetch_vectors)");
+         end if;
+      end;
       --  No encoder writes the first version any more.
       if Ada.Directories.Exists ("fixtures/external/" & External.MPEG4_Directory & "/mpg4.avi") then
          Check_Format ("fixtures/external/" & External.MPEG4_Directory & "/mpg4.avi", "MPG4", MS_MPEG4_V1);
@@ -625,8 +755,9 @@ package body Videolib.Testing.Test_Coded is
    ------------------------------------------------------------------------------------------------------------
    --  Seeks, thumbnails, playback
 
-   --  Seek to every picture, last to first and then in jumps.
-   procedure Check_Seeks (Data : Byte_Array; Want : Picture_Vectors.Vector; Label : String) is
+   procedure Check_Seeks
+     (Data : Byte_Array; Want : Picture_Vectors.Vector; Label : String; Most : Positive := Positive'Last)
+   is
       R      : Readers.Reader;
       D      : Decoders.Decoder;
       N      : Videolib.Seeking.Navigator;
@@ -638,9 +769,11 @@ package body Videolib.Testing.Test_Coded is
       Readers.Open_Memory (R, Data, Readers.Default_Options, Defaults, S);
       Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S, Workers => 1);
       Check_Status (S, Ok, Label & ": configure");
-      for Turn in 1 .. 2 * Count loop
+      for Turn in 1 .. Positive'Min (2 * Count, Most) loop
          declare
-            I : constant Positive := (if Turn <= Count then Count + 1 - Turn else 1 + 5 * Turn mod Count);
+            I : constant Positive :=
+              (if Most < 2 * Count then 1 + 7_919 * Turn mod Count
+               elsif Turn <= Count then Count + 1 - Turn else 1 + 5 * Turn mod Count);
          begin
             Videolib.Seeking.Seek_Frame (N, R, D, Want (I).Time, Readers.Exact_At_Or_After, F, Result, S);
             Check_Status (S, Ok, Label & ": seek to picture" & I'Image);
@@ -1265,6 +1398,11 @@ package body Videolib.Testing.Test_Coded is
       Register_Routine (T, MPEG_Pictures'Access,
                         "M14-01, M14-02 MPEG-1 and MPEG-2, 4:2:0 and 4:2:2, frames of fields: pictures and times");
       Register_Routine (T, Foreign_Recordings'Access, "M24-01, M24-02 recordings of broadcasts, discs: pictures, seek");
+      Register_Routine (T, Ogg_Pictures'Access, "M28-01 Theora in Ogg and Matroska, VP8 in Ogg: pictures, times");
+      Register_Routine (T, Theora_Vectors'Access, "M28-01 Theora test files: pictures, times, seeks");
+      Register_Routine (T, Flash_Pictures'Access, "M28-02 Flash video with H.263, H.264 and VP9: pictures and times");
+      Register_Routine (T, Flash_Files'Access,
+                        "M28-01, M28-02 VP3, VP6, Theora and Flash files of other programs: pictures, times, seeks");
       Register_Routine (T, Stream_Pictures'Access,
                         "M24-01 transport, disc and bare streams: pictures, and times across a wrap");
       Register_Routine (T, Foreign_MPEG'Access,

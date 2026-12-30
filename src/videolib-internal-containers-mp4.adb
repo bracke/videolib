@@ -9,6 +9,7 @@ with Videolib.Internal.Sound_Streams;
 with Videolib.Internal.Speaker_Layouts;
 with Videolib.Internal.Video_Tags;
 with Videolib.Internal.Packet_Bridge;
+with Zlib;
 
 package body Videolib.Internal.Containers.MP4 is
 
@@ -1357,8 +1358,8 @@ package body Videolib.Internal.Containers.MP4 is
             Track.Support := Malformed;
          end Bad;
 
-         --  The tables of ADPCM sound count single frames in files written by QuickTime, and packets in others: then
-         --  the size of a sample is that of a packet, or each has its own.
+         --  The tables of ADPCM and old MPEG sound count single frames in files written by QuickTime, and packets in
+         --  others: then the size of a sample is that of a packet, or each has its own.
          procedure Count_Packets (Version : Natural_64) is
             Frames : Natural_64 := 64;
             Bytes  : Natural_64 := 34 * Natural_64 (Track.Audio.Channels);
@@ -1619,6 +1620,7 @@ package body Videolib.Internal.Containers.MP4 is
                   Track.Codec := MPEG1_Video;
                elsif Videolib.Internal.Video_Tags.Codec_Of (Format)
                  in MPEG1_Video | MPEG2_Video | MPEG4_Part2 | H263 | Sorenson_H263 | MS_MPEG4_V1 .. MS_MPEG4_V3 | FFV1
+                   | VP3
                then
                   Track.Codec := Videolib.Internal.Video_Tags.Codec_Of (Format);
                elsif Format = "raw " then
@@ -1718,8 +1720,10 @@ package body Videolib.Internal.Containers.MP4 is
                   Track.Codec := ALAC;
                elsif Format in ".mp3" | "ms" & Character'Val (0) & Character'Val (16#55#) then
                   Track.Codec := MP3;
+                  Count_Packets (Version);
                elsif Format = ".mp2" then
                   Track.Codec := MP2;
+                  Count_Packets (Version);
                elsif Format in "samr" | "sawb" then
                   --  One channel, although the entry says two (3GPP TS 26.244 section 6.5).
                   Track.Codec := (if Format = "samr" then AMR_NB else AMR_WB);
@@ -1842,6 +1846,8 @@ package body Videolib.Internal.Containers.MP4 is
       Span_Known  : Boolean := False;
       Movie_Turn  : Signs := Identity;
       Have_Mvhd   : Boolean := False;
+      --  The box with a compressed movie header.
+      Packed      : Box;
 
       type Trex_Entry is record
          Id    : Natural_64 := 0;
@@ -2457,6 +2463,76 @@ package body Videolib.Internal.Containers.MP4 is
          end if;
       end In_Mvex;
 
+      --  The parts of a compressed movie header (QuickTime File Format, "Compressed Movie Resources").
+      procedure In_Cmov (B : Box; R : in out Status_Code) is
+         use type Zlib.Status_Code;
+         Head : Byte_Array (0 .. 3);
+      begin
+         if B.Kind = "dcom" then
+            Read_Body (Env, B, 4, Head, R);
+            if R = Ok and then Four_CC (Head, 0) /= "zlib" then
+               Fail (Generic_Unsupported, "a movie header compressed as " & Printable (Four_CC (Head, 0)),
+                     Unsupported_Feature, B.Start);
+               R := Unsupported_Feature;
+            end if;
+         elsif B.Kind = "cmvd" then
+            if not Env.Unpacked.Is_Null then
+               Fail (Mp4_Bad_Box, "two compressed movie headers", Malformed, B.Start);
+               R := Malformed;
+               return;
+            end if;
+            Read_Body (Env, B, 5, Head, R);
+            if R /= Ok then
+               return;
+            elsif Payload_Size (B) > Env.Bounds.Max_Metadata_Bytes then
+               Fail (Metadata_Limit, "a compressed movie header larger than Max_Metadata_Bytes", Over_Limit, B.Start);
+               R := Over_Limit;
+               return;
+            end if;
+            declare
+               type Byte_Access is access Byte_Array;
+               type Coded_Access is access Zlib.Byte_Array;
+               procedure Free is new Ada.Unchecked_Deallocation (Byte_Array, Byte_Access);
+               procedure Free is new Ada.Unchecked_Deallocation (Zlib.Byte_Array, Coded_Access);
+               Data   : Byte_Access := new Byte_Array (1 .. Byte_Offset (Payload_Size (B) - 4));
+               Coded  : Coded_Access := new Zlib.Byte_Array (1 .. Data'Length);
+               Code   : Zlib.Status_Code;
+            begin
+               Read_Exact (Env, B.Data + 4, Data.all, R);
+               for I in Coded'Range loop
+                  Coded (I) := Zlib.Byte (Data (Byte_Offset (I)));
+               end loop;
+               Free (Data);
+               if R = Ok then
+                  declare
+                     Output : constant Zlib.Byte_Array :=
+                       Zlib.Inflate_Limited (Coded.all, Zlib.Zlib_Header, Natural (Env.Bounds.Max_Metadata_Bytes),
+                                             Code);
+                  begin
+                     if Code = Zlib.Insufficient_Memory then
+                        Fail (Metadata_Limit, "a movie header larger than Max_Metadata_Bytes", Over_Limit, B.Start);
+                        R := Over_Limit;
+                     elsif Code /= Zlib.Ok or else Output'Length < 8 then
+                        Fail (Mp4_Bad_Box, "a damaged compressed movie header", Malformed, B.Start);
+                        R := Malformed;
+                     else
+                        Work_Budget.Charge (Env.Work, Output'Length, R);
+                        if R = Ok then
+                           Buffers.Allocate (Env.Unpacked, Env.Account, Byte_Count (Output'Length), R);
+                        end if;
+                        if R = Ok then
+                           for I in Output'Range loop
+                              Env.Unpacked.Data (Byte_Offset (I - Output'First + 1)) := Byte (Output (I));
+                           end loop;
+                        end if;
+                     end if;
+                  end;
+               end if;
+               Free (Coded);
+            end;
+         end if;
+      end In_Cmov;
+
       procedure In_Moov (B : Box; R : in out Status_Code) is
       begin
          if B.Kind = "mvhd" then
@@ -2507,8 +2583,13 @@ package body Videolib.Internal.Containers.MP4 is
             D.Fragmented := True;
             Children (Env, B, B.Data, 3, In_Mvex'Access, R);
          elsif B.Kind = "cmov" then
-            Fail (Generic_Unsupported, "compressed movie header (cmov)", Unsupported_Feature, B.Start);
-            R := Unsupported_Feature;
+            if Packed.Kind = "cmov" then
+               Fail (Mp4_Bad_Box, "a compressed movie header within another", Malformed, B.Start);
+               R := Malformed;
+            else
+               Packed := B;
+               Children (Env, B, B.Data, 3, In_Cmov'Access, R);
+            end if;
          end if;
       end In_Moov;
       --  The fragments of a fragmented movie: defaults, the open-time scan of a seekable source, the segment
@@ -2732,6 +2813,18 @@ package body Videolib.Internal.Containers.MP4 is
       end if;
 
       Children (Env, Moov, Moov.Data, 2, In_Moov'Access, Status);
+      if Status = Ok and then Packed.Kind = "cmov" then
+         if Have_Mvhd or else Env.Unpacked.Is_Null then
+            Fail (Mp4_Bad_Box, "a compressed movie header without its data or beside another", Malformed, Packed.Start);
+         else
+            Read_Header (Env, Unpacked_Base, Unpacked_Base + Env.Unpacked.Length, Moov, Status);
+            if Status = Ok and then Moov.Kind /= "moov" then
+               Fail (Mp4_Bad_Box, "a compressed movie header that holds no movie box", Malformed, Packed.Start);
+            elsif Status = Ok then
+               Children (Env, Moov, Moov.Data, 2, In_Moov'Access, Status);
+            end if;
+         end if;
+      end if;
       if Status /= Ok then
          Release_Tracks (D);
          Info.Tracks.Clear;

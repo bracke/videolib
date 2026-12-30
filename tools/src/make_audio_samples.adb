@@ -108,12 +108,23 @@ procedure Make_Audio_Samples is
             elsif Item.Box = Audio.M2TS_File then
                Add ("-mpegts_m2ts_mode"); Add ("1");
             end if;
+         when Audio.Ogg_File =>
+            Add ("-c:v"); Add ("libtheora"); Add ("-q:v"); Add ("7");
+         when Audio.FLV_File | Audio.New_FLV_File =>
+            Add ("-c:v"); Add ("flv"); Add ("-q:v"); Add ("3");
       end case;
-      Add ("-c:a"); Add (Audio.Encoder_Name (Item.Audio));
+      Add ("-c:a");
+      --  The FFmpeg 9.1 at hand has its own Opus encoder only.
+      Add (if Item.Audio = Audio.Opus_Codec and then Item.Box = Audio.New_FLV_File then "opus"
+           else Audio.Encoder_Name (Item.Audio));
       case Item.Audio is
          when Audio.Opus_Codec =>
             Add ("-b:a"); Add (if Item.Channels = 6 then "192k" else "96k");
-            Add ("-application"); Add ("audio");
+            if Item.Box = Audio.New_FLV_File then
+               Add ("-strict:a"); Add ("-2");
+            else
+               Add ("-application"); Add ("audio");
+            end if;
             if Item.Channels = 6 then
                Add ("-mapping_family"); Add ("1");
             end if;
@@ -171,7 +182,8 @@ procedure Make_Audio_Samples is
               when Audio.Matroska_File => "matroska", when Audio.WebM_File => "webm",
               when Audio.AVI_File => "avi", when Audio.MP4_File => "mp4", when Audio.MOV_File => "mov",
               when Audio.GP3_File => "3gp",
-              when Audio.TS_File .. Audio.M2TS_File => "mpegts", when Audio.VOB_File => "vob");
+              when Audio.TS_File .. Audio.M2TS_File => "mpegts", when Audio.VOB_File => "vob",
+              when Audio.Ogg_File => "ogg", when Audio.FLV_File | Audio.New_FLV_File => "flv");
       Add (Output);
       Run ("write " & Item.Name.all, Args);
       Ada.Directories.Delete_File (Video);
@@ -181,8 +193,9 @@ procedure Make_Audio_Samples is
       if Item.Oracle = Audio.Decoder_Output and then Item.Audio /= Audio.DTS_Express_Codec then
          Args.Clear;
          Add ("-hide_banner"); Add ("-loglevel"); Add ("error"); Add ("-y");
-         Add ("-c:a"); Add (if Item.Audio = Audio.Opus_Codec then "libopus"
-                           elsif Item.Audio in Audio.Companded | Audio.ADPCM_Encoding
+         Add ("-c:a"); Add (if Item.Audio = Audio.Opus_Codec
+                           then (if Item.Box = Audio.New_FLV_File then "opus" else "libopus")
+                           elsif Item.Audio in Audio.Companded | Audio.ADPCM_Encoding | Audio.Nellymoser_Codec
                            then Audio.Encoder_Name (Item.Audio)
                            elsif Item.Box = Audio.LATM_File then "aac_latm"
                            elsif Item.Audio in Audio.AAC_Encoding then "aac"

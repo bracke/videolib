@@ -53,6 +53,12 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
   restore snapshot, its indexed frame buffer, LZW tables and the output canvas), and giflib's
   `Max_Allocation_Bytes`, canvas, snapshot and output limits are set within it. A logical screen beyond
   `Max_Side` or `Max_Frame_Pixels` is refused before anything is allocated.
+- Theora and VP3 reserve four pictures' samples and working data per coded block at the first picture, VP6 its reference
+  pictures and one record per macroblock, Screen Video 3 bytes per pixel (12 and 8 bytes per block for version 2).
+- Ogg keeps one packet under way per stream, charged as it grows; FLV one cache of 256 KiB. Both are limited to 4,096
+  joined parts, and opening them reads at most 4 MiB (Ogg) or 9 MiB (FLV) ahead of the media. Script data of FLV are read
+  to 16 levels and 65,536 values, and kept as text within `Max_Metadata_Bytes`.
+- A compressed QuickTime movie header is unpacked to at most `Max_Metadata_Bytes`, whatever size it states.
 - Indexes are charged per entry: AVI 48 bytes, GIF 48 bytes, Matroska cues and key blocks 48 bytes, Y4M 8
   bytes. Matroska tags, chapters and attachment descriptions are charged their text plus 64 bytes against
   `Max_Metadata_Bytes`.

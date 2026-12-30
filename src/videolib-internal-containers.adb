@@ -14,6 +14,21 @@ package body Videolib.Internal.Containers is
       end if;
    end Free;
 
+   --  Take bytes from Env.Unpacked, as many as there are.
+   procedure Read_Unpacked (Env : Environment; Offset : Byte_Count; Buffer : out Byte_Array; Last : out Byte_Offset)
+   is
+      From : constant Byte_Count := Offset - Unpacked_Base;
+      Size : constant Byte_Count := (if Env.Unpacked.Is_Null then 0 else Env.Unpacked.Length);
+   begin
+      Last := Buffer'First - 1;
+      if From < Size then
+         Last := Last + Byte_Offset (Byte_Count'Min (Buffer'Length, Size - From));
+         Buffer (Buffer'First .. Last) :=
+           Env.Unpacked.Data (1 + Byte_Offset (From) .. Byte_Offset (From) + (Last - Buffer'First + 1));
+      end if;
+      Buffer (Last + 1 .. Buffer'Last) := [others => 0];
+   end Read_Unpacked;
+
    procedure Read_Exact
      (Env    : in out Environment;
       Offset : Byte_Count;
@@ -25,7 +40,16 @@ package body Videolib.Internal.Containers is
       if Status /= Ok then
          return;
       end if;
-      Videolib.Sources.Read_Exact_At (Env.Source.all, Offset, Buffer, Status);
+      if Offset >= Unpacked_Base then
+         declare
+            Last : Byte_Offset;
+         begin
+            Read_Unpacked (Env, Offset, Buffer, Last);
+            Status := (if Last = Buffer'Last then Ok else End_Of_Stream);
+         end;
+      else
+         Videolib.Sources.Read_Exact_At (Env.Source.all, Offset, Buffer, Status);
+      end if;
    end Read_Exact;
 
    procedure Read_Some
@@ -41,7 +65,11 @@ package body Videolib.Internal.Containers is
       if Status /= Ok then
          return;
       end if;
-      Videolib.Sources.Read_At (Env.Source.all, Offset, Buffer, Last, Status);
+      if Offset >= Unpacked_Base then
+         Read_Unpacked (Env, Offset, Buffer, Last);
+      else
+         Videolib.Sources.Read_At (Env.Source.all, Offset, Buffer, Last, Status);
+      end if;
    end Read_Some;
 
    procedure Read_Available

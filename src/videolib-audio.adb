@@ -6,6 +6,7 @@ with Videolib.Timestamps;
 
 package body Videolib.Audio is
 
+   use type Byte;
    use type Byte_Offset;
    use type Audiolib.Descriptions.Sample_Kind;
    use type Videolib.Tracks.Track_Kind;
@@ -31,11 +32,26 @@ package body Videolib.Audio is
       if Starts_With (Tag, "wFormatTag") then
          --  AVI: the stream format is a WAVEFORMATEX, kept whole as the codec private data.
          return "A_MS/ACM";
-      elsif Starts_With (Tag, "A_") then
+      elsif Starts_With (Tag, "A_") or else (Track.Codec = Speex and then Tag = "speex") then
          return Tag;
       elsif Names_Wave_Format (Raw) and then Track.Codec = ADPCM then
          --  The codec private data is the WAVEFORMATEX of the entry's wave atom.
          return "A_MS/ACM";
+      elsif Starts_With (Tag, "FLV ") then
+         --  Flash video: a format number, or four characters.
+         return
+           (case Track.Codec is
+               when PCM_Audio  => (if Tag = "FLV 7" then "alaw" elsif Tag = "FLV 8" then "ulaw" else "A_PCM/INT/LIT"),
+               when ADPCM      => "adpcm_swf",
+               when Nellymoser => "nellymoser",
+               when MP3        => ".mp3",
+               when AAC        => "A_AAC",
+               when Speex      => "speex",
+               when Opus       => "A_OPUS",
+               when FLAC       => "A_FLAC",
+               when AC3        => "A_AC3",
+               when EAC3       => "A_EAC3",
+               when others     => "");
       elsif Raw'Length = 4 then
          --  An ISO BMFF or QuickTime sample entry; "raw " keeps its space.
          return Raw;
@@ -163,6 +179,7 @@ package body Videolib.Audio is
       end if;
       Item.Delay_Ns := Item.Delay_Ns + Tick ((Wide (Item.Latency) * Second + Wide (Item.Rate) / 2) / Wide (Item.Rate));
       Item.Track := Track.Id;
+      Item.Described := Track;
       Item.Given_Known := Track.Audio.Positions_Known and then Track.Audio.Channels in Audiolib.Channel_Count;
       Item.Given_Channels := (if Item.Given_Known then Track.Audio.Channels else 0);
       Item.Given := Track.Audio.Positions;
@@ -171,6 +188,7 @@ package body Videolib.Audio is
       Item.Continuing := False;
       Item.Lead_In := 0;
       Item.Streamed := Config.Byte_Stream;
+      Item.Rough := Starts_With (Ada.Strings.Unbounded.To_String (Track.Codec_Tag), "FLV ");
       Item.Lead_Packets :=
         Videolib.Internal.Audio_Lead.Lead_Of
           (Track.Codec, Natural_64 (Item.Rate), Item.Core.Description.Channels = 1).Packets;
@@ -255,6 +273,53 @@ package body Videolib.Audio is
    end Keep;
 
    --  Decode a packet to all channels in the codec's order.
+   --  Go on with other headers. The same ones again change nothing. What is decoded keeps its rate and channels.
+   procedure Renew (Item : in out Audio_Decoder; Packet : Videolib.Packets.Packet; Status : out Status_Code) is
+      Headers : constant Byte_Array := Videolib.Packets.Side_Data (Packet);
+      Track   : Videolib.Tracks.Track_Info := Item.Described;
+      Before  : constant Audiolib.Descriptions.Description := Item.Core.Description;
+      Anchor  : constant Tick := Item.Anchor_Ns;
+      Frames  : constant Wide := Item.Anchor_Frames;
+      Going   : constant Boolean := Item.Continuing;
+      Lead_In : constant Natural := Item.Lead_In;
+   begin
+      Status := Ok;
+      if Natural (Track.Codec_Private.Length) = Headers'Length
+        and then (for all K in 0 .. Headers'Length - 1 =>
+                    Track.Codec_Private (K) = Headers (Headers'First + Byte_Offset (K)))
+      then
+         return;
+      end if;
+      Track.Codec_Private.Clear;
+      for B of Headers loop
+         Track.Codec_Private.Append (B);
+      end loop;
+      Item.Configure (Track, Packet, Status);
+      if Status = Ok
+        and then (Item.Core.Description.Sample_Rate /= Before.Sample_Rate
+                  or else Item.Core.Description.Channels /= Before.Channels)
+      then
+         Status := Unsupported_Feature;
+      end if;
+      if Status /= Ok then
+         --  As before: later packets of the old kind can be decoded.
+         declare
+            Again : Status_Code;
+         begin
+            Track := Item.Described;
+            Item.Configure (Track, Again);
+            if Again /= Ok then
+               Status := Again;
+            end if;
+         end;
+         return;
+      end if;
+      Item.Anchor_Ns := Anchor;
+      Item.Anchor_Frames := Frames;
+      Item.Continuing := Going;
+      Item.Lead_In := Lead_In;
+   end Renew;
+
    procedure Decode_All
      (Item    : in out Audio_Decoder;
       Packet  : Videolib.Packets.Packet;
@@ -283,8 +348,10 @@ package body Videolib.Audio is
 
       --  Container timestamps are rounded (Matroska: to its TimestampScale, 1 ms by default): a packet within
       --  1 ms and one frame of where the previous samples end continues them.
-      --  The bytes of an AVI stream are timed by its average bit rate, which strays by parts of a frame.
-      Slack : constant Wide := (if Item.Streamed then 40_000_000 else 1_000_000 + Second / Rate + 1);
+      --  The bytes of an AVI stream are timed by its average bit rate, which strays by parts of a frame, and the tags
+      --  of Flash video by whatever clock a recorder had.
+      Slack : constant Wide :=
+        (if Item.Streamed or else Item.Rough then 40_000_000 else 1_000_000 + Second / Rate + 1);
 
       Begin_Frame : Wide;
    begin
@@ -292,6 +359,13 @@ package body Videolib.Audio is
       if Info.Track /= Item.Track then
          Status := Invalid_Argument;
          return;
+      elsif Videolib.Packets.Has_Side_Data (Packet)
+        and then Videolib.Packets.Side_Data_Id (Packet) = Videolib.Packets.New_Headers
+      then
+         Renew (Item, Packet, Status);
+         if Status /= Ok then
+            return;
+         end if;
       end if;
       Item.Core.Decode (Videolib.Packets.Payload (Packet), Samples, Result);
       Item.Diags := Item.Core.Diagnostics;

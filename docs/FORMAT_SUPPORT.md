@@ -23,7 +23,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mpeg_ts | verified |
 | mpeg_ps | verified |
 | elementary_video | verified |
-| ogg | unsupported |
+| ogg | verified |
+| flv | verified |
 | asf | unsupported |
 
 ### Verified container and codec bindings
@@ -45,6 +46,9 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | ms_mpeg4_v1 | I and P pictures ('MPG4', 'MP41'); YUV420_8 |
 | avi | ms_mpeg4_v2 | I and P pictures, slices ('MP42', 'DIV2'); YUV420_8 |
 | avi | ms_mpeg4_v3 | I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others); YUV420_8 |
+| avi | vp3 | VP3.1 ('VP31'): key and inter pictures, all block modes, loop filter; YUV420_8 |
+| avi | vp6 | 'VP60', 'VP61', 'VP62', 'VP6F' and 'VP6A': simple and advanced profiles, arithmetic and Huffman codes, golden pictures, four vectors, both vector filters, interlaced macroblocks, scaling flags ignored; YUV420_8, with alpha YUVA420_8 |
+| avi | screen_video | versions 1 and 2: blocks that change, rows of blocks, palettes, compression that goes on from the key picture's block or another; BGR_24 |
 | avi | pcm_audio | WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, A-law and mu-law (ITU-T G.711), and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib |
 | avi | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like |
 | avi | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; format tag 0x0055, chunks cut anywhere |
@@ -64,12 +68,16 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | matroska | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | matroska | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
+| matroska | theora | Theora I (versions 3.2.0 and 3.2.1): key and inter pictures, all block modes, four vectors, several quantizers in a picture, loop filter, repeated pictures; 4:2:0, 4:2:2 and 4:4:4 of 8 bits, cropped as signalled |
 | matroska | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
 | matroska | h263 | ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo; YUV420_8 |
 | matroska | sorenson_h263 | I, P and disposable P pictures, all size codes, coefficients of 7 and 11 bits, deblocking flag accepted; YUV420_8 |
 | matroska | ms_mpeg4_v1 | I and P pictures ('MPG4', 'MP41'); YUV420_8 |
 | matroska | ms_mpeg4_v2 | I and P pictures, slices ('MP42', 'DIV2'); YUV420_8 |
 | matroska | ms_mpeg4_v3 | I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others); YUV420_8 |
+| matroska | vp3 | VP3.1 ('VP31'): key and inter pictures, all block modes, loop filter; YUV420_8 |
+| matroska | vp6 | 'VP60', 'VP61', 'VP62', 'VP6F' and 'VP6A': simple and advanced profiles, arithmetic and Huffman codes, golden pictures, four vectors, both vector filters, interlaced macroblocks, scaling flags ignored; YUV420_8, with alpha YUVA420_8 |
+| matroska | screen_video | versions 1 and 2: blocks that change, rows of blocks, palettes, compression that goes on from the key picture's block or another; BGR_24 |
 | matroska | pcm_audio | A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and float samples; A_MS/ACM with the PCM formats of AVI |
 | matroska | aac | AAC-LC, Main, SSR, LTP, HE-AAC, HE-AAC v2 and xHE-AAC via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; A_AAC with CodecDelay and DiscardPadding applied |
 | matroska | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; A_MPEG/L3 with CodecDelay and DiscardPadding applied |
@@ -126,9 +134,10 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | quicktime | ms_mpeg4_v1 | I and P pictures ('MPG4', 'MP41'); YUV420_8 |
 | quicktime | ms_mpeg4_v2 | I and P pictures, slices ('MP42', 'DIV2'); YUV420_8 |
 | quicktime | ms_mpeg4_v3 | I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others); YUV420_8 |
+| quicktime | vp3 | VP3.1 ('VP31'): key and inter pictures, all block modes, loop filter; YUV420_8 |
 | quicktime | pcm_audio | sowt, twos, 'raw ' (unsigned 8-bit), in24, in32, fl32 and fl64 (enda gives the byte order), alaw and ulaw (ITU-T G.711) via audiolib, 1 to 8 channels |
 | quicktime | aac | AAC-LC, Main, SSR, LTP, HE-AAC, HE-AAC v2 and xHE-AAC via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; mp4a with its esds, the encoder delay removed by the edit list |
-| quicktime | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; .mp3, or mp4a with an MPEG audio object type |
+| quicktime | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; .mp3, 'ms' 0x0055, or mp4a with an MPEG audio object type |
 | quicktime | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; .mp2 |
 | quicktime | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; ac-3 with its dac3 |
 | quicktime | eac3 | Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; ec-3 with its dec3 |
@@ -165,6 +174,28 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | elementary_video | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | elementary_video | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | elementary_video | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
+| ogg | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
+| ogg | theora | Theora I (versions 3.2.0 and 3.2.1): key and inter pictures, all block modes, four vectors, several quantizers in a picture, loop filter, repeated pictures; 4:2:0, 4:2:2 and 4:4:4 of 8 bits, cropped as signalled |
+| ogg | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); RFC 7845, the pre-skip and the end of the last page applied |
+| ogg | vorbis | Vorbis I via audiolib: floor 0 and 1, every residue type, 1 to 8 channels; with the positions of the pages |
+| ogg | flac | RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; the FLAC mapping of Ogg |
+| ogg | speex | Speex via audiolib: narrow, wide and ultra-wide band, mono and stereo, variable bit rate and silence; the Speex mapping of Ogg |
+| flv | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
+| flv | vp9 | profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; 8 or 16-bit samples cropped to the frame size, one picture per packet |
+| flv | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| flv | sorenson_h263 | I, P and disposable P pictures, all size codes, coefficients of 7 and 11 bits, deblocking flag accepted; YUV420_8 |
+| flv | vp6 | 'VP60', 'VP61', 'VP62', 'VP6F' and 'VP6A': simple and advanced profiles, arithmetic and Huffman codes, golden pictures, four vectors, both vector filters, interlaced macroblocks, scaling flags ignored; YUV420_8, with alpha YUVA420_8 |
+| flv | screen_video | versions 1 and 2: blocks that change, rows of blocks, palettes, compression that goes on from the key picture's block or another; BGR_24 |
+| flv | pcm_audio | 8 and 16-bit, A-law and mu-law, 1 and 2 channels, via audiolib |
+| flv | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; sound format 10 and 'mp4a' |
+| flv | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; sound formats 2 and 14, and '.mp3' (Enhanced RTMP) |
+| flv | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); 'Opus' (Enhanced RTMP), the pre-skip applied |
+| flv | flac | RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; 'fLaC' (Enhanced RTMP) |
+| flv | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; 'ac-3' (Enhanced RTMP) |
+| flv | eac3 | Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; 'ec-3' (Enhanced RTMP) |
+| flv | adpcm | Flash ADPCM via audiolib: codes of 2 to 5 bits, mono and stereo; sound format 1 |
+| flv | speex | Speex via audiolib: narrow, wide and ultra-wide band, mono and stereo, variable bit rate and silence; sound format 11 |
+| flv | nellymoser | Nellymoser Asao via audiolib: 5.5 to 44.1 kHz, one channel |
 
 ### On the graphics card
 
@@ -296,9 +327,8 @@ through `Videolib.Packets.Create`.
 - Codecs: `V_UNCOMPRESSED` (ColourSpace I420, IYUV, YV12, YUY2, Y800, GREY), `V_MJPEG`, `V_VP8` (M12), `V_VP9`
   (M15) and FFV1 as `V_FFV1` or `V_MS/VFW/FOURCC` 'FFV1' (M11) decode, AVC (M13), and MPEG-4 Part 2, H.263 and Microsoft
   MPEG-4 as `V_MPEG4/ISO/SP`, `V_MPEG4/ISO/ASP`, `V_MPEG4/MS/V3` or by their Windows header (M23), and MPEG-1 and
-  MPEG-2 video as `V_MPEG1` and `V_MPEG2` (M14). AV1, HEVC,
-  Theora and the audio CodecIDs are mapped and
-  their packets delivered, without claiming decode; unknown CodecIDs are `Unsupported_Codec`
+  MPEG-2 video as `V_MPEG1` and `V_MPEG2` (M14), Theora as `V_THEORA` and VP3, VP6 and Screen Video by their Windows
+  header (M28). AV1 and HEVC are mapped and their packets delivered, without claiming decode; unknown CodecIDs are `Unsupported_Codec`
   (`Mkv_Unknown_Codec`).
 - WebM: only VP8, VP9, AV1, Vorbis, Opus and WebVTT tracks; another codec, content compression or
   Attachments are a violation (`Mkv_Webm_Violation`): the track is refused, attachments are ignored.
@@ -354,7 +384,8 @@ through `Videolib.Packets.Create`.
   `trun` versions above 1 (`Unsupported_Feature`, `Mp4_Fragmented`); encrypted fragment samples (`senc`,
   `saiz`, `saio`: the track becomes `Protected_Content`); a sample description other than the first
   (`Unsupported_Feature`, `Mp4_Unsupported_Sample_Entry`).
-- Not supported: compressed movie headers (`cmov`), data in other files (`Mp4_External_Reference`), more than
+- Movie headers that QuickTime compressed with zlib (`cmov`) are unpacked, within `Max_Metadata_Bytes`.
+- Not supported: movie headers compressed in another way, data in other files (`Mp4_External_Reference`), more than
   one sample description in use, protected entries (`encv`, `enca`, `sinf`: `Protected_Content`), DASH and HLS
   manifests.
 - Evidence: hand-written files covering each table form and each fragment rule (forward-only and seekable,
@@ -654,6 +685,32 @@ through `Videolib.Packets.Create`.
   `lpcm` sound descriptions are mapped but not advertised: FFmpeg does not write them and no independent
   sample is known.
 
+### Ogg (M28)
+
+- Pages with checked CRCs, packets across pages, any number of streams side by side, and files joined one after the
+  other: the times of the later ones go on where the last ended. A stream of a later part continues the track it fits;
+  one that fits none is ignored (`Ogg_Stream_Ignored`). Skeleton streams are read past.
+- Video: Theora and VP8. Audio: Vorbis, Opus, FLAC and Speex. An Ogg file without video is refused like any other.
+- Times come from the granule positions; seeking divides the file by them, within `Max_Seek_Scan_Bytes`.
+- Not supported: OGM (other codecs in Ogg), Dirac, Kate and CMML text, and streams that begin with another mapping.
+
+### Theora and VP3 (M28)
+
+- Theora I in 4:2:0, 4:2:2 and 4:4:4; repeated pictures are delivered as pictures of their own. VP3.1 (`VP31`) in AVI,
+  Matroska and QuickTime. VP3.0, VP4 and VP5 are not supported.
+
+### Flash video (M28)
+
+- Tags of picture, sound and script data; the metadata are read as inert values within limits. Joined files, cut files,
+  and files whose tags are damaged go on at the next good tag. Seeking divides the file by the tags' times and needs no
+  key frame list; the lists that some programs write are not trusted.
+- Video: Sorenson H.263, Screen Video 1 and 2, VP6, VP6 with alpha, H.264, and by the names of Enhanced RTMP also VP8,
+  VP9 and H.264, with several tracks and times in nanoseconds. HEVC and AV1 are recognised only.
+- Audio: PCM, A-law, mu-law, Flash ADPCM, MP3, AAC, Speex and Nellymoser, and by name Opus, FLAC, AC-3 and E-AC-3.
+- A track that begins after the opening probe (8 MiB or 30 s), and a change of codec, rate or channels within the file,
+  are left out with `Flv_Track_Ignored`. Encrypted tags are refused.
+- VP6 pictures with alpha are delivered as stored, which by Adobe's text is multiplied with the alpha already.
+
 ### Parallel decoding and performance (M18)
 
 - `parallel_decoding`: with `Workers` > 1 (`Decoders.Configure`, `Session_Options.Decode_Workers`), VP9 decodes
@@ -669,4 +726,4 @@ through `Videolib.Packets.Create`.
 
 ## Detected but not supported
 
-Ogg and ASF are detected and reported as `Unsupported_Container`; they are planned as M28 and M29.
+ASF is detected and reported as `Unsupported_Container`; it is planned as M29.

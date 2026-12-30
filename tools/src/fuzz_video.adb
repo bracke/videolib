@@ -27,8 +27,10 @@ with Videolib_Fixtures.Coded;
 with Videolib_Fixtures.External;
 with Videolib_Fixtures.FFV1;
 with Videolib_Fixtures.Fonts;
+with Videolib_Fixtures.Flash;
 with Videolib_Fixtures.Interop;
 with Videolib_Fixtures.MP4.Fragments;
+with Videolib_Fixtures.Ogg;
 with Videolib_Fixtures.Subtitles;
 with Videolib_Tool_Support;
 
@@ -410,7 +412,10 @@ procedure Fuzz_Video is
       for Iteration in 1 .. Iterations loop
          declare
             Case_Seed : constant Unsigned_64 := Seed;
-            Input     : constant Byte_Array := Mutate (Mutate (Original));
+            Changed   : constant Byte_Array := Mutate (Mutate (Original));
+            --  Pages of Ogg with a wrong checksum are left out whole: half of the time they get right ones.
+            Input     : constant Byte_Array :=
+              (if Iteration mod 2 = 0 then Videolib_Fixtures.Ogg.Resealed (Changed) else Changed);
             Frames    : Natural;
             Status    : Videolib.Status_Code;
             Start     : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
@@ -514,6 +519,11 @@ procedure Fuzz_Video is
       end loop;
       --  Movie fragments: trex, tfhd, tfdt and trun fields, base offsets and the segment index.
       Fuzz_Seed ("fragmented_mp4", Videolib_Fixtures.MP4.Fragments.Example.File.To_Array);
+      --  Flash Screen Video 2 with its palette and the pictures it goes on from; VP6 with every mode and table.
+      Fuzz_Seed ("screen_video_2", Videolib_Fixtures.Flash.Screen_File);
+      for Number in 101 .. 121 loop
+         Fuzz_Seed ("vp6" & Integer'Image (-Number), Videolib_Fixtures.Flash.VP6_File (Number));
+      end loop;
       --  The FFmpeg-written interoperability samples.
       for Item of Videolib_Fixtures.Interop.Cases loop
          declare

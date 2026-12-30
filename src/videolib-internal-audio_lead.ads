@@ -48,7 +48,7 @@ package Videolib.Internal.Audio_Lead is
                    begin (Whole with delta Packets => Whole.Packets + (if Whole.Packets > 0 then 1 else 0)))
       else (case Codec is
          when AAC | DTS | TrueHD | MLP | Speex | AMR_NB | AMR_WB => (Packets => History, others => <>),
-         when AC3 | EAC3 | MP2 => (Packets => 1, others => <>),
+         when AC3 | EAC3 | MP2 | Nellymoser => (Packets => 1, others => <>),
          --  MPEG-2 frames of Layer III are half as long as those of MPEG-1, and refer back half as far.
          when MP3 =>
            (if Rate in 1 .. 31_999

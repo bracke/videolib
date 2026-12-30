@@ -34,8 +34,12 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum LATM_File The same, its AAC in the LATM multiplex instead of ADTS.
    --  @enum M2TS_File Blu-ray's transport stream.
    --  @enum VOB_File MPEG program stream as on a DVD.
+   --  @enum Ogg_File Ogg, with Theora.
+   --  @enum FLV_File Flash video.
+   --  @enum New_FLV_File Flash video whose sound is named by four letters (Enhanced RTMP), written by FFmpeg 9.1.
    type Container is
-     (Matroska_File, WebM_File, AVI_File, MP4_File, MOV_File, GP3_File, TS_File, LATM_File, M2TS_File, VOB_File);
+     (Matroska_File, WebM_File, AVI_File, MP4_File, MOV_File, GP3_File, TS_File, LATM_File, M2TS_File, VOB_File,
+      Ogg_File, FLV_File, New_FLV_File);
 
    subtype MPEG_File is Container range TS_File .. VOB_File;
 
@@ -69,6 +73,8 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum ADPCM_MS Microsoft ADPCM.
    --  @enum ADPCM_DVI IMA ADPCM in WAVE blocks.
    --  @enum ADPCM_QT IMA ADPCM in QuickTime packets (ima4).
+   --  @enum ADPCM_Flash The ADPCM of Flash, 4 bits.
+   --  @enum Nellymoser_Codec Nellymoser Asao (FFmpeg's encoder).
    --  @enum AAC_Codec AAC-LC (FFmpeg's encoder, without noise substitution, whose decoded values are random).
    --  @enum AAC_Main_Codec The same in the Main profile, with prediction.
    --  @enum AAC_LTP_Codec The same in the Long Term Prediction profile.
@@ -80,11 +86,11 @@ package Videolib_Fixtures.Audio_Interop is
       Vorbis_Codec, AAC_Codec, AAC_Main_Codec, AAC_LTP_Codec, HE_AAC_Codec, HE_AAC_V2_Codec, AC3_Codec, EAC3_Codec,
       DTS_Codec, DTS_Express_Codec, TrueHD_Codec, MLP_Codec, ALAC_Codec,
       TTA_Codec, WavPack_Codec, Speex_Codec, AMR_Codec, AMR_WB_Codec,
-      MP3_Codec, MP2_Codec, ADPCM_MS, ADPCM_DVI, ADPCM_QT);
+      MP3_Codec, MP2_Codec, ADPCM_MS, ADPCM_DVI, ADPCM_QT, ADPCM_Flash, Nellymoser_Codec);
 
    subtype Companded is Encoding range PCM_A_Law .. PCM_Mu_Law;
 
-   subtype ADPCM_Encoding is Encoding range ADPCM_MS .. ADPCM_QT;
+   subtype ADPCM_Encoding is Encoding range ADPCM_MS .. ADPCM_Flash;
 
    subtype AAC_Encoding is Encoding range AAC_Codec .. HE_AAC_V2_Codec;
 
@@ -92,8 +98,9 @@ package Videolib_Fixtures.Audio_Interop is
 
    --  How decoded samples are checked.
    --  @enum Exact Every decoded sample equals the source signal as the encoding stores it (Stored).
-   --  @enum Decoder_Output Every decoded sample is within Tolerance of the committed decoder output; for AC-3, whose
-   --  decoders each draw random noise, the root mean square difference of every channel is within Noise_Tolerance.
+   --  @enum Decoder_Output Every decoded sample is within Tolerance of the committed decoder output; for AC-3 and
+   --  Nellymoser, whose decoders each draw random noise, the root mean square difference of every channel is within
+   --  Noise_Tolerance.
    type Oracle_Kind is (Exact, Decoder_Output);
 
    --  The largest difference allowed against a decoder's output.
@@ -106,7 +113,12 @@ package Videolib_Fixtures.Audio_Interop is
    --  The largest difference allowed for Speex: libspeex works in single precision and gives 16-bit samples.
    Speex_Tolerance : constant := 2.0 ** (-12);
 
-   --  The largest root mean square difference allowed for AC-3; a shift of the signal by one sample exceeds it.
+   --  The same for the Opus decoder that FFmpeg wrote itself, which differs so much from libopus; videolib differs from
+   --  that by 2.0 ** (-15).
+   Own_Opus_Tolerance : constant := 2.0 ** (-9);
+
+   --  The largest root mean square difference allowed for AC-3 and Nellymoser; a shift of the signal by
+   --  one sample exceeds it.
    Noise_Tolerance : constant := 2.0 ** (-9);
 
    --  The samples that FFmpeg 9.1 gives after the last packet of HE-AAC: what its filters still hold.
@@ -129,7 +141,7 @@ package Videolib_Fixtures.Audio_Interop is
    --  @field Oracle_Digest For Decoder_Output: the SHA-256 of the committed decoder output; "" otherwise.
    --  @field First_Us The media time of the first decoded sample, in microseconds: 0, except for Vorbis in
    --  Matroska, which states no pre-skip: its first samples come from the second packet, at that packet's
-   --  time (where FFmpeg's decoder also places them).
+   --  time (where FFmpeg's decoder also places them), and for Opus in FLV, whose samples to skip have times.
    type Case_Info is record
       Name          : Text;
       Box           : Container;

@@ -2,6 +2,20 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Ogg, Theora and Flash video
+
+- Ogg files with Theora or VP8 pictures and Vorbis, Opus, FLAC or Speex sound play, joined files included.
+- Flash video files (`.flv`) play: Sorenson H.263, H.264, VP6 with and without alpha, Screen Video 1 and 2, and by the
+  names of Enhanced RTMP VP8, VP9 and H.264, several tracks included; with every sound format of FLV.
+- VP3.1 plays from AVI, Matroska and QuickTime; VP6 and Screen Video from AVI and Matroska too.
+- QuickTime files whose movie header is compressed (`cmov`) open; they were refused.
+- MP3 and MP2 sound in old QuickTime files, whose tables count frames in another way, plays at the right times.
+- A seek or a thumbnail before the first picture gives the first picture; it failed in files whose pictures begin later
+  than time 0.
+- A seek to the time of a picture as videolib reported it, which is rounded to nanoseconds, lands on that picture and not
+  on the one beside it.
+- New `Container_Kind`, `Codec_Kind` and diagnostic values; code with a `case` over them without `others` has to name them.
+
 ### FFV1 completed
 
 - FFV1 of versions 0 and 1, of 9 to 16 bits a sample, with an alpha plane and with any chroma subsampling decodes, and

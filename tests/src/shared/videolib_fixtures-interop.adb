@@ -63,7 +63,17 @@ package body Videolib_Fixtures.Interop is
       (S ("mov_avc_32x24.mov"), MOV_File, AVC_Codec, YUV420P, Decoder_Digests,
        S ("e8846b33cf96022a3fbbe18c08389573666c88bd1bfdc40cfc1bc37725149801"),
        Digests ("34763c0bd21000d4cb056278abd75fdc", "e2b37711f8caa0c6e76a86be864d4d41",
-                "001770d54547883ae0b60e577bbd5281", "a742891eefdd5bc89aeb13a4c2e4987c"))];
+                "001770d54547883ae0b60e577bbd5281", "a742891eefdd5bc89aeb13a4c2e4987c")),
+      (S ("flv_screen_32x24.flv"), FLV_File, Screen_1, BGR24, Exact,
+       S ("ae6c101e294c6e9be2421ed6e43b53bb91762f774315aa69a926c460525ce548"), None),
+      (S ("flv_screen2_32x24.flv"), FLV_File, Screen_2, BGR24, Decoder_Digests,
+       S ("2778092ebfb9c58c1612e1d2fc1585dddba3b13c727154ae773a6b14fc9996dc"),
+       Digests ("2422bfb3bcae33eb2aca1d59de2f428c", "e8d2ca1e68af2a18451f9d69e59cb066",
+                "a9c253299e0f692ecf796602f1649258", "594fa2eb375feb9d34bf577628574ae0")),
+      (S ("avi_screen_32x24.avi"), AVI_File, Screen_1, BGR24, Exact,
+       S ("dac459cd3e9bde9109b1208604339a49cd12d9e3cc9e3b431718698fe5283a5a"), None),
+      (S ("mkv_screen_32x24.mkv"), Matroska_File, Screen_1, BGR24, Exact,
+       S ("f259cdff6d4cdef816b9b31ce7e5520d58dd225415094dec2bc57950f77bc819"), None)];
 
    function Cases return Case_List is (Table);
 
@@ -146,7 +156,9 @@ package body Videolib_Fixtures.Interop is
             when GIF_Codec => "GIF animation",
             when VP8_Codec => "VP8",
             when VP9_Codec => "VP9 lossless",
-            when AVC_Codec => "AVC High profile")
+            when AVC_Codec => "AVC High profile",
+            when Screen_1 => "Flash Screen Video",
+            when Screen_2 => "Flash Screen Video version 2")
       & " in "
       & (case Item.Box is
             when Y4M_File => "YUV4MPEG2",
@@ -155,7 +167,8 @@ package body Videolib_Fixtures.Interop is
             when Matroska_File => "Matroska",
             when WebM_File => "WebM",
             when MP4_File => "MP4",
-            when MOV_File => "QuickTime")
+            when MOV_File => "QuickTime",
+            when FLV_File => "FLV")
       & ", " & Pixel_Format_Name (Item.Source) & " source, " & Image (Width) & "x" & Image (Height) & ", "
       & Image (Frames) & " frames, oracle: "
       & (case Item.Oracle is

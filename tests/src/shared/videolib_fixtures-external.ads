@@ -1456,6 +1456,106 @@ package Videolib_Fixtures.External is
       (new String'("mpeg2_field_encoding.ts"), False, 720, 576, 30, "e770a6426fd64ff158176c50e3c301c2"),
       (new String'("h264small.ts"), False, 352, 288, 74, "64da85938171dc8a15f469654f93ea8a")];
 
+   --  Xiph's Theora test files (M28), and files with VP3, VP6, Theora and Flash video from FFmpeg's test suite and
+   --  the MPlayer project's samples. They are opened as they are.
+   Theora_Base_URL  : constant String := "https://v2v.cc/~j/theora_testsuite/";
+   Theora_Directory : constant String := "theora";
+   Flash_Directory  : constant String := "vp3-vp6-flash";
+
+   Theora_Files : constant Corpus_Files :=
+     [(new String'("0byteframes.ogv"), "44059f5623619bc70b9a8a9e8972b469"),
+      (new String'("320x240.ogg"), "3d7b520e9789aac42c58cdae6cc51382"),
+      (new String'("320x240.ogv"), "a5850623ef7b1d7c069435caf17591c7"),
+      (new String'("320x240.skeleton+cmml.ogv"), "ab0537361e48c27ed7f150203f1fcf6b"),
+      (new String'("322x242_not-divisible-by-sixteen-framesize.ogg"), "cc27ed2cded098135224821768e2ef8d"),
+      (new String'("chained_streams.ogg"), "b75c0860861f7662adee342c57bc020a"),
+      (new String'("chroma_siting_test.ogv"), "48ff77878c3046789c5420b289ca434e"),
+      (new String'("ducks_take_off_444_720p25.ogg"), "2a60e1a3a28855445a4363749557ebc5"),
+      (new String'("mobile_itu601_i_422.ogg"), "a85242adcb18a51a3642b4f472b8f48e"),
+      (new String'("multi2.ogg"), "70904968d7c2b0a57d14da7f15de17a9"),
+      (new String'("offset_test.ogv"), "351dbc023aa3de88419fc8c66ba1af38"),
+      (new String'("pixel_aspect_ratio.ogg"), "e34de890e3d6e5bba75a39d56e993148"),
+      (new String'("sign_irene_cif-3qi-b.ogg"), "32e746c353133e7ed0d56eb44489579d"),
+      (new String'("stockholm-vfr.ogg"), "e1f48d789ff677d863c6f34d0929abf3"),
+      (new String'("theora_big_pages_01.ogv"), "4ba9918bcd69cda8a55e76b802c06dfa"),
+      (new String'("videotestsrc-720x576-16-15.ogg"), "26cc9eed84f7c330764d8455f6fc699e")];
+
+   VP3_Base_URL : constant String := "https://fate-suite.ffmpeg.org/vp3/";
+   VP3_Files : constant Corpus_Files :=
+     [(new String'("vp31.avi"), "d01bf7a54e699be50c39029544fd5ed8"),
+      (new String'("coeff_level64.mkv"), "87f6efb0a244af694dc947de90d2b8c5"),
+      (new String'("offset_test.ogv"), "351dbc023aa3de88419fc8c66ba1af38")];
+
+   QuickTime_VP3_Base_URL : constant String := "https://samples.mplayerhq.hu/V-codecs/VP3/";
+   QuickTime_VP3_Files : constant Corpus_Files :=
+     [(new String'("kevina-crashes.mov"), "c9ce39d3f6c7dd24c2e3194037966575"),
+      (new String'("enya_et_mib_vp3.mov"), "fae2a840f7d1f2c1b28fe9612bcf321f")];
+
+   Ogg_Base_URL : constant String := "https://fate-suite.ffmpeg.org/ogg/";
+   Ogg_Files : constant Corpus_Files :=
+     [(new String'("bear.ogv"), "e851cd83a50e455b601a842dc62fb001"),
+      (new String'("videotest.ogv"), "318d3667cd5698f98256abb30de451e6"),
+      (new String'("empty_theora_packets.ogv"), "0492a3ce4df60cea008918fec0db8701")];
+
+   VP6_Base_URL : constant String := "https://fate-suite.ffmpeg.org/vp6/";
+   VP6_Files : constant Corpus_Files :=
+     [(new String'("interlaced32x32.avi"), "586ae619889a4f0b510f0332b20873e3"),
+      (new String'("interlaced32x64.avi"), "d9d991cf9884ec5ec61645dfb2821a6c")];
+
+   Flash_VP6_Base_URL : constant String := "https://fate-suite.ffmpeg.org/flash-vp6/";
+   Flash_VP6_Files : constant Corpus_Files :=
+     [(new String'("clip1024.flv"), "607e138fd58b757459717a8fcd5b200b"),
+      (new String'("300x180-Scr-f8-056alpha.flv"), "ba3b5660d590a646f8c971b7eb384617")];
+
+   FLV_Base_URL : constant String := "https://fate-suite.ffmpeg.org/flv/";
+   FLV_Files : constant Corpus_Files :=
+     [(new String'("Enigma_Principles_of_Lust-part.flv"), "8364efb13173c57c46f086daa137c1d2"),
+      (new String'("streamloop.flv"), "352fa45eb50b994db71a9404fa47816f"),
+      (new String'("multitrack.flv"), "5eb705246cc2aa6d5b7c5dbe0eeae290")];
+
+   Screen_Base_URL : constant String := "https://samples.mplayerhq.hu/FLV/flash_screen/";
+   Screen_Files : constant Corpus_Files :=
+     [1 => (new String'("screen.flv"), "004593bb98cbaac13d0162297d30a643")];
+
+   --  What decoding each of them gives; the pictures are those of libtheora 1.1.1.
+   Theora_Streams : constant MPEG4_Stream_List :=
+     [(new String'("0byteframes.ogv"), False, 400, 300, 250, "e0cc94637a8eb03a1338db2580ca11aa"),
+      (new String'("320x240.ogg"), False, 320, 240, 120, "af4d3389d6e6f2508b6595530377623e"),
+      (new String'("320x240.ogv"), False, 320, 240, 131, "a2f86b407fe3c0707e6df692bb67be70"),
+      (new String'("320x240.skeleton+cmml.ogv"), False, 320, 240, 120, "af4d3389d6e6f2508b6595530377623e"),
+      (new String'("322x242_not-divisible-by-sixteen-framesize.ogg"),
+       False, 322, 242, 120, "25bb2fa2afe94a5c86b3ab6be14c98ce"),
+      (new String'("chained_streams.ogg"), False, 320, 240, 954, "0a66f4085804f3b9bdf5ca056203ad6a"),
+      (new String'("chroma_siting_test.ogv"), False, 320, 240, 20, "bc93ec801715b4b1502335f88c7ee5e5"),
+      (new String'("ducks_take_off_444_720p25.ogg"), False, 1_280, 720, 250, "88730c6d43a9b0e2179fbce6160abd17"),
+      (new String'("mobile_itu601_i_422.ogg"), False, 720, 576, 94, "a8361beb8bf3e4e85ef28d53278b8a6f"),
+      (new String'("multi2.ogg"), False, 320, 240, 35, "636103ca67ba43ad0b1a24cbef222d57"),
+      (new String'("offset_test.ogv"), False, 512, 512, 10, "71542e358788d1be96a975ddfadf3881"),
+      (new String'("pixel_aspect_ratio.ogg"), False, 352, 288, 714, "d3adbf9d9cd7c14646e84b5d3afdcc4d"),
+      (new String'("sign_irene_cif-3qi-b.ogg"), False, 352, 288, 540, "922523b9b9311f4582aba62239bac662"),
+      (new String'("stockholm-vfr.ogg"), False, 1_280, 720, 597, "9ef72838208708d2e06da4171355e957"),
+      (new String'("theora_big_pages_01.ogv"), False, 176, 144, 300, "739147b9a105fb3da3a12993302ac3fd"),
+      (new String'("videotestsrc-720x576-16-15.ogg"), False, 720, 576, 49, "d6c90c0b71592a55405a598050555e47")];
+
+   --  What decoding each of them gives; the pictures are those of FFmpeg, but for the rounding of the H.263 file.
+   Flash_Streams : constant MPEG4_Stream_List :=
+     [(new String'("vp31.avi"), False, 640, 272, 114, "0849cab39c80a6e3255c4b2165c57182"),
+      (new String'("kevina-crashes.mov"), False, 280, 200, 147, "481ca9b8ae72dd76947c26e1bb41007c"),
+      (new String'("enya_et_mib_vp3.mov"), False, 320, 240, 622, "71e90444e14466bcea38a6204dbdf34e"),
+      (new String'("coeff_level64.mkv"), False, 2_960, 1_040, 8, "36db0a192a2ace80d8d7d1edbdcd1fd2"),
+      (new String'("offset_test.ogv"), False, 512, 512, 10, "71542e358788d1be96a975ddfadf3881"),
+      (new String'("bear.ogv"), False, 320, 180, 30, "e589a19298625fc5563b306440f4be05"),
+      (new String'("videotest.ogv"), False, 320, 240, 70, "b9c64916bddb89f52dedacdd9d7f0112"),
+      (new String'("empty_theora_packets.ogv"), False, 320, 240, 157, "aeb2ff33724009a20e8df78dc88eb4fa"),
+      (new String'("interlaced32x32.avi"), False, 32, 32, 151, "f8f6eb28587fdff56f24e21c9ed67153"),
+      (new String'("interlaced32x64.avi"), False, 32, 64, 151, "89eaafabb60099b3eb7c4b5893288d9c"),
+      (new String'("clip1024.flv"), False, 112, 80, 174, "780c815f89fc9c81aabfcb626bd8474a"),
+      (new String'("300x180-Scr-f8-056alpha.flv"), False, 300, 180, 93, "9c219252a06409422f1cb8d447e6dc08"),
+      (new String'("Enigma_Principles_of_Lust-part.flv"), False, 426, 240, 350, "b1c94a7dc6c4b94e76b5c960ab576fa9"),
+      (new String'("streamloop.flv"), False, 320, 240, 25, "9d53c749ebdd0cd94860d6afc5c67673"),
+      (new String'("multitrack.flv"), False, 1_920, 1_080, 38, "ba1ea6d1e4f9257b150c4eb3a028b55f"),
+      (new String'("screen.flv"), False, 466, 311, 79, "3a5c5a6c224f9a961c94a5283798c7d4")];
+
    --  DTS-HD streams from FFmpeg's test suite: a few frames each with the core alone and with every kind of extension,
    --  in the file format of the DTS-HD encoder, and a longer lossless stream without a container. The tests wrap them.
    DTS_Base_URL    : constant String := "https://fate-suite.ffmpeg.org/dts/dcadec-suite/";

@@ -142,17 +142,18 @@ is
    --  @enum WebM WebM (EBML DocType "webm").
    --  @enum MP4 ISO base media file format with an MP4-family brand (MP4, M4V, ISO brands).
    --  @enum QuickTime A QuickTime movie (MOV).
-   --  @enum Ogg Ogg; recognised only, never played.
    --  @enum MPEG_TS MPEG-2 transport stream (broadcasts, AVCHD, Blu-ray).
    --  @enum MPEG_PS MPEG program stream (DVD).
    --  @enum Elementary_Video An H.264, MPEG-1 or MPEG-2 video stream without a container.
+   --  @enum Ogg Ogg, with video.
+   --  @enum FLV Flash video.
    --  @enum ASF ASF/WMV; recognised only.
    type Container_Kind is
      (Unknown_Container, Y4M, IVF, AVI, GIF, Matroska, WebM, MP4, QuickTime, MPEG_TS, MPEG_PS,
-      Elementary_Video, Ogg, ASF);
+      Elementary_Video, Ogg, FLV, ASF);
 
    --  Containers that videolib demultiplexes.
-   subtype Demuxed_Container is Container_Kind range Y4M .. Elementary_Video;
+   subtype Demuxed_Container is Container_Kind range Y4M .. FLV;
 
    --  The codec of a track. Recognition is not support: see Videolib.Capabilities.
    --  @enum Unknown_Codec No mapping is known.
@@ -167,13 +168,16 @@ is
    --  @enum MPEG2_Video MPEG-2 video (H.262).
    --  @enum HEVC H.265; recognised only.
    --  @enum AV1 AV1; recognised only.
-   --  @enum Theora Theora; recognised only.
+   --  @enum Theora Theora.
    --  @enum MPEG4_Part2 MPEG-4 Part 2 visual (Xvid, DivX 4 and later).
    --  @enum H263 H.263.
    --  @enum Sorenson_H263 Sorenson H.263, the first video format of Flash.
    --  @enum MS_MPEG4_V1 Microsoft MPEG-4 version 1.
    --  @enum MS_MPEG4_V2 Microsoft MPEG-4 version 2.
    --  @enum MS_MPEG4_V3 Microsoft MPEG-4 version 3 (DivX 3).
+   --  @enum VP3 VP3, which Theora was made of.
+   --  @enum VP6 VP6, a video format of Flash, with or without alpha.
+   --  @enum Screen_Video Screen recordings of Flash, versions 1 and 2.
    --  @enum Other_Video Another recognised video codec.
    --  @enum PCM_Audio Uncompressed PCM audio.
    --  @enum AAC AAC audio.
@@ -186,7 +190,7 @@ is
    --  @enum AC3 AC-3 audio.
    --  @enum EAC3 E-AC-3 audio.
    --  @enum ALAC Apple lossless audio.
-   --  @enum ADPCM Microsoft or IMA ADPCM audio.
+   --  @enum ADPCM Microsoft, IMA or Flash ADPCM audio.
    --  @enum DTS DTS audio (DTS Coherent Acoustics), DTS-HD included.
    --  @enum TTA TTA, True Audio.
    --  @enum WavPack WavPack audio.
@@ -195,6 +199,7 @@ is
    --  @enum Speex Speex audio.
    --  @enum AMR_NB AMR speech of 8 kHz.
    --  @enum AMR_WB AMR-WB speech of 16 kHz.
+   --  @enum Nellymoser Nellymoser Asao, the speech format of Flash.
    --  @enum Other_Audio Another audio codec.
    --  @enum Text_UTF8 Plain UTF-8 subtitle text (Matroska S_TEXT/UTF8, SRT).
    --  @enum WebVTT WebVTT cues.
@@ -210,9 +215,9 @@ is
      (Unknown_Codec,
       Raw_Video, MJPEG, GIF_Animation, FFV1, VP8, VP9, AVC, MPEG1_Video, MPEG2_Video,
       HEVC, AV1, Theora, MPEG4_Part2, H263, Sorenson_H263, MS_MPEG4_V1, MS_MPEG4_V2, MS_MPEG4_V3,
-      Other_Video,
+      VP3, VP6, Screen_Video, Other_Video,
       PCM_Audio, AAC, MP3, MP2, MP1, Opus, Vorbis, FLAC, AC3, EAC3, ALAC, ADPCM, DTS, TTA,
-      WavPack, TrueHD, MLP, Speex, AMR_NB, AMR_WB, Other_Audio,
+      WavPack, TrueHD, MLP, Speex, AMR_NB, AMR_WB, Nellymoser, Other_Audio,
       Text_UTF8, WebVTT, Styled_Subtitle, Timed_Text, TTML_Subtitle, Closed_Captions,
       PGS_Subtitle, DVD_Subtitle, DVB_Subtitle, Other_Subtitle);
 

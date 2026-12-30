@@ -129,13 +129,14 @@ package body Videolib.Testing.Test_Recognition is
       Covered    : array (Container_Kind) of Boolean := [others => False];
    begin
       Check (Extensions = [+"y4m", +"ivf", +"avi", +"gif", +"mkv", +"mk3d", +"webm", +"mp4", +"m4v", +"3gp", +"3g2",
-                           +"mov", +"qt", +"ts", +"m2ts", +"mts", +"m2t", +"trp", +"tp", +"tod", +"mpg", +"mpeg",
+                           +"mov", +"qt", +"ogg", +"ogv", +"flv", +"f4v", +"ts",
+                           +"m2ts", +"mts", +"m2t", +"trp", +"tp", +"tod", +"mpg", +"mpeg",
                            +"vob", +"m2p", +"h264", +"264", +"avc", +"m1v", +"m2v", +"mpv"],
              "the supported extensions");
       Check (Types = [+"video/x-msvideo", +"video/vnd.avi", +"image/gif", +"video/matroska", +"video/x-matroska",
                       +"video/webm", +"video/mp4", +"video/x-m4v", +"video/3gpp",
                       +"video/3gpp2", +"video/quicktime", +"video/mp2t", +"video/mpeg", +"video/mp2p",
-                      +"video/h264"], "the supported media types");
+                      +"video/h264", +"video/ogg", +"video/x-flv", +"video/x-f4v"], "the supported media types");
       for E of Extensions loop
          Check (Videolib.Formats.Is_Supported_Extension (To_String (E)), To_String (E) & " is supported");
          Covered (Videolib.Formats.Extension_Hint (To_String (E))) := True;
@@ -146,7 +147,7 @@ package body Videolib.Testing.Test_Recognition is
                 Container_Image (Kind) & " agrees with the capability table");
       end loop;
       Check (Videolib.Formats.Is_Supported_Extension (".MKV"), "a dot and upper case");
-      for E of Videolib.Formats.Name_List'[+"mka", +"m4a", +"mks", +"oga", +"ogv", +"wmv", +"mod",
+      for E of Videolib.Formats.Name_List'[+"mka", +"m4a", +"mks", +"oga", +"wmv", +"mod",
                                            +"txt", +"", +".", +"mp", +"mp4 ", +"..mp4"]
       loop
          Check (not Videolib.Formats.Is_Supported_Extension (To_String (E)), To_String (E) & " is not supported");

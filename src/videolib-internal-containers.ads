@@ -25,7 +25,11 @@ package Videolib.Internal.Containers is
       Bounds      : Videolib.Limits.Limit_Set;
       Work        : Work_Budget.Budget;
       Diagnostics : Videolib.Diagnostics.Diagnostic_List;
+      Unpacked    : Buffers.Shared_Buffer;
    end record;
+
+   --  Where the bytes of Environment.Unpacked are read, a part of a file that a demuxer expanded: beyond any file.
+   Unpacked_Base : constant Byte_Count := 2 ** 60;
 
    --  How a seek chooses its synchronisation point (see Videolib.Readers.Seek_Mode).
    type Sync_Choice is (At_Or_Before, At_Or_After);

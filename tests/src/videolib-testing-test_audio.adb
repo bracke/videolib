@@ -97,7 +97,9 @@ package body Videolib.Testing.Test_Audio is
          when Audio.MP4_File | Audio.GP3_File => MP4,
          when Audio.MOV_File => QuickTime,
          when Audio.TS_File .. Audio.M2TS_File => MPEG_TS,
-         when Audio.VOB_File => MPEG_PS);
+         when Audio.VOB_File => MPEG_PS,
+         when Audio.Ogg_File => Ogg,
+         when Audio.FLV_File | Audio.New_FLV_File => FLV);
 
    function Codec_Of (Encoding : Audio.Encoding) return Codec_Id is
      (case Encoding is
@@ -119,16 +121,18 @@ package body Videolib.Testing.Test_Audio is
          when Audio.AMR_WB_Codec => AMR_WB,
          when Audio.MP3_Codec => MP3,
          when Audio.MP2_Codec => MP2,
-         when Audio.ADPCM_Encoding => ADPCM);
+         when Audio.ADPCM_Encoding => ADPCM,
+         when Audio.Nellymoser_Codec => Nellymoser);
 
-   --  Whether every decoder draws noise of its own for this encoding (AC-3 coefficients without bits).
-   function Noisy (Item : Audio.Case_Info) return Boolean is (Item.Audio in Audio.AC3_Codec | Audio.EAC3_Codec);
+   --  Whether every decoder draws noise of its own for this encoding (coefficients without bits).
+   function Noisy (Item : Audio.Case_Info) return Boolean is
+     (Item.Audio in Audio.AC3_Codec | Audio.EAC3_Codec | Audio.Nellymoser_Codec);
 
    --  Whether each packet of the encoding overlaps the next one, so that a seek starts one packet earlier.
    function Overlaps (Item : Audio.Case_Info) return Boolean is
      (Item.Audio in Audio.AAC_Encoding | Audio.AC3_Codec | Audio.EAC3_Codec | Audio.DTS_Codec | Audio.DTS_Express_Codec
         | Audio.TrueHD_Codec | Audio.MLP_Codec | Audio.MP3_Codec | Audio.MP2_Codec | Audio.Speex_Codec
-        | Audio.AMR_Codec | Audio.AMR_WB_Codec);
+        | Audio.AMR_Codec | Audio.AMR_WB_Codec | Audio.Nellymoser_Codec);
 
    --  Decoded samples, channel-major, with the timeline of the packets that gave them.
    package Sample_Vectors is new Ada.Containers.Vectors (Natural, Long_Float);
@@ -281,11 +285,18 @@ package body Videolib.Testing.Test_Audio is
       Sum   : Long_Float;
       Given : constant Natural :=
         (if Item.Oracle = Audio.Exact then Audio.Frame_Count (Item) else Oracle'Length / (4 * Item.Channels));
+      --  In Ogg files FFmpeg leaves 63 samples of the start of Speex, which are the coder's delay and not sound.
+      Early : constant Natural := (if Item.Audio = Audio.Speex_Codec and then Item.Box = Audio.Ogg_File then 63 else 0);
+      --  In Flash video it leaves out one delay more than there is.
+      Late  : constant Natural := (if Item.Audio = Audio.Speex_Codec and then Item.Box = Audio.FLV_File then 80 else 0);
+      --  FFmpeg 6.1.1 gives all of the last Vorbis packet of an Ogg file, whose last position says where it ends.
       Total : constant Natural :=
-        (if Item.Audio in Audio.HE_AAC_Encoding and then Given = Frame_Total (Got) + Audio.HE_AAC_Tail
-         then Frame_Total (Got) else Given);
+        (if (Item.Audio in Audio.HE_AAC_Encoding and then Given = Frame_Total (Got) + Audio.HE_AAC_Tail)
+           or else (Item.Audio = Audio.Vorbis_Codec and then Item.Box = Audio.Ogg_File
+                    and then Frame_Total (Got) = Audio.Frame_Count (Item) and then Given > Frame_Total (Got))
+         then Frame_Total (Got) else Given - Early);
    begin
-      if Frame_Total (Got) /= Total then
+      if Frame_Total (Got) /= Total + Late then
          return Long_Float'Last;
       end if;
       for K in 1 .. Item.Channels loop
@@ -294,9 +305,9 @@ package body Videolib.Testing.Test_Audio is
          begin
             Sum := 0.0;
             for N in 0 .. Total - 1 loop
-               Error := Got.Samples (C).Element (N)
+               Error := Got.Samples (C).Element (N + Late)
                  - (if Item.Oracle = Audio.Exact then Audio.Stored (Item.Audio, K, N)
-                    else F32 (Oracle.all, Item.Channels, K, N + 1));
+                    else F32 (Oracle.all, Item.Channels, K, Early + N + 1));
                Sum := Sum + Error ** 2;
                if not Noisy (Item) then
                   Worst := Long_Float'Max (Worst, abs Error);
@@ -356,6 +367,8 @@ package body Videolib.Testing.Test_Audio is
                                          elsif Noisy (Item) then Audio.Noise_Tolerance
                                          elsif Item.Audio = Audio.ADPCM_DVI then Audio.DVI_Tolerance
                                          elsif Item.Audio = Audio.Speex_Codec then Audio.Speex_Tolerance
+                                         elsif Item.Audio = Audio.Opus_Codec and then Item.Box = Audio.New_FLV_File
+                                         then Audio.Own_Opus_Tolerance
                                          else Audio.Tolerance),
                                Tag & ": decoded" & Frame_Total (Got)'Image & " frames, worst difference"
                                & Worst'Image);
@@ -776,6 +789,23 @@ package body Videolib.Testing.Test_Audio is
             Free (Data);
          end;
       end loop;
+      --  A file QuickTime wrote, with MP3 sound counted so.
+      declare
+         Name  : constant String := "fixtures/external/" & Videolib_Fixtures.External.Flash_Directory
+           & "/kevina-crashes.mov";
+         Data  : Bytes_Access;
+         Got   : Decoded;
+         Track : Videolib.Tracks.Track_Info;
+      begin
+         Check (Ada.Directories.Exists (Name), Name & " missing (run fetch_vectors)");
+         Data := Load (Name);
+         Decode_File (Data.all, Got, Track);
+         Check (Ada.Strings.Unbounded.Length (Got.Failure) = 0 and then Track.Codec = MP3 and then Got.Packets = 272
+                and then Frame_Total (Got) = 313_344,
+                "MP3 of QuickTime:" & Got.Packets'Image & " packets," & Frame_Total (Got)'Image & " frames "
+                & Ada.Strings.Unbounded.To_String (Got.Failure));
+         Free (Data);
+      end;
    end Counted_Frames;
 
    procedure Timeline_Trimming (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -1205,13 +1235,16 @@ package body Videolib.Testing.Test_Audio is
                         Slack   : constant Integer :=
                           (if Item.Audio = Audio.PCM_DVD then 11 * Item.Rate / 1_000 else Item.Rate / 1_000 + 1);
                         Found   : Boolean := False;
+                        --  The noise that Nellymoser is filled with depends on all that was decoded before.
+                        Allowed : constant Long_Float :=
+                          (if Item.Audio = Audio.Nellymoser_Codec then 2.0 ** (-7) else 0.0);
 
                         function Same (First : Integer) return Boolean is
                           (First >= 0 and then First + Buffer.Frames <= Frame_Total (Ref)
                            and then (for all N in 0 .. Buffer.Frames - 1 =>
                                        (for all Ch in 1 .. Item.Channels =>
-                                          Buffer.Normalised_Sample (Audiolib.Channel_Index (Ch), N)
-                                          = Ref.Samples (Ch).Element (First + N))));
+                                          abs (Buffer.Normalised_Sample (Audiolib.Channel_Index (Ch), N)
+                                               - Ref.Samples (Ch).Element (First + N)) <= Allowed)));
                      begin
                         for Offset in -Slack .. Slack loop
                            Found := Found or else Same (At_Time + Offset);
@@ -2297,7 +2330,8 @@ package body Videolib.Testing.Test_Audio is
                         "M22-01 Matroska tracks described by a WAVE format decode as the AVI streams they hold");
       Register_Routine (T, Layer_One'Access, "M22-01 MPEG audio Layer I in Matroska decodes as its stream");
       Register_Routine (T, Counted_Frames'Access,
-                        "M22-01 QuickTime tables that count frames of ADPCM sound decode as those that count packets");
+                        "M22-01 QuickTime tables that count frames of ADPCM and MP3 sound decode as those that count"
+                        & " packets");
       Register_Routine (T, Timeline_Trimming'Access,
                         "M22-02 codec delay and discard padding place and trim the decoded samples");
       Register_Routine (T, Playback_Samples'Access,

@@ -888,9 +888,8 @@ package body Videolib.Testing.Test_Matroska is
             Id   : Unbounded_String;
             Want : Codec_Id;
          end record;
-         Cases : constant array (1 .. 4) of Case_Entry :=
+         Cases : constant array (1 .. 3) of Case_Entry :=
            [(To_Unbounded_String ("V_AV1"), AV1), (To_Unbounded_String ("V_MPEGH/ISO/HEVC"), HEVC),
-            (To_Unbounded_String ("V_THEORA"), Theora),
             (To_Unbounded_String ("V_REAL/RV40"), Other_Video)];
       begin
          for C of Cases loop

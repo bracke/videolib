@@ -1,3 +1,4 @@
+with Zlib;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Directories;
@@ -1295,6 +1296,81 @@ package body Videolib.Testing.Test_MP4 is
       end if;
    end Expect_Track;
 
+   --  A file whose movie box is last, with that box compressed. Method names the compression.
+   function Packed (File : Byte_Array; Moov_At : Byte_Offset; Method : String := "zlib"; Nested : Boolean := False)
+      return Byte_Array
+   is
+      Code   : Zlib.Status_Code;
+      Plain  : Builder;
+      Method_Name, Coded, Parts, Result : Builder;
+   begin
+      Plain.Bytes (File (Moov_At .. File'Last));
+      if Nested then
+         Plain := F4.Box ("moov", F4.Box ("cmov", Plain));
+      end if;
+      declare
+         Data  : constant Byte_Array := Plain.To_Array;
+         Input : Zlib.Byte_Array (1 .. Data'Length);
+      begin
+         for I in Input'Range loop
+            Input (I) := Zlib.Byte (Data (Byte_Offset (I)));
+         end loop;
+         Coded.U32_BE (Interfaces.Unsigned_32 (Input'Length));
+         for B of Zlib.Deflate_Dynamic (Input, Code) loop
+            Coded.U8 (Natural (B));
+         end loop;
+      end;
+      Method_Name.Text (Method);
+      Parts := F4.Box ("dcom", Method_Name);
+      Parts.Append (F4.Box ("cmvd", Coded));
+      Result.Bytes (File (File'First .. Moov_At - 1));
+      Result.Append (F4.Box ("moov", F4.Box ("cmov", Parts)));
+      return Result.To_Array;
+   end Packed;
+
+   procedure Compressed_Header (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use type Ada.Streams.Stream_Element;
+      Name    : constant String := "fixtures/interop/mov_mjpeg_32x24.mov";
+      File    : Byte_Array (1 .. Byte_Offset (Ada.Directories.Size (Name)));
+      Stream  : Ada.Streams.Stream_IO.File_Type;
+      Last    : Byte_Offset;
+      Moov_At : Byte_Offset := 0;
+      Got_Plain, Got_Packed     : Got_Vectors.Vector;
+      Info_Plain, Info_Packed   : Videolib.Metadata.Media_Info;
+      Opened, Final             : Status_Code;
+   begin
+      Ada.Streams.Stream_IO.Open (Stream, Ada.Streams.Stream_IO.In_File, Name);
+      Ada.Streams.Stream_IO.Read (Stream, File, Last);
+      Ada.Streams.Stream_IO.Close (Stream);
+      for I in reverse 5 .. File'Last - 3 loop
+         if File (I) = Character'Pos ('m') and then File (I + 1) = Character'Pos ('o')
+           and then File (I + 2) = Character'Pos ('o') and then File (I + 3) = Character'Pos ('v')
+         then
+            Moov_At := I - 4;
+         end if;
+      end loop;
+      Check (Moov_At > 5, "the movie box is the last one");
+      Read_All (File, Got_Plain, Info_Plain, Opened, Final);
+      Check_Status (Opened, Ok, "the file opens");
+      Read_All (Packed (File, Moov_At), Got_Packed, Info_Packed, Opened, Final);
+      Check_Status (Opened, Ok, "with a compressed movie header it opens");
+      Check_Status (Final, End_Of_Stream, "with a compressed movie header it is read to the end");
+      Check (not Got_Plain.Is_Empty and then Got_Vectors."=" (Got_Plain, Got_Packed), "the same packets");
+      Check (Info_Plain.Duration = Info_Packed.Duration and then Info_Packed.Seekable, "the same duration, seekable");
+      Expect_Open (Packed (File, Moov_At, Method => "lzma"), Unsupported_Feature, Diag.Generic_Unsupported,
+                   "another compression");
+      Expect_Open (Packed (File, Moov_At, Nested => True), Malformed, Diag.Mp4_Bad_Box, "compressed twice");
+      Expect_Open (Packed (File, Moov_At), Over_Limit, Diag.Metadata_Limit, "larger than the limit",
+                   Bounds => (Defaults with delta Max_Metadata_Bytes => 400));
+      declare
+         Damaged : Byte_Array := Packed (File, Moov_At);
+      begin
+         Damaged (Damaged'Last) := Damaged (Damaged'Last) xor 1;
+         Expect_Open (Damaged, Malformed, Diag.Mp4_Bad_Box, "a damaged compressed header");
+      end;
+   end Compressed_Header;
+
    procedure Malformed_Structure (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Fix  : constant F4.Fixture := Simple;
@@ -1355,8 +1431,8 @@ package body Videolib.Testing.Test_MP4 is
          B.Append (F4.Box ("moof", Payload (2, 16)));
          Expect_Open (B.To_Array, Malformed, Diag.Mp4_Bad_Fragment, "movie fragment without a movie extends box");
       end;
-      Expect_Open (Insert_Into (File, "moov", F4.Box ("cmov", Payload (3, 12))).To_Array, Unsupported_Feature,
-                   Diag.Generic_Unsupported, "compressed movie header");
+      Expect_Open (Insert_Into (File, "moov", F4.Box ("cmov", F4.Box ("dcom", Payload (3, 2)))).To_Array, Malformed,
+                   Diag.Mp4_Bad_Box, "a compressed movie header that is none");
       Expect_Open (Insert_Into (File, "moov/trak/mdia/minf/stbl", Payload (4, 5)).To_Array, Malformed,
                    Diag.Mp4_Bad_Box, "stray bytes after the last box");
       declare
@@ -2205,6 +2281,7 @@ package body Videolib.Testing.Test_MP4 is
                         "M7-02 empty and media edits, refused edits, variable frame rate, unknown duration");
       Register_Routine (T, Orientation_And_Tracks'Access,
                         "M7-02 orientation matrices, aspect, colour, display size and several tracks");
+      Register_Routine (T, Compressed_Header'Access, "M28-02 compressed movie headers of QuickTime (cmov)");
       Register_Routine (T, Malformed_Structure'Access,
                         "M7-03 malformed box sizes, missing and repeated boxes, fragments, depth and truncation");
       Register_Routine (T, Malformed_Tables'Access,

@@ -858,7 +858,7 @@ Acceptance:
 Tasks:
 1. Ogg for video: pages, multiplexed and chained streams, granule positions, Skeleton, seeking by bisection.
 2. Theora I: all frame types, 4:2:0, 4:2:2 and 4:4:4, setup header tables, loop filter.
-3. FLV: tags, script data as inert metadata, AVC, Sorenson H.263, and its audio codecs. VP6 and Screen Video have no complete public specification: owner's decision on a source, otherwise refused.
+3. FLV: tags, script data as inert metadata, AVC, Sorenson H.263, and its audio codecs. VP6 has no complete public specification and was learnt from FFmpeg's source (owner decision 2026-12-28); Screen Video is described in Adobe's SWF specification.
 
 Acceptance:
 - M28-01: Xiph's Theora test vectors exact, with Vorbis and Opus sound in Ogg.

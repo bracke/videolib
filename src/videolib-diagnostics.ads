@@ -115,6 +115,15 @@ is
    --  @enum Mpeg_Bad_Unit Data that is no picture or sound frame, or is of another form than before (warning).
    --  @enum Mpeg_Streams_Changed The streams of a program changed (information).
    --  @enum Mpeg_Clock_Jump The clock of a program jumped; the times go on without a gap (information).
+   --  @enum Ogg_Sync_Lost Bytes between Ogg pages were skipped, or a page with a wrong checksum (warning).
+   --  @enum Ogg_Bad_Packet A packet of an Ogg stream was lost with part of its pages (warning).
+   --  @enum Ogg_Stream_Ignored A stream of a chained Ogg file fits none of the tracks (warning).
+   --  @enum Flv_Bad_Header The header of a Flash video file is damaged (warning).
+   --  @enum Flv_Bad_Tag A tag of a Flash video file is damaged; it is left out (warning).
+   --  @enum Flv_Sync_Lost Bytes between the tags of a Flash video file were skipped (warning).
+   --  @enum Flv_Truncated The last tag of a Flash video file is cut short (warning).
+   --  @enum Flv_Bad_Script The metadata of a Flash video file are damaged (warning).
+   --  @enum Flv_Track_Ignored A Flash video file changes to another codec, or has a track that begins late (warning).
    --  @enum Codec_Bad_Configuration Codec configuration (private data, sequence header) is invalid.
    --  @enum Codec_Bad_Bitstream The bitstream violates its specification.
    --  @enum Codec_Missing_Reference A frame needs a reference that is not available.
@@ -182,6 +191,10 @@ is
       --  MPEG transport, program and elementary streams.
       Mpeg_Sync_Lost, Mpeg_Bad_Table, Mpeg_Bad_Packet, Mpeg_Packets_Lost, Mpeg_Scrambled, Mpeg_Bad_Unit,
       Mpeg_Streams_Changed, Mpeg_Clock_Jump,
+      --  Ogg.
+      Ogg_Sync_Lost, Ogg_Bad_Packet, Ogg_Stream_Ignored,
+      --  Flash video.
+      Flv_Bad_Header, Flv_Bad_Tag, Flv_Sync_Lost, Flv_Truncated, Flv_Bad_Script, Flv_Track_Ignored,
       --  Codec bitstreams.
       Codec_Bad_Configuration, Codec_Bad_Bitstream, Codec_Missing_Reference, Codec_Unsupported_Tool,
       Codec_Checksum_Mismatch, Codec_Dimension_Change, Codec_Format_Changed,

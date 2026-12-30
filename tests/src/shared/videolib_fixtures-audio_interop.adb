@@ -347,7 +347,49 @@ package body Videolib_Fixtures.Audio_Interop is
        S (""), 0),
       (S ("ps_mpeg2_mp3.vob"), VOB_File, MP3_Codec, 48_000, 2, S ("A_MPEG/L3"), Decoder_Output,
        S ("6d9717dc25be796511b9526b25f479a006c999254eb97db7dd6bb1f08c7ddbaa"),
-       S ("6f413439a716098dbe66b6e990d6194cfc2ea76719af45fb5b8707725ae241c9"), 0)];
+       S ("6f413439a716098dbe66b6e990d6194cfc2ea76719af45fb5b8707725ae241c9"), 0),
+      (S ("ogg_theora_vorbis.ogv"), Ogg_File, Vorbis_Codec, 44_100, 2, S ("A_VORBIS"), Decoder_Output,
+       S ("1b2affd58b7ebaf7616df3963a6629fa86cde9d01e82834c36c683993cbf1b05"),
+       S ("938ef6edaccabc097c6513c272efd06d7cdee8ec0802facf5d63049c18e80504"), 0),
+      (S ("ogg_theora_opus.ogv"), Ogg_File, Opus_Codec, 48_000, 2, S ("A_OPUS"), Decoder_Output,
+       S ("44d24f1ede7f5f792c44f51233393e67f483468092fc0b54ef4d7125bb43d2e2"),
+       S ("8d447da3ed91db0bbba5c8ec8979bbcb0bfce58ac4fddf0c6f6501f5ee747ad5"), 0),
+      (S ("ogg_theora_flac.ogv"), Ogg_File, FLAC_Codec, 48_000, 2, S ("A_FLAC"), Exact,
+       S ("6b19f870cb28d06ce32378e3d3fa113572b3cec9fcee4fc7550a95bbb3485375"),
+       None, 0),
+      (S ("ogg_theora_speex.ogv"), Ogg_File, Speex_Codec, 16_000, 1, S ("speex"), Decoder_Output,
+       S ("cc516b019b3b90a3d09606990d3c02ace74bcdc50e718c61b2fb754ad5d6f4f0"),
+       S ("585a7ca844d47418d4e9c3e9f3f639eb65b7fc03a65c30e719ad38a6e0c8bb2d"), 0),
+      (S ("flv_h263_mp3.flv"), FLV_File, MP3_Codec, 44_100, 2, S (".mp3"), Decoder_Output,
+       S ("3c5603be9831aa1005113b11cb92927e02fb06d9212683bc7ef6d15f387aba4d"),
+       S ("bb95de61cb7f85a6980f66ff0aa0755e8e83d7385411668027ab258781f361e6"), 0),
+      (S ("flv_h263_aac.flv"), FLV_File, AAC_Codec, 44_100, 2, S ("A_AAC"), Decoder_Output,
+       S ("72997e8ad99e65e9cfe510639bd7de2f519b8bf5e6c9b44f094b36d83984e84d"),
+       S ("5ab26bdddc3972a4f2350cfc5f988a4b382f524925475a984b6b231f2ada2e15"), 0),
+      (S ("flv_h263_adpcm.flv"), FLV_File, ADPCM_Flash, 22_050, 2, S ("adpcm_swf"), Decoder_Output,
+       S ("b3c6ee78c0021ded9e996fc12bdeb015d2298d3319278335c58b2698af5e4713"),
+       S ("cbcf3de2b4cc48847c014eede2f86141705160a7bd96d35dfdf4770fad5c63cb"), 0),
+      (S ("flv_h263_nellymoser.flv"), FLV_File, Nellymoser_Codec, 22_050, 1, S ("nellymoser"), Decoder_Output,
+       S ("a1065ff733a1672e9db839ed2cb974bf487257c1415bcf3bb7124b9e771d17ae"),
+       S ("424f5c292a9a31aab79e4c7da045eff7b99577b6a1c419bd84c854251c46f724"), 0),
+      (S ("flv_h263_pcm.flv"), FLV_File, PCM_S16LE, 44_100, 2, S ("A_PCM/INT/LIT"), Exact,
+       S ("99adf5534ccab7c556128618605a2d84f5dfea890f0575bb0aa17e59094af014"),
+       None, 0),
+      (S ("flv_h263_speex.flv"), FLV_File, Speex_Codec, 16_000, 1, S ("speex"), Decoder_Output,
+       S ("8f3031b92dce86784c0ba615277bc71ab3280ebaaa2b5d4dd8c08ca9c14444e8"),
+       S ("585a7ca844d47418d4e9c3e9f3f639eb65b7fc03a65c30e719ad38a6e0c8bb2d"), 0),
+      (S ("flv_h263_opus.flv"), New_FLV_File, Opus_Codec, 48_000, 2, S ("A_OPUS"), Decoder_Output,
+       S ("d632025d2feaa870f3e357e654fc5278c0c2c705d693e92f3882ead0116e14e1"),
+       S ("a67354db4e10c731fd866caa8cc5731499028104e74205bee3fd9fcd84becd98"), 2_500),
+      (S ("flv_h263_flac.flv"), New_FLV_File, FLAC_Codec, 48_000, 2, S ("A_FLAC"), Exact,
+       S ("12363c6541853c7a97a4b78ea7e1c8ae8265e00184617418398618fe26ee635d"),
+       None, 0),
+      (S ("flv_h263_ac3.flv"), New_FLV_File, AC3_Codec, 48_000, 2, S ("A_AC3"), Decoder_Output,
+       S ("ba2c871cb63ab9b9d68c9b723a3829d1febbed08047488088aa6462f7a7dd1ed"),
+       S ("eac85c865c282a00f84b09873296a3bc9cd17a81ea32fba0b517e7b874fdcb27"), 0),
+      (S ("flv_h263_eac3.flv"), New_FLV_File, EAC3_Codec, 48_000, 2, S ("A_EAC3"), Decoder_Output,
+       S ("0c52c01889609c0fa955685c377d97189f0bcfda968656a5883a3111ee9311b6"),
+       S ("5984b75138cbba5caf7b8c0a1f7277f30ce32bbd1df331f4e3a9352056e804f0"), 0)];
 
    function Cases return Case_List is (Table);
 
@@ -430,7 +472,9 @@ package body Videolib_Fixtures.Audio_Interop is
          when MP2_Codec => "mp2",
          when ADPCM_MS => "adpcm_ms",
          when ADPCM_DVI => "adpcm_ima_wav",
-         when ADPCM_QT => "adpcm_ima_qt");
+         when ADPCM_QT => "adpcm_ima_qt",
+         when ADPCM_Flash => "adpcm_swf",
+         when Nellymoser_Codec => "nellymoser");
 
    function Image (N : Natural) return String is (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Left));
 
@@ -473,7 +517,9 @@ package body Videolib_Fixtures.Audio_Interop is
             when MP2_Codec => "MP2",
             when ADPCM_MS => "Microsoft ADPCM",
             when ADPCM_DVI => "IMA ADPCM",
-            when ADPCM_QT => "QuickTime IMA ADPCM")
+            when ADPCM_QT => "QuickTime IMA ADPCM",
+            when ADPCM_Flash => "Flash ADPCM",
+            when Nellymoser_Codec => "Nellymoser")
       & ", " & Image (Item.Channels) & " ch, " & Image (Item.Rate) & " Hz, in "
       & (case Item.Box is
             when Matroska_File => "Matroska",
@@ -485,20 +531,24 @@ package body Videolib_Fixtures.Audio_Interop is
             when TS_File => "an MPEG transport stream",
             when LATM_File => "an MPEG transport stream, multiplexed by LATM",
             when M2TS_File => "a Blu-ray transport stream",
-            when VOB_File => "a DVD program stream")
+            when VOB_File => "a DVD program stream",
+            when Ogg_File => "Ogg",
+            when FLV_File => "FLV",
+            when New_FLV_File => "FLV, named by four letters")
       & ", " & Image (if Item.Audio = DTS_Express_Codec then 512 else Duration_Ms) & " ms, oracle: "
       & (case Item.Oracle is
             when Exact => "exact",
             when Decoder_Output => "decoder output " & Oracle_Name (Item))
       & " | MIT (" & (if Item.Audio = DTS_Express_Codec then "sound of audiolib's generator, " else "")
       & "videolib_fixtures signal and frames; encoded offline by "
-      & (if Item.Audio in HE_AAC_Encoding then "FFmpeg 9.1 with libfdk-aac 2.0.2" else "FFmpeg 6.1.1") & ") |");
+      & (if Item.Audio in HE_AAC_Encoding then "FFmpeg 9.1 with libfdk-aac 2.0.2"
+         elsif Item.Box = New_FLV_File then "FFmpeg 9.1" else "FFmpeg 6.1.1") & ") |");
 
    function Oracle_Manifest_Row (Item : Case_Info; Size : Natural) return String is
      ("| " & Oracle_Name (Item) & " | " & Image (Size) & " | " & Item.Oracle_Digest.all & " | "
       & (case Item.Audio is
-            when Opus_Codec => "libopus 1.4",
-            when Companded | ADPCM_Encoding => Encoder_Name (Item.Audio),
+            when Opus_Codec => (if Item.Box = New_FLV_File then "opus" else "libopus 1.4"),
+            when Companded | ADPCM_Encoding | Nellymoser_Codec => Encoder_Name (Item.Audio),
             when AAC_Encoding => "aac",
             when AC3_Codec => "ac3",
             when EAC3_Codec => "eac3",
@@ -510,10 +560,10 @@ package body Videolib_Fixtures.Audio_Interop is
             when MP2_Codec => "mp2float",
             when others => "libvorbis 1.3.7")
       & " decoder output of " & Item.Name.all & " through FFmpeg "
-      & (if Item.Audio in HE_AAC_Encoding then "9.1"
+      & (if Item.Audio in HE_AAC_Encoding or else Item.Box = New_FLV_File then "9.1"
          elsif Item.Audio = DTS_Express_Codec then "9.1 with the window of ETSI TS 102 114" else "6.1.1")
       & ", 32-bit float interleaved"
-      & (if Item.Audio in Companded | ADPCM_Encoding then ""
+      & (if Item.Audio in Companded | ADPCM_Encoding | Nellymoser_Codec then ""
          elsif Item.Audio in AAC_Codec .. DTS_Express_Codec | Speex_Codec | MP3_Codec | MP2_Codec
          then ", codec delay removed"
          else ", codec delay and end padding removed")

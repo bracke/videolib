@@ -338,6 +338,11 @@ package body Videolib.Internal.Codecs.AVC is
    ---------------------------------------------------------------------------------------------------------------
    --  Output (clause C.4).
 
+   --  Whether a packet tells when its picture is decoded and not when it is shown.
+   function Only_Decoding (Item : Videolib.Packets.Packet_Info; Box : Container_Kind) return Boolean is
+     (Item.DTS.Known
+      and then (not Item.PTS.Known or else (Box = FLV and then Item.PTS.Value = Item.DTS.Value)));
+
    procedure Emit_Picture
      (Codec  : in out AVC_Decoder;
       Env    : in out Environment;
@@ -419,16 +424,17 @@ package body Videolib.Internal.Codecs.AVC is
             end;
          end loop;
       end if;
-      --  Without presentation times (AVI) the decoding times of the waiting pictures are given out in order.
-      if not Pic.Info.PTS.Known and then Pic.Info.DTS.Known then
+      --  Without presentation times (AVI), or with decoding times in their place (some Flash files), the decoding times
+      --  of the waiting pictures are given out in order. Where the times are right, none of these waits with an earlier
+      --  one.
+      if Only_Decoding (Pic.Info, Env.Container) then
          declare
             First : Picture_Index := Index;
             Own   : constant Videolib.Packets.Packet_Info := Pic.Info;
             Taken : Videolib.Packets.Packet_Info;
          begin
             for I in Picture_Index loop
-               if Codec.Pool (I).Waiting and then not Codec.Pool (I).Info.PTS.Known
-                 and then Codec.Pool (I).Info.DTS.Known
+               if Codec.Pool (I).Waiting and then Only_Decoding (Codec.Pool (I).Info, Env.Container)
                  and then Codec.Pool (I).Info.DTS.Value < Codec.Pool (First).Info.DTS.Value
                then
                   First := I;
@@ -2108,6 +2114,20 @@ package body Videolib.Internal.Codecs.AVC is
       if Buffers.Is_Null (Payload) or else Last < First then
          Fail (Env, Status, Codec_Bad_Bitstream, "empty packet");
          return;
+      end if;
+      if Videolib.Packets.Has_Side_Data (Item)
+        and then Videolib.Packets.Side_Data_Id (Item) = Videolib.Packets.New_Headers
+      then
+         --  Another configuration from here on (Flash video): its parameter sets join those there are, and hold from
+         --  the key picture that follows.
+         Codec.Track.Codec_Private.Clear;
+         for B of Videolib.Packets.Side_Data (Item) loop
+            Codec.Track.Codec_Private.Append (B);
+         end loop;
+         Read_Configuration (Codec, Env, Status);
+         if Status /= Ok then
+            return;
+         end if;
       end if;
       Prefix :=
         (case Info.Framing is

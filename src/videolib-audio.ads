@@ -19,7 +19,8 @@ package Videolib.Audio is
    --  Timeline: the first sample of a packet is at its PTS less the track's Codec_Delay (RFC 9559 §11.2). A
    --  packet without a PTS follows the previous one, and so does a packet whose time lies within 1 ms and one
    --  sample of where the previous samples end: container timestamps are rounded (Matroska's to 1 ms), and a
-   --  continuous stream stays sample-exact; a larger difference places the packet at its own time. Samples
+   --  continuous stream stays sample-exact; a larger difference places the packet at its own time. For AVI and Flash
+   --  video, whose times stray more, 40 ms are allowed. Samples
    --  before time 0 are decoded but not returned (RFC 9559: a negative timestamp is decoded, not played), and a
    --  packet's Discard_Padding removes samples from its end (positive) or its start (negative). Decode reports the
    --  media time of the first sample it returns. AAC, AC-3 and DTS blocks overlap: after Reset the first packet only
@@ -31,8 +32,8 @@ package Videolib.Audio is
    --  A_PCM/FLOAT/IEEE, A_AAC, A_AC3, A_EAC3, A_DTS, A_TTA1, A_WAVPACK4, A_MS/ACM), an ISO BMFF or QuickTime
    --  sample entry (mp4a with AAC, ac-3, ec-3, dtsc, dtsh, dtsl, dtse, Opus, fLaC, sowt, twos, raw, in24, in32,
    --  fl32, fl64, lpcm, ipcm, fpcm) or an AVI
-   --  WAVEFORMATEX (PCM, ADPCM, MP3, MP2, AC-3, DTS, AAC, Speex), as audiolib takes them; other codecs are refused
-   --  (Unsupported_Codec).
+   --  WAVEFORMATEX (PCM, ADPCM, MP3, MP2, AC-3, DTS, AAC, Speex), as audiolib takes them, or the number of a sound
+   --  format of Flash video; other codecs are refused (Unsupported_Codec).
    --  Videolib.Capabilities lists the verified bindings.
    --
    --  Channels: Decode gives every channel in the codec's own order, which differs from codec to codec (AAC begins with
@@ -157,9 +158,13 @@ private
       Core          : Audiolib.Decoders.Decoder;
       Configured    : Boolean := False;
       Track         : Track_Id := No_Track;
+      --  What it was configured with; packets may bring other headers.
+      Described     : Videolib.Tracks.Track_Info;
       Rate          : Natural := 0;
       --  The packets are pieces of a stream (AVI): the decoder finds the frames in them.
       Streamed      : Boolean := False;
+      --  The times are those of Flash video, which stray.
+      Rough         : Boolean := False;
       Delay_Ns      : Tick := 0;
       --  How many frames the decoded sound lags behind its packets (HE-AAC); Delay_Ns includes them.
       Latency       : Natural := 0;

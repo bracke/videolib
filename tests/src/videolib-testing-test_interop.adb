@@ -47,6 +47,7 @@ package body Videolib.Testing.Test_Interop is
      (case Box is
          when Interop.Y4M_File => Y4M,
          when Interop.AVI_File => AVI,
+         when Interop.FLV_File => FLV,
          when Interop.GIF_File => GIF,
          when Interop.Matroska_File => Matroska,
          when Interop.WebM_File => WebM,
@@ -60,7 +61,8 @@ package body Videolib.Testing.Test_Interop is
          when Interop.GIF_Codec => GIF_Animation,
          when Interop.VP8_Codec => VP8,
          when Interop.VP9_Codec => VP9,
-         when Interop.AVC_Codec => AVC);
+         when Interop.AVC_Codec => AVC,
+         when Interop.Screen_1 | Interop.Screen_2 => Screen_Video);
 
    type Bytes_Access is access Byte_Array;
 
@@ -98,7 +100,7 @@ package body Videolib.Testing.Test_Interop is
          end loop;
       end Add_Plane;
    begin
-      for P in Plane_Number range 1 .. 3 loop
+      for P in 1 .. Plane_Count (Frames.Info (F).Layout.Format) loop
          Frames.Read_Plane (F, P, Add_Plane'Access);
       end loop;
       return GNAT.MD5.Digest (Context);
@@ -296,10 +298,11 @@ package body Videolib.Testing.Test_Interop is
    --  in MP4, and no independent VP8-in-MP4 sample with clear terms is known (docs/FORMAT_SUPPORT.md). It has no
    --  encoder for MPEG audio Layer I either; audiolib checks that decoder against the ISO streams. No encoder writes
    --  Microsoft's first MPEG-4 any more: the pictures of the fetched AVI file are put into the other containers. Nor
-   --  does it write TrueHD into program streams, as HD DVDs have it.
+   --  does it write TrueHD into program streams, as HD DVDs have it, VP6 into Matroska, or VP8 into Flash video.
    Generated_Only : constant array (Positive range <>) of Binding :=
      [(MP4, VP8), (Matroska, MP1), (MPEG_TS, MP1), (MPEG_PS, MP1), (MPEG_PS, AAC),
-      (Matroska, MS_MPEG4_V1), (QuickTime, MS_MPEG4_V1), (MPEG_PS, TrueHD)];
+      (Matroska, MS_MPEG4_V1), (QuickTime, MS_MPEG4_V1), (MPEG_PS, TrueHD),
+      (Matroska, VP6), (FLV, VP8)];
 
    type Binding_Set is array (Container_Kind, Codec_Id) of Boolean;
 
@@ -340,7 +343,8 @@ package body Videolib.Testing.Test_Interop is
         ((case Item.Box is
              when A.Matroska_File => Matroska, when A.WebM_File => WebM, when A.AVI_File => AVI,
              when A.MP4_File | A.GP3_File => MP4, when A.MOV_File => QuickTime,
-             when A.TS_File .. A.M2TS_File => MPEG_TS, when A.VOB_File => MPEG_PS),
+             when A.TS_File .. A.M2TS_File => MPEG_TS, when A.VOB_File => MPEG_PS,
+             when A.Ogg_File => Ogg, when A.FLV_File | A.New_FLV_File => FLV),
          (case Item.Audio is
              when A.PCM_U8 .. A.PCM_Mu_Law => PCM_Audio,
              when A.FLAC_Codec => FLAC, when A.Opus_Codec => Opus, when A.Vorbis_Codec => Vorbis,
@@ -351,7 +355,7 @@ package body Videolib.Testing.Test_Interop is
              when A.ALAC_Codec => ALAC, when A.TTA_Codec => TTA, when A.WavPack_Codec => WavPack,
              when A.Speex_Codec => Speex, when A.AMR_Codec => AMR_NB, when A.AMR_WB_Codec => AMR_WB,
              when A.MP3_Codec => MP3, when A.MP2_Codec => MP2,
-             when A.ADPCM_Encoding => ADPCM));
+             when A.ADPCM_Encoding => ADPCM, when A.Nellymoser_Codec => Nellymoser));
    end Audio_Binding;
 
    --  Whether an independent sample of a binding exists: an interop sample (video or audio, M22), the FFV1
@@ -368,6 +372,10 @@ package body Videolib.Testing.Test_Interop is
                                         when Videolib_Fixtures.FFV1.MP4 => MP4)))
       or else (B = (IVF, VP8) and then Videolib_Fixtures.External.VP8_Files'Length > 0)
       or else (B = (IVF, VP9) and then Videolib_Fixtures.External.VP9_Files'Length > 0)
+      or else ((B = (AVI, VP3) or else B = (Matroska, VP3)) and then Videolib_Fixtures.External.VP3_Files'Length > 0)
+      or else (B = (QuickTime, VP3) and then Videolib_Fixtures.External.QuickTime_VP3_Files'Length > 0)
+      or else (B = (AVI, VP6) and then Videolib_Fixtures.External.VP6_Files'Length > 0)
+      or else (B = (FLV, VP6) and then Videolib_Fixtures.External.Flash_VP6_Files'Length > 0)
       or else (B = (AVI, MS_MPEG4_V1) and then Videolib_Fixtures.External.Microsoft_Files'Length > 0));
 
    procedure Matrix_Reconciled (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -399,7 +407,7 @@ package body Videolib.Testing.Test_Interop is
             --  AVC is claimed only in a build with its decoder.
             Check (Codec /= AVC
                    or else Caps.Binding_Support (Kind, Codec) =
-                     (if Kind not in AVI | Matroska | MP4 | QuickTime | MPEG_TS | MPEG_PS | Elementary_Video
+                     (if Kind not in AVI | Matroska | MP4 | QuickTime | MPEG_TS | MPEG_PS | Elementary_Video | FLV
                       then (if Kind in Demuxed_Container then Caps.Planned else Caps.Unsupported)
                       elsif Build_Options.With_AVC then Caps.Verified
                       else Caps.Optional),

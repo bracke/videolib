@@ -490,6 +490,11 @@ package body Videolib.Seeking is
         (Reader, Videolib.Decoders.Track (Decoder), Target,
          (if Mode = Videolib.Readers.Next_Sync then Videolib.Readers.Next_Sync else Videolib.Readers.Previous_Sync),
          Placed, S);
+      if S = End_Of_Stream and then Mode /= Videolib.Readers.Next_Sync then
+         --  The target is before the first picture, which is then the one to begin with.
+         Videolib.Readers.Seek
+           (Reader, Videolib.Decoders.Track (Decoder), Target, Videolib.Readers.Next_Sync, Placed, S);
+      end if;
       Result.Sync_Time := Placed.Sync_Time;
       if S in Not_Seekable | Invalid_Argument | Timestamp_Unavailable | Invalid_State then
          --  Refused before anything moved.

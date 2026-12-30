@@ -262,6 +262,14 @@ package body Videolib.Formats is
       end if;
       Any_Partial := Any_Partial or Partial;
 
+      Starts (Window, "FLV" & Character'Val (1), Matches, Partial);
+      if Matches then
+         Kind := FLV;
+         Status := Ok;
+         return;
+      end if;
+      Any_Partial := Any_Partial or Partial;
+
       Starts (Window, "OggS", Matches, Partial);
       if Matches then
          if Window'Length < 5 then
@@ -335,6 +343,7 @@ package body Videolib.Formats is
       ("webm", WebM, True), ("mp4 ", MP4, True), ("m4v ", MP4, True), ("m4a ", MP4, False), ("3gp ", MP4, True),
       ("3g2 ", MP4, True), ("mov ", QuickTime, True), ("qt  ", QuickTime, True),
       ("ogg ", Ogg, True), ("ogv ", Ogg, True), ("oga ", Ogg, False),
+      ("flv ", FLV, True), ("f4v ", MP4, True),
       ("ts  ", MPEG_TS, True), ("m2ts", MPEG_TS, True), ("mts ", MPEG_TS, True), ("m2t ", MPEG_TS, True),
       ("trp ", MPEG_TS, True), ("tp  ", MPEG_TS, True), ("tod ", MPEG_TS, True),
       ("mpg ", MPEG_PS, True), ("mpeg", MPEG_PS, True), ("vob ", MPEG_PS, True), ("m2p ", MPEG_PS, True),
@@ -354,7 +363,7 @@ package body Videolib.Formats is
       (+"video/matroska", Matroska), (+"video/x-matroska", Matroska), (+"video/webm", WebM),
       (+"video/mp4", MP4), (+"video/x-m4v", MP4), (+"video/3gpp", MP4), (+"video/3gpp2", MP4),
       (+"video/quicktime", QuickTime), (+"video/mp2t", MPEG_TS), (+"video/mpeg", MPEG_PS), (+"video/mp2p", MPEG_PS),
-      (+"video/h264", Elementary_Video)];
+      (+"video/h264", Elementary_Video), (+"video/ogg", Ogg), (+"video/x-flv", FLV), (+"video/x-f4v", MP4)];
 
    function Is_Readable (Kind : Container_Kind) return Boolean is
      (Videolib.Capabilities."=" (Videolib.Capabilities.Container_Support (Kind), Videolib.Capabilities.Verified));

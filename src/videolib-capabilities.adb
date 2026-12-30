@@ -61,12 +61,23 @@ package body Videolib.Capabilities is
       (MPEG_TS, MP1, Verified), (MPEG_TS, MP2, Verified), (MPEG_TS, MP3, Verified), (MPEG_TS, AAC, Verified),
       (MPEG_TS, AC3, Verified), (MPEG_TS, EAC3, Verified), (MPEG_TS, DTS, Verified), (MPEG_TS, PCM_Audio, Verified),
       (MPEG_PS, MP1, Verified), (MPEG_PS, MP2, Verified), (MPEG_PS, MP3, Verified), (MPEG_PS, AAC, Verified),
-      (MPEG_PS, AC3, Verified), (MPEG_PS, DTS, Verified), (MPEG_PS, PCM_Audio, Verified)];
+      (MPEG_PS, AC3, Verified), (MPEG_PS, DTS, Verified), (MPEG_PS, PCM_Audio, Verified),
+      (Ogg, Theora, Verified), (Ogg, VP8, Verified), (Matroska, Theora, Verified),
+      (AVI, VP3, Verified), (Matroska, VP3, Verified),
+      (QuickTime, VP3, Verified),
+      (FLV, AVC, AVC_Level), (FLV, Sorenson_H263, Verified), (FLV, VP6, Verified), (FLV, Screen_Video, Verified),
+      (FLV, VP8, Verified), (FLV, VP9, Verified),
+      (AVI, VP6, Verified), (Matroska, VP6, Verified), (AVI, Screen_Video, Verified),
+      (Matroska, Screen_Video, Verified),
+      (Ogg, Vorbis, Verified), (Ogg, Opus, Verified), (Ogg, FLAC, Verified), (Ogg, Speex, Verified),
+      (FLV, MP3, Verified), (FLV, AAC, Verified), (FLV, ADPCM, Verified), (FLV, PCM_Audio, Verified),
+      (FLV, Speex, Verified), (FLV, Nellymoser, Verified), (FLV, Opus, Verified), (FLV, FLAC, Verified),
+      (FLV, AC3, Verified), (FLV, EAC3, Verified)];
 
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
          when Demuxed_Container => Verified,
-         when Unknown_Container | Ogg | ASF => Unsupported);
+         when Unknown_Container | ASF => Unsupported);
 
    function Binding_Support (Kind : Container_Kind; Codec : Codec_Id) return Support_Level is
    begin
@@ -168,6 +179,21 @@ package body Videolib.Capabilities is
             when MS_MPEG4_V3 =>
               "I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others);"
               & " YUV420_8",
+            when Theora =>
+              "Theora I (versions 3.2.0 and 3.2.1): key and inter pictures, all block modes, four vectors, several"
+              & " quantizers in a picture, loop filter, repeated pictures; 4:2:0, 4:2:2 and 4:4:4 of 8 bits, cropped"
+              & " as signalled",
+            when VP3 =>
+              "VP3.1 ('VP31'): key and inter pictures, all block modes, loop filter; YUV420_8",
+            when VP6 =>
+              "'VP60', 'VP61', 'VP62', 'VP6F' and 'VP6A': simple and advanced profiles, arithmetic and Huffman codes,"
+              & " golden pictures, four vectors, both vector filters, interlaced macroblocks, scaling flags ignored;"
+              & " YUV420_8, with alpha YUVA420_8",
+            when Screen_Video =>
+              "versions 1 and 2: blocks that change, rows of blocks, palettes, compression that goes on from the key"
+              & " picture's block or another; BGR_24",
+            when Nellymoser =>
+              "Nellymoser Asao via audiolib: 5.5 to 44.1 kHz, one channel",
             when PCM_Audio =>
               (case Kind is
                   when Matroska =>
@@ -182,17 +208,21 @@ package body Videolib.Capabilities is
                     & " alaw and ulaw (ITU-T G.711) via audiolib, 1 to 8 channels",
                   when MPEG_TS => "LPCM of Blu-ray discs, 16 to 24-bit, 1 to 8 channels, via audiolib",
                   when MPEG_PS => "LPCM of DVDs, 16 to 24-bit, 1 to 8 channels, via audiolib",
+                  when FLV => "8 and 16-bit, A-law and mu-law, 1 and 2 channels, via audiolib",
                   when others => ""),
             when FLAC =>
               "RFC 9639 via audiolib: 4 to 32-bit, 1 to 8 channels, every subframe type, frame CRCs; "
-              & (if Kind = MP4 then "fLaC with dfLa" else "A_FLAC with its metadata blocks"),
+              & (if Kind = MP4 then "fLaC with dfLa" elsif Kind = Ogg then "the FLAC mapping of Ogg"
+                 elsif Kind = FLV then "'fLaC' (Enhanced RTMP)" else "A_FLAC with its metadata blocks"),
             when Opus =>
               "RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); "
               & (if Kind = MP4 then "Opus with its dOps, the pre-skip removed by the edit list"
+                 elsif Kind = Ogg then "RFC 7845, the pre-skip and the end of the last page applied"
+                 elsif Kind = FLV then "'Opus' (Enhanced RTMP), the pre-skip applied"
                  else "A_OPUS with CodecDelay and DiscardPadding applied"),
             when Vorbis =>
-              "Vorbis I via audiolib: floor 0 and 1, every residue type, 1 to 8 channels; A_VORBIS with Xiph"
-              & " laced headers",
+              "Vorbis I via audiolib: floor 0 and 1, every residue type, 1 to 8 channels; "
+              & (if Kind = Ogg then "with the positions of the pages" else "A_VORBIS with Xiph laced headers"),
             when AAC =>
               (if Kind in MP4 | QuickTime | Matroska then "AAC-LC, Main, SSR, LTP, HE-AAC, HE-AAC v2 and xHE-AAC"
                else "AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2")
@@ -201,15 +231,18 @@ package body Videolib.Capabilities is
                  elsif Kind = AVI then "format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like"
                  elsif Kind = MPEG_TS then "ADTS and LATM"
                  elsif Kind = MPEG_PS then "ADTS"
+                 elsif Kind = FLV then "sound format 10 and 'mp4a'"
                  else "mp4a with its esds, the encoder delay removed by the edit list"),
             when AC3 =>
               "AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; "
               & (if Kind = Matroska then "A_AC3" elsif Kind = AVI then "format tag 0x2000"
                  elsif Kind = MPEG_TS then "stream types 0x81 and 0x06"
-                 elsif Kind = MPEG_PS then "private stream 1" else "ac-3 with its dac3"),
+                 elsif Kind = MPEG_PS then "private stream 1"
+                 elsif Kind = FLV then "'ac-3' (Enhanced RTMP)" else "ac-3 with its dac3"),
             when EAC3 =>
               "Enhanced AC-3 via audiolib: 32, 44.1 and 48 kHz, dependent substreams for 7.1; "
               & (if Kind = Matroska then "A_EAC3" elsif Kind = MPEG_TS then "stream types 0x84, 0x87 and 0x06"
+                 elsif Kind = FLV then "'ec-3' (Enhanced RTMP)"
                  else "ec-3 with its dec3"),
             when DTS =>
               "DTS via audiolib: the core with DTS-ES and DTS 96/24, DTS-HD High Resolution, lossless DTS-HD Master"
@@ -234,7 +267,11 @@ package body Videolib.Capabilities is
               & " without its correction; A_WAVPACK4",
             when Speex =>
               "Speex via audiolib: narrow, wide and ultra-wide band, mono and stereo, variable bit rate and silence;"
-              & " format tag 0xA109" & (if Kind = Matroska then " in A_MS/ACM" else ""),
+              & (case Kind is
+                    when Ogg      => " the Speex mapping of Ogg",
+                    when FLV      => " sound format 11",
+                    when Matroska => " format tag 0xA109 in A_MS/ACM",
+                    when others   => " format tag 0xA109"),
             when AMR_NB | AMR_WB =>
               "AMR" & (if Codec = AMR_WB then "-WB" else "")
               & " via audiolib: every bit rate, comfort noise, one channel; "
@@ -244,16 +281,19 @@ package body Videolib.Capabilities is
                     when AVI      => "format tag " & (if Codec = AMR_WB then "0x0058" else "0x0057 or 0x0038"),
                     when others   => (if Codec = AMR_WB then "sawb" else "samr")),
             when ADPCM =>
-              "ADPCM with 4-bit codes via audiolib: "
-              & (if Kind = QuickTime then "ima4 (IMA), and Microsoft and IMA ADPCM in 'ms' entries with a WAVEFORMATEX"
+              (if Kind = FLV then "Flash ADPCM via audiolib: codes of 2 to 5 bits, mono and stereo; sound format 1"
+               else "ADPCM with 4-bit codes via audiolib: ")
+              & (if Kind = FLV then "" elsif Kind = QuickTime
+                 then "ima4 (IMA), and Microsoft and IMA ADPCM in 'ms' entries with a WAVEFORMATEX"
                  else "Microsoft (format tag 0x0002, mono and stereo) and IMA (0x0011)")
               & (if Kind = Matroska then "; A_MS/ACM" else ""),
             when MP3 =>
               "MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; "
               & (case Kind is
                     when Matroska  => "A_MPEG/L3 with CodecDelay and DiscardPadding applied",
-                    when QuickTime => ".mp3, or mp4a with an MPEG audio object type",
+                    when QuickTime => ".mp3, 'ms' 0x0055, or mp4a with an MPEG audio object type",
                     when AVI       => "format tag 0x0055, chunks cut anywhere",
+                    when FLV       => "sound formats 2 and 14, and '.mp3' (Enhanced RTMP)",
                     when MPEG_TS | MPEG_PS => "whole frames cut out of the stream",
                     when others    => "mp4a with an MPEG audio object type, which also covers Layer II"),
             when MP2 =>

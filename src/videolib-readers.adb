@@ -1,5 +1,6 @@
 with Videolib.Capabilities;
 with Videolib.Formats;
+with Videolib.Internal.Buffers;
 with Videolib.Internal.Audio_Lead;
 with Videolib.Internal.Codecs;
 with Videolib.Internal.Containers.Factory;
@@ -114,6 +115,7 @@ package body Videolib.Readers is
       Ignored : Status_Code;
    begin
       Containers.Free (Item.Demux);
+      Item.Env.Unpacked := Videolib.Internal.Buffers.Null_Buffer;
       if Item.Source /= null and then Item.Borrowed then
          Videolib.Sources.Release (Item.Source.all);
       end if;
@@ -141,7 +143,8 @@ package body Videolib.Readers is
                    Bounds      => Bounds,
                    Work        => Work_Budget.Start (Natural_64 (Bounds.Max_Probe_Read_Bytes) + Bounds.Max_Work_Units,
                                                      Options.Token),
-                   Diagnostics => Videolib.Diagnostics.Empty);
+                   Diagnostics => Videolib.Diagnostics.Empty,
+                   Unpacked    => Videolib.Internal.Buffers.Null_Buffer);
       --  Detection reads at most Detect_Window bytes; a forward-only source keeps them in its window.
       declare
          Filled : Byte_Offset := 0;
@@ -432,6 +435,19 @@ package body Videolib.Readers is
          Status := Invalid_Argument;
          return;
       end if;
+      --  The time of a picture or packet, rounded to nanoseconds, means that picture.
+      declare
+         Beside  : constant Tick := (if Choice = Containers.At_Or_After then -1 else 1);
+         Its     : Tick;
+         Checked : Status_Code;
+      begin
+         if Local in Tick'First + 1 .. Tick'Last - 1 then
+            Videolib.Timestamps.To_Nanoseconds (Local + Beside, T.Time_Base, Its, Checked);
+            if Checked = Ok and then Its = Target then
+               Local := Local + Beside;
+            end if;
+         end if;
+      end;
       Work_Budget.Restart (Item.Env.Work);
       begin
          Item.Demux.Seek (Item.Env, Track, Local, Choice, Landed, Status);

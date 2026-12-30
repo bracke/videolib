@@ -131,6 +131,17 @@ decoder, `Optional` without.
 | Test data | 30 committed files of this project's own pictures, encoded offline by FFmpeg and Xvid; six published files are fetched and not redistributed |
 | Owner's approval for distribution | **Open** |
 
+## Theora, VP3, VP6 and Screen Video
+
+| Question | Record |
+|---|---|
+| Source of the code | Written in Ada for this project. Theora follows Xiph's specification and Screen Video Adobe's. VP6 and the frame header of VP3 have no public specification: FFmpeg's source, which is under the **LGPL 2.1 or later**, was read by owner decision of 2026-12-28. No code was copied. The number tables of VP6, which define the format, were taken from that source; whether such tables are protected has not been examined |
+| In the default build | **Yes**, with no option to leave them out |
+| Patent licence included | **None**. On2 granted the public a royalty-free licence for the patents on VP3, which Theora is made of; its text has not been reviewed here |
+| Patents | VP6 dates from 2003 and Screen Video from 2003 and 2005. Not reviewed for any country |
+| Test data | Committed files of this project's own pictures, encoded offline by FFmpeg; Xiph's Theora test files and the files of other programs are fetched and not redistributed |
+| Owner's approval for distribution | **Open** |
+
 ## Subtitles
 
 | Question | Record |

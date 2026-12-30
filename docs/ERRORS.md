@@ -137,6 +137,15 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `mpeg_bad_unit` | Data that is no picture or sound frame, or is of another form than before (warning). |
 | `mpeg_streams_changed` | The streams of a program changed (information). |
 | `mpeg_clock_jump` | The clock of a program jumped; the times go on without a gap (information). |
+| `ogg_sync_lost` | Bytes between Ogg pages were skipped, or a page with a wrong checksum (warning). |
+| `ogg_bad_packet` | A packet of an Ogg stream was lost with part of its pages (warning). |
+| `ogg_stream_ignored` | A stream of a chained Ogg file fits none of the tracks (warning). |
+| `flv_bad_header` | The header of a Flash video file is damaged (warning). |
+| `flv_bad_tag` | A tag of a Flash video file is damaged; it is left out (warning). |
+| `flv_sync_lost` | Bytes between the tags of a Flash video file were skipped (warning). |
+| `flv_truncated` | The last tag of a Flash video file is cut short (warning). |
+| `flv_bad_script` | The metadata of a Flash video file are damaged (warning). |
+| `flv_track_ignored` | A Flash video file changes to another codec, or has a track that begins late (warning). |
 | `codec_bad_configuration` | Codec configuration (private data, sequence header) is invalid. |
 | `codec_bad_bitstream` | The bitstream violates its specification. |
 | `codec_missing_reference` | A frame needs a reference that is not available. |
