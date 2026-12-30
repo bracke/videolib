@@ -58,6 +58,9 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
 - Ogg keeps one packet under way per stream, charged as it grows; FLV one cache of 256 KiB. Both are limited to 4,096
   joined parts, and opening them reads at most 4 MiB (Ogg) or 9 MiB (FLV) ahead of the media. Script data of FLV are read
   to 16 levels and 65,536 values, and kept as text within `Max_Metadata_Bytes`.
+- ASF keeps one packet, of at most 16 MiB, and one media object per track, within `Max_Packet_Bytes`; it reads at most 10,000
+  header objects, and a seek without an index at most `Max_Seek_Scan_Bytes`. VC-1 and Windows Media Video reserve their
+  reference pictures and one record per macroblock at the first picture.
 - A compressed QuickTime movie header is unpacked to at most `Max_Metadata_Bytes`, whatever size it states.
 - Indexes are charged per entry: AVI 48 bytes, GIF 48 bytes, Matroska cues and key blocks 48 bytes, Y4M 8
   bytes. Matroska tags, chapters and attachment descriptions are charged their text plus 64 bytes against

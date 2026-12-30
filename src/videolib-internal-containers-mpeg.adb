@@ -38,6 +38,8 @@ package body Videolib.Internal.Containers.MPEG is
 
    Time_Base : constant TS.Time_Base := TS.Make (1, Clock_Rate);
 
+   subtype Bare_Layout is MPEG_Layouts.Picture_Layout;
+
    function Is_Bare (D : MPEG_Demuxer) return Boolean is (D.Layout.Kind in MPEG_Layouts.Picture_Layout);
 
    ---------------------------------------------------------------------------------------------------------------
@@ -360,9 +362,14 @@ package body Videolib.Internal.Containers.MPEG is
               (Id     => 1,
                First_Id => 1,
                Kind   => Videolib.Tracks.Video_Track,
-               Codec  => (if D.Layout.Kind in MPEG_Layouts.AVC_Pictures then AVC else MPEG2_Video),
-               Form   => (if D.Layout.Kind in MPEG_Layouts.AVC_Pictures then MPEG_Units.AVC_Video
-                          else MPEG_Units.MPEG_Video),
+               Codec  => (case Bare_Layout (D.Layout.Kind) is
+                             when MPEG_Layouts.AVC_Pictures  => AVC,
+                             when MPEG_Layouts.MPEG_Pictures => MPEG2_Video,
+                             when MPEG_Layouts.VC1_Pictures  => VC1),
+               Form   => (case Bare_Layout (D.Layout.Kind) is
+                             when MPEG_Layouts.AVC_Pictures  => MPEG_Units.AVC_Video,
+                             when MPEG_Layouts.MPEG_Pictures => MPEG_Units.MPEG_Video,
+                             when MPEG_Layouts.VC1_Pictures  => MPEG_Units.VC1_Video),
                others => <>));
          Key_Indexes.Start (D.Keys, Env.Account, Env.Bounds.Max_Index_Entries);
       end if;
@@ -547,7 +554,8 @@ package body Videolib.Internal.Containers.MPEG is
             when MPEG_Layouts.Transport     => "MPEG-2 TS," & D.Layout.Stride'Image,
             when MPEG_Layouts.Packs         => "MPEG PS",
             when MPEG_Layouts.AVC_Pictures  => "H.264",
-            when MPEG_Layouts.MPEG_Pictures => "MPEG video");
+            when MPEG_Layouts.MPEG_Pictures => "MPEG video",
+            when MPEG_Layouts.VC1_Pictures  => "VC-1");
       Status := Ok;
    end Open;
 

@@ -112,6 +112,8 @@ procedure Make_Audio_Samples is
             Add ("-c:v"); Add ("libtheora"); Add ("-q:v"); Add ("7");
          when Audio.FLV_File | Audio.New_FLV_File =>
             Add ("-c:v"); Add ("flv"); Add ("-q:v"); Add ("3");
+         when Audio.ASF_File =>
+            Add ("-c:v"); Add ("wmv1"); Add ("-q:v"); Add ("3");
       end case;
       Add ("-c:a");
       --  The FFmpeg 9.1 at hand has its own Opus encoder only.
@@ -161,6 +163,8 @@ procedure Make_Audio_Samples is
             Add ("-strict"); Add ("-2");
          when Audio.MP3_Codec | Audio.MP2_Codec =>
             Add ("-b:a"); Add (if Item.Rate < 32_000 then "48k" elsif Item.Channels = 1 then "96k" else "128k");
+         when Audio.WMA_Encoding =>
+            Add ("-b:a"); Add (if Item.Channels = 1 then "32k" else "128k");
          when Audio.Speex_Codec =>
             Add ("-cbr_quality"); Add ("8");
          when Audio.AMR_Codec =>
@@ -183,7 +187,8 @@ procedure Make_Audio_Samples is
               when Audio.AVI_File => "avi", when Audio.MP4_File => "mp4", when Audio.MOV_File => "mov",
               when Audio.GP3_File => "3gp",
               when Audio.TS_File .. Audio.M2TS_File => "mpegts", when Audio.VOB_File => "vob",
-              when Audio.Ogg_File => "ogg", when Audio.FLV_File | Audio.New_FLV_File => "flv");
+              when Audio.Ogg_File => "ogg", when Audio.FLV_File | Audio.New_FLV_File => "flv",
+              when Audio.ASF_File => "asf");
       Add (Output);
       Run ("write " & Item.Name.all, Args);
       Ada.Directories.Delete_File (Video);
@@ -196,6 +201,7 @@ procedure Make_Audio_Samples is
          Add ("-c:a"); Add (if Item.Audio = Audio.Opus_Codec
                            then (if Item.Box = Audio.New_FLV_File then "opus" else "libopus")
                            elsif Item.Audio in Audio.Companded | Audio.ADPCM_Encoding | Audio.Nellymoser_Codec
+                                                | Audio.WMA_Encoding
                            then Audio.Encoder_Name (Item.Audio)
                            elsif Item.Box = Audio.LATM_File then "aac_latm"
                            elsif Item.Audio in Audio.AAC_Encoding then "aac"

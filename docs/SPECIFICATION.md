@@ -140,6 +140,10 @@ widens a requirement.
 | Flash sound by name | Enhanced RTMP 2; §M28 | Opus without a header packet is taken as stereo. |
 | VP6 | §M28 task 3 | The stream defines everything but the inverse transform's bits; videolib uses that of VP3. The scaling flags of the header are advice for display and are not applied. Pictures of files are flipped as their header says. |
 | Screen Video 2 | Adobe SWF 19 §14; §M28 | Blocks whose compression continues do so from the same block of the last key picture. The keyed-block picture (`IFrameImage`) and priming with the current block follow the text; no file that uses them was found. |
+| ASF times | ASF specification 01.20.03 §3.2, §5.2; §M29 task 1 | Milliseconds, less the preroll. The play duration of the header, less the preroll, is the duration; a length beyond 30 years is not believed. |
+| Lost parts of ASF objects | §M29 | A media object of which a payload is missing is left out, and the next picture that does not depend on it is waited for by the decoder. |
+| Edge filter of VC-1 | SMPTE ST 421 §8.6; §M29 task 2 | Followed to the letter where FFmpeg differs (CODEC_REVIEW.md). |
+| VC-1 of an unknown rate in MPEG streams | §M29 | Pictures are decoded at even distances: the distance of the last two times of the stream, over the pictures between them. |
 | AVC starting points | H.264 §7.4.1.2.1; §M13 task 8 | Decoding starts at an IDR picture or, after a seek, at an intra picture; pictures that precede the latter in output order are dropped, since they refer to pictures before it. |
 | AVC extensions | §M13 tasks 1 and 3 | NAL units of scalable and multiview extensions are ignored and the base layer or view is decoded, as the Recommendation asks. |
 | AVC interlaced, deep, 4:2:2 and gray video | Owner decision 2026-12-27; §M13 tasks 3 and 6 | The plan's subset was progressive 8-bit 4:2:0. The owner extended it to interlaced coding and 10 bits; the conformance streams for 10 bits also use 4:2:2, so that and gray video came with them. A frame holds both fields, their rows alternating, and is timed by the packet of its first field. The two fields may come in one packet or in two. |

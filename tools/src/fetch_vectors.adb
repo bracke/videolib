@@ -258,6 +258,16 @@ begin
    Downloaded_Corpus (External.Flash_Directory, External.Flash_VP6_Base_URL, External.Flash_VP6_Files);
    Downloaded_Corpus (External.Flash_Directory, External.FLV_Base_URL, External.FLV_Files);
    Downloaded_Corpus (External.Flash_Directory, External.Screen_Base_URL, External.Screen_Files);
+   Downloaded_Corpus (External.Windows_Directory, External.Windows_VC1_URL, External.Windows_VC1_Files);
+   Downloaded_Corpus (External.Windows_Directory, External.Windows_8_URL, External.Windows_8_Files);
+   Downloaded_Corpus (External.Windows_Directory, External.Windows_ASF_URL, External.Windows_ASF_Files);
+   Downloaded_Corpus (External.Windows_Directory, External.Windows_Encoder_URL, External.Windows_Encoder_Files);
+   Downloaded_Corpus (External.Windows_Directory, External.Windows_Sizes_URL, External.Windows_Sizes_Files);
+   Downloaded_Corpus (External.Windows_Directory, External.Windows_X8_URL, External.Windows_X8_Files);
+   Downloaded_Corpus (External.Windows_Directory, External.Windows_Phone_URL, External.Windows_Phone_Files);
+   Downloaded_Corpus (External.Windows_Directory, External.Windows_Pro_URL, External.Windows_Pro_Files);
+   Downloaded_Corpus (External.Windows_Directory, External.Windows_Lossless_URL, External.Windows_Lossless_Files);
+   Downloaded_Corpus (External.Windows_Directory, External.Windows_Voice_URL, External.Windows_Voice_Files);
    Downloaded_Corpus (External.DTS_Directory, External.DTS_Base_URL, External.DTS_Files);
    Downloaded_Corpus (External.DTS_Directory, External.DTS_HD_Base_URL, External.DTS_HD_Files);
    Downloaded_Corpus (External.MLP_Directory, External.MLP_Base_URL, External.MLP_Files);

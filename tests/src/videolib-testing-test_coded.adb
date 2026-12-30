@@ -204,10 +204,13 @@ package body Videolib.Testing.Test_Coded is
       return Result;
    end Packets_Of;
 
-   --  An AVI file of the packets, 25 a second. Every packet is marked as a random-access point if All_Keys.
+   No_Setup : constant Byte_Array := [1 .. 0 => 0];
+
+   --  An AVI file of the packets, 25 a second. Setup follows the format's header. Every packet
+   --  is marked as a random-access point if All_Keys.
    function AVI_Of
-     (Packets : Data_Vectors.Vector; Tag : String; Width, Height : Positive; All_Keys : Boolean := False)
-      return Byte_Array
+     (Packets : Data_Vectors.Vector; Tag : String; Width, Height : Positive; All_Keys : Boolean := False;
+      Setup   : Byte_Array := No_Setup) return Byte_Array
    is
       package FA renames Videolib_Fixtures.AVI;
       Chunks : FA.Chunk_Vectors.Vector;
@@ -216,7 +219,8 @@ package body Videolib.Testing.Test_Coded is
          Chunks.Append (FA.Chunk'(Stream => 0, Data => FA.From (Packets (I)), Key => All_Keys or else I = 1));
       end loop;
       return FA.Build_Bytes
-        ([1 => (Compression => Tag, Width => Width, Height => Height, others => <>)], Chunks, (others => <>));
+        ([1 => (Compression => Tag, Setup => FA.From (Setup).Data, Width => Width, Height => Height,
+                others => <>)], Chunks, (others => <>));
    end AVI_Of;
 
    --  A QuickTime file of the packets, the first one a random-access point.
@@ -239,20 +243,22 @@ package body Videolib.Testing.Test_Coded is
 
    --  A Matroska file of the packets with a Windows header that names the format.
    function Matroska_Of
-     (Packets : Data_Vectors.Vector; Tag : String; Width, Height : Positive) return Byte_Array
+     (Packets : Data_Vectors.Vector; Tag : String; Width, Height : Positive; Setup : Byte_Array := No_Setup)
+      return Byte_Array
    is
       use Videolib_Fixtures;
       use Videolib_Fixtures.Matroska;
       Windows : Builder;
       Content : Builder := UInt (Timestamp_Id, 0);
    begin
-      Windows.U32_LE (40);
+      Windows.U32_LE (Interfaces.Unsigned_32 (40 + Natural (Setup'Length)));
       Windows.U32_LE (Interfaces.Unsigned_32 (Width));
       Windows.U32_LE (Interfaces.Unsigned_32 (Height));
       Windows.U16_LE (1);
       Windows.U16_LE (24);
       Windows.Text (Tag);
       Windows.Bytes (Byte_Array'(1 .. 20 => 0));
+      Windows.Bytes (Setup);
       for I in 1 .. Packets.Last_Index loop
          Content.Append (Simple (1, 40 * (I - 1), Videolib_Fixtures.AVI.From (Packets (I)), Key => I = 1));
       end loop;
@@ -365,6 +371,12 @@ package body Videolib.Testing.Test_Coded is
       Check_Group (Coded.VP9_HDR);
       Check_Group (Coded.AVC_HDR);
    end Deep_Pictures;
+
+   procedure Windows_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Group (Coded.Windows);
+   end Windows_Pictures;
 
    procedure Microsoft_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -673,6 +685,33 @@ package body Videolib.Testing.Test_Coded is
       end if;
    end Flash_Files;
 
+   procedure Windows_Files (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Folder : constant String := "fixtures/external/" & External.Windows_Directory;
+      Bad    : constant String :=
+        (if Ada.Directories.Exists (Folder)
+         then External.Mismatches (Folder, External.Windows_VC1_Files)
+              & External.Mismatches (Folder, External.Windows_8_Files)
+              & External.Mismatches (Folder, External.Windows_ASF_Files)
+              & External.Mismatches (Folder, External.Windows_Encoder_Files)
+              & External.Mismatches (Folder, External.Windows_Sizes_Files)
+              & External.Mismatches (Folder, External.Windows_X8_Files)
+              & External.Mismatches (Folder, External.Windows_Phone_Files)
+         else "missing at " & Folder);
+   begin
+      Check (Bad = "", "Windows Media files (run fetch_vectors): " & Bad);
+      if Bad = "" then
+         Check_Foreign (Folder, External.Windows_Streams, Seeks => 12);
+         declare
+            R : Readers.Reader;
+            S : Status_Code;
+         begin
+            Readers.Open_File (R, Folder & "/wmv_drm.wmv", Readers.Default_Options, Defaults, S);
+            Check_Status (S, Protected_Content, "a protected file is refused");
+         end;
+      end if;
+   end Windows_Files;
+
    ------------------------------------------------------------------------------------------------------------
    --  Every container that is claimed for a format
 
@@ -852,7 +891,7 @@ package body Videolib.Testing.Test_Coded is
    begin
       for Item of Coded.Cases loop
          if Item.Name.all in "xvid_packed.avi" | "h263_baseline.3gp" | "microsoft_v3.avi" | "mpeg1_odd.mkv"
-                             | "mpeg2_fields.mkv" | "ts_mpeg2_wrap.ts" | "ps_mpeg1.mpg" | "es_mpeg2.m2v"
+                             | "mpeg2_fields.mkv" | "wmv2.wmv" | "ts_mpeg2_wrap.ts" | "ps_mpeg1.mpg" | "es_mpeg2.m2v"
                              | "vp9_pq.webm" | "vp9_hlg.mp4"
          then
             declare
@@ -939,7 +978,7 @@ package body Videolib.Testing.Test_Coded is
          elsif Item.Name (1 .. 12) = "microsoft_v2" then "MP42"
          else "DIV3");
    begin
-      for Item of Coded.Cases when Item.Kind not in Coded.Streams .. Coded.AVC_HDR loop
+      for Item of Coded.Cases when Item.Kind not in Coded.Windows .. Coded.AVC_HDR loop
          declare
             Whole : constant Data_Vectors.Vector := Packets_Of (Load (Path (Item)));
          begin
@@ -1411,11 +1450,14 @@ package body Videolib.Testing.Test_Coded is
       Register_Routine (T, Changed_Headers'Access,
                         "M14-03, M14-04 refused profiles, repeated fields, missing and damaged slices");
       Register_Routine (T, Microsoft_Pictures'Access, "M23-03 Microsoft MPEG-4: pictures and times");
+      Register_Routine (T, Windows_Pictures'Access, "M29-02 Windows Media Video 7 and 8, ASF: pictures and times");
+      Register_Routine (T, Windows_Files'Access,
+                        "M29-01, M29-02 VC-1 and Windows Media files of other encoders: pictures, times, seeks");
       Register_Routine (T, Foreign_Files'Access, "M23-01, M23-02, M23-03 files of other encoders");
       Register_Routine (T, Containers'Access, "M14-03, M23-03 AVI, Matroska and QuickTime carry every format");
-      Register_Routine (T, Seeks'Access, "M14-03, M23-03, M24-02 seeks to every picture");
+      Register_Routine (T, Seeks'Access, "M14-03, M23-03, M24-02, M29-02 seeks to every picture");
       Register_Routine (T, False_Marks'Access, "M23-03 seeks in files that mark predicted pictures as sync points");
-      Register_Routine (T, Thumbnail_Pictures'Access, "M14-03, M23-03 thumbnails");
+      Register_Routine (T, Thumbnail_Pictures'Access, "M14-03, M23-03, M29-02 thumbnails");
       Register_Routine (T, Playback_Sessions'Access, "M14-03, M23-02, M23-03 playback shows every picture once");
       Register_Routine (T, Damage'Access,
                         "M14-04, M23-04 damaged packets end with a status, alike on every worker count");

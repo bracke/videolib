@@ -4,6 +4,7 @@ with Videolib.Colour;
 with Videolib.Internal.AVC_Pictures;
 with Videolib.Internal.Buffers;
 with Videolib.Internal.Codecs.MPEG2_Headers;
+with Videolib.Internal.Codecs.VC1_Headers;
 with Videolib.Internal.LATM;
 with Videolib.Internal.Memory_Budget;
 with Videolib.Timestamps;
@@ -15,14 +16,15 @@ with Videolib.Tracks;
 --  Transport and program streams carry codec data in PES packets, which need not agree with pictures or sound frames,
 --  and tell the time only of the first one that starts in a packet (Rec. ITU-T H.222.0 section 2.4.3.7). A Cutter takes
 --  the bytes as they come, finds the units, and gives each a time: its own, or the one that follows from the units
---  before it. Times count in 1/90000 s. Files of nothing but H.264, MPEG-1 or MPEG-2 pictures use it too, with times
---  counted from the start.
+--  before it. Times count in 1/90000 s. Files of nothing but H.264, MPEG-1, MPEG-2 or VC-1 pictures use it too, with
+--  times counted from the start.
 package Videolib.Internal.MPEG_Units is
 
    --  How the bytes are divided.
    --  @enum Whole_Packets A PES packet is a unit; its content is not looked at.
    --  @enum MPEG_Video MPEG-1 or MPEG-2 pictures; both fields of a frame are one unit.
    --  @enum MPEG4_Video MPEG-4 Part 2 pictures.
+   --  @enum VC1_Video VC-1 pictures; both fields of a frame are one unit.
    --  @enum AVC_Video H.264 pictures; each field is a unit.
    --  @enum MPEG_Sound MPEG audio frames.
    --  @enum ADTS_Sound AAC frames with ADTS headers.
@@ -33,8 +35,8 @@ package Videolib.Internal.MPEG_Units is
    --  @enum Disc_PCM Samples as DVDs have them: 20 and 24 bits in groups of two samples.
    --  @enum Blu_Ray_PCM Samples as Blu-ray discs have them.
    type Stream_Form is
-     (Whole_Packets, MPEG_Video, MPEG4_Video, AVC_Video, MPEG_Sound, ADTS_Sound, LATM_Sound, AC3_Sound, DTS_Sound,
-      MLP_Sound, Disc_PCM, Blu_Ray_PCM);
+     (Whole_Packets, MPEG_Video, MPEG4_Video, VC1_Video, AVC_Video, MPEG_Sound, ADTS_Sound, LATM_Sound, AC3_Sound,
+      DTS_Sound, MLP_Sound, Disc_PCM, Blu_Ray_PCM);
 
    subtype Video_Form is Stream_Form range MPEG_Video .. AVC_Video;
    subtype Sound_Form is Stream_Form range MPEG_Sound .. Blu_Ray_PCM;
@@ -165,9 +167,9 @@ package Videolib.Internal.MPEG_Units is
    procedure Interrupt (Item : in out Cutter);
 
    --  Tell the parameter sets of H.264 pictures ahead of the data, so that the slices of pictures that come before a
-   --  key picture can be read. Nothing for other forms.
+   --  key picture can be read, or the headers of a VC-1 sequence, which need not be repeated. Nothing for other forms.
    --  @param Item The cutter, just started.
-   --  @param Setup The parameter sets behind start codes.
+   --  @param Setup The parameter sets or headers behind start codes.
    --  @param Status Ok or Out_Of_Memory.
    procedure Prepare (Item : in out Cutter; Setup : Videolib.Tracks.Byte_Vectors.Vector; Status : out Status_Code);
 
@@ -267,6 +269,8 @@ private
       Before    : AVC_Pictures.Slice_Start;   --  a slice of the picture before
       Paired    : Boolean := False;           --  that picture was itself a second field
       Sequence  : Codecs.MPEG2_Headers.Sequence;
+      Windows   : Codecs.VC1_Headers.Sequence;
+      Plain     : Buffers.Shared_Buffer;      --  a header of VC-1 without what keeps start codes apart
       Setup_At  : Place := 0;
       In_Setup  : Boolean := False;
       Sets      : Set_Access;
@@ -281,6 +285,8 @@ private
       Anchor_Lasts : Tick := 0;
       Anchor_Reference : Natural := 0;
       Frame_Lasts : Tick := 0;        --  of an H.264 frame
+      Timed       : Videolib.Timestamps.Timestamp;        --  the last time given to a VC-1 picture of an unknown rate
+      Since_Timed : Tick := 0;        --  and how many came after it
       Order_Known : Boolean := False;   --  Order_Last is shown at Order_Time
       Order_Last  : Natural := 0;
       Order_Time  : Tick := 0;

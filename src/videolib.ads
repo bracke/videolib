@@ -144,16 +144,17 @@ is
    --  @enum QuickTime A QuickTime movie (MOV).
    --  @enum MPEG_TS MPEG-2 transport stream (broadcasts, AVCHD, Blu-ray).
    --  @enum MPEG_PS MPEG program stream (DVD).
-   --  @enum Elementary_Video An H.264, MPEG-1 or MPEG-2 video stream without a container.
+   --  @enum Elementary_Video An H.264, MPEG-1, MPEG-2 or VC-1 video stream without a container.
    --  @enum Ogg Ogg, with video.
    --  @enum FLV Flash video.
-   --  @enum ASF ASF/WMV; recognised only.
+   --  @enum RCV VC-1 pictures with their sizes and times (SMPTE ST 421 Annex L), as test files have them.
+   --  @enum ASF ASF: Windows Media video and audio.
    type Container_Kind is
      (Unknown_Container, Y4M, IVF, AVI, GIF, Matroska, WebM, MP4, QuickTime, MPEG_TS, MPEG_PS,
-      Elementary_Video, Ogg, FLV, ASF);
+      Elementary_Video, Ogg, FLV, RCV, ASF);
 
    --  Containers that videolib demultiplexes.
-   subtype Demuxed_Container is Container_Kind range Y4M .. FLV;
+   subtype Demuxed_Container is Container_Kind range Y4M .. ASF;
 
    --  The codec of a track. Recognition is not support: see Videolib.Capabilities.
    --  @enum Unknown_Codec No mapping is known.
@@ -178,6 +179,9 @@ is
    --  @enum VP3 VP3, which Theora was made of.
    --  @enum VP6 VP6, a video format of Flash, with or without alpha.
    --  @enum Screen_Video Screen recordings of Flash, versions 1 and 2.
+   --  @enum WMV1 Windows Media Video 7.
+   --  @enum WMV2 Windows Media Video 8.
+   --  @enum VC1 VC-1, which Windows Media Video 9 is.
    --  @enum Other_Video Another recognised video codec.
    --  @enum PCM_Audio Uncompressed PCM audio.
    --  @enum AAC AAC audio.
@@ -200,6 +204,10 @@ is
    --  @enum AMR_NB AMR speech of 8 kHz.
    --  @enum AMR_WB AMR-WB speech of 16 kHz.
    --  @enum Nellymoser Nellymoser Asao, the speech format of Flash.
+   --  @enum WMA Windows Media Audio 1 and 2.
+   --  @enum WMA_Pro Windows Media Audio Pro.
+   --  @enum WMA_Lossless Windows Media Audio Lossless.
+   --  @enum WMA_Voice Windows Media Audio Voice, for speech.
    --  @enum Other_Audio Another audio codec.
    --  @enum Text_UTF8 Plain UTF-8 subtitle text (Matroska S_TEXT/UTF8, SRT).
    --  @enum WebVTT WebVTT cues.
@@ -215,9 +223,9 @@ is
      (Unknown_Codec,
       Raw_Video, MJPEG, GIF_Animation, FFV1, VP8, VP9, AVC, MPEG1_Video, MPEG2_Video,
       HEVC, AV1, Theora, MPEG4_Part2, H263, Sorenson_H263, MS_MPEG4_V1, MS_MPEG4_V2, MS_MPEG4_V3,
-      VP3, VP6, Screen_Video, Other_Video,
+      VP3, VP6, Screen_Video, WMV1, WMV2, VC1, Other_Video,
       PCM_Audio, AAC, MP3, MP2, MP1, Opus, Vorbis, FLAC, AC3, EAC3, ALAC, ADPCM, DTS, TTA,
-      WavPack, TrueHD, MLP, Speex, AMR_NB, AMR_WB, Nellymoser, Other_Audio,
+      WavPack, TrueHD, MLP, Speex, AMR_NB, AMR_WB, Nellymoser, WMA, WMA_Pro, WMA_Lossless, WMA_Voice, Other_Audio,
       Text_UTF8, WebVTT, Styled_Subtitle, Timed_Text, TTML_Subtitle, Closed_Captions,
       PGS_Subtitle, DVD_Subtitle, DVB_Subtitle, Other_Subtitle);
 

@@ -113,7 +113,8 @@ package body Videolib.Internal.Codecs.MPEG4_Frames is
       Block  : Block_Number;
       Active : Boolean;
       Above  : Boolean;
-      Levels : in out Level_Block)
+      Levels : in out Level_Block;
+      Everywhere : Boolean := False)
    is
       Edges : Edge_Grid renames F.Pool.Edges.all;
       Own   : constant Boolean := (if Above then Block in 2 | 3 else Block in 1 | 3);
@@ -122,7 +123,10 @@ package body Videolib.Internal.Codecs.MPEG4_Frames is
         (if Block > 3 then Block elsif Above then (Block + 2) mod 4 else (if Block mod 2 = 0 then Block + 1
                                                                           else Block - 1));
    begin
-      if Active and then (Own or else (if Above then Near (F, Index, 0, -1) else Near (F, Index, -1, 0))) then
+      if Active and then (Own or else (if Above then Near (F, Index, 0, -1) else Near (F, Index, -1, 0))
+                                or else (Everywhere and then (if Above then Index >= F.Pool.Columns
+                                                              else Index mod F.Pool.Columns > 0)))
+      then
          declare
             Q     : constant Positive := F.Quantizer;
             Their : constant Natural := (if Own then Q else F.Pool.Pool (F.Target).States (Other).Quantizer);

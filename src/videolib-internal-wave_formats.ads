@@ -22,6 +22,10 @@ package Videolib.Internal.Wave_Formats is
          when 16#2001# => DTS,
          when 16#F1AC# => FLAC,
          when 16#A109# => Speex,
+         when 16#0160# | 16#0161# => WMA,
+         when 16#0162# => WMA_Pro,
+         when 16#0163# => WMA_Lossless,
+         when 16#000A# => WMA_Voice,
          when 16#674F# .. 16#6751# | 16#676F# .. 16#6771# => Vorbis,
          when others => Other_Audio);
 

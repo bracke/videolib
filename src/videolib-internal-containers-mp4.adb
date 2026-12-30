@@ -1393,6 +1393,15 @@ package body Videolib.Internal.Containers.MP4 is
             elsif Kind = "glbl" and then Format = "FFV1" and then Track.Codec_Private.Is_Empty then
                --  RFC 9043 section 4.3.3.2.
                Set_Private (Track, Data, First, Last);
+            elsif Kind = "dvc1" and then Format = "vc-1" and then Track.Codec_Private.Is_Empty then
+               --  SMPTE RP 2025 section 8: STRUCT_C, or the headers of the advanced profile after seven bytes.
+               if Data (First) / 16 = 12 then
+                  if First + 7 <= Last then
+                     Set_Private (Track, Data, First + 7, Last);
+                  end if;
+               elsif First + 4 <= Last then
+                  Set_Private (Track, Data, First + 1, First + 4);
+               end if;
             elsif Kind = Format and then Kind in MS_ADPCM | IMA_ADPCM and then Track.Codec_Private.Is_Empty then
                --  The WAVEFORMATEX, in the box named like the sample entry.
                Set_Private (Track, Data, First, Last);
@@ -1600,6 +1609,8 @@ package body Videolib.Internal.Containers.MP4 is
                Track.Video.Coded_Height := Natural (Height);
                if Format in "avc1" | "avc3" then
                   Track.Codec := AVC;
+               elsif Format = "vc-1" then
+                  Track.Codec := VC1;
                elsif Format in "hvc1" | "hev1" then
                   Track.Codec := HEVC;
                elsif Format = "av01" then

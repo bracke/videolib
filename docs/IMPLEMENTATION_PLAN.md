@@ -872,7 +872,7 @@ Acceptance:
 Tasks:
 1. ASF: header objects, data packets, payload parsing, index objects, extended stream properties. Protected files are refused.
 2. VC-1 (SMPTE ST 421) Simple, Main and Advanced Profile, interlaced included, which is WMV 9; also in Matroska, AVI and transport streams.
-3. WMV 7 and 8 and Windows Media Audio have no public specification: owner's decision on a source, otherwise refused.
+3. WMV 7 and 8 and Windows Media Audio, which have no public specification and were learnt from FFmpeg's source (owner decision 2026-12-28).
 
 Acceptance:
 - M29-01: VC-1 conformance streams of every claimed profile exact.

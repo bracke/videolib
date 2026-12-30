@@ -69,6 +69,12 @@ package body Videolib.Internal.MPEG_Layouts is
                Layout.Kind := MPEG_Pictures;
                Answer := Found;
             end if;
+         elsif At_Index (Place) = 16#0F# then
+            --  The sequence header of VC-1: the profile, and chroma of 4:2:0.
+            if At_Index (Place + 1) / 64 = 3 and then At_Index (Place + 1) / 2 mod 4 = 1 then
+               Layout.Kind := VC1_Pictures;
+               Answer := Found;
+            end if;
          elsif Is_Set (Place) then
             Layout.Kind := AVC_Pictures;
             Answer := Found;

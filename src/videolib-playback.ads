@@ -667,6 +667,7 @@ private
       Audio_Flushed : Generation_Number := 0;
       Audio_Start   : Videolib.Timestamps.Timestamp;
       Audio_Dec     : Videolib.Audio.Audio_Decoder;
+      Audio_Drained : Boolean := False;                  --  what it held at the end has been given
       Audio_Dec_Gen : Generation_Number := 0;
       Audio_Dec_On  : Boolean := False;
       Cues          : Videolib.Subtitles.Cue_Track;

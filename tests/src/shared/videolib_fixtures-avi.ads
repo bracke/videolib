@@ -54,6 +54,7 @@ package Videolib_Fixtures.AVI is
    --  A stream's headers.
    --  @field Kind Video or audio.
    --  @field Compression biCompression and fccHandler of a video stream.
+   --  @field Setup What follows the BITMAPINFOHEADER.
    --  @field RGB Whether the stream is BI_RGB (Compression is then ignored).
    --  @field Bit_Count biBitCount.
    --  @field Width biWidth.
@@ -73,6 +74,7 @@ package Videolib_Fixtures.AVI is
    type Stream is record
       Kind        : Stream_Kind := Video;
       Compression : String (1 .. 4) := "MJPG";
+      Setup       : Byte_Vectors.Vector;
       RGB         : Boolean := False;
       Bit_Count   : Natural := 24;
       Width       : Positive := 16;

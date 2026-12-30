@@ -1,3 +1,4 @@
+with Videolib.Internal.Containers.ASF;
 with Videolib.Internal.Containers.AVI;
 with Videolib.Internal.Containers.FLV;
 with Videolib.Internal.Containers.GIF;
@@ -6,6 +7,7 @@ with Videolib.Internal.Containers.Matroska;
 with Videolib.Internal.Containers.MP4;
 with Videolib.Internal.Containers.MPEG;
 with Videolib.Internal.Containers.Ogg;
+with Videolib.Internal.Containers.RCV;
 with Videolib.Internal.Containers.Y4M;
 
 package body Videolib.Internal.Containers.Factory is
@@ -31,6 +33,10 @@ package body Videolib.Internal.Containers.Factory is
             return new Containers.Ogg.Ogg_Demuxer;
          when Videolib.FLV =>
             return new Containers.FLV.FLV_Demuxer;
+         when Videolib.RCV =>
+            return new Containers.RCV.RCV_Demuxer;
+         when Videolib.ASF =>
+            return new Containers.ASF.ASF_Demuxer;
          when others =>
             return null;
       end case;

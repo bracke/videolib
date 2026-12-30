@@ -36,6 +36,9 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
 
    Private_1 : constant := 16#BD#;
 
+   --  A stream that a second number, the stream_id_extension, tells apart.
+   Extended : constant := 16#FD#;
+
    --  The pseudo-substream of AC-3 that has no substream header.
    Plain_AC3 : constant := 16#BD0B#;
 
@@ -409,6 +412,9 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
             elsif Code in 16#B0# | 16#B5# | 16#20# .. 16#26# | 16#28# .. 16#2F# then
                Info.Form := MPEG_Units.MPEG4_Video;
                Info.Form_Known := True;
+            elsif Code = 16#0F# then
+               Info.Form := MPEG_Units.VC1_Video;
+               Info.Form_Known := True;
             elsif Code < 128 and then Code mod 32 in 7 | 9 then
                Info.Form := MPEG_Units.AVC_Video;
                Info.Form_Known := True;
@@ -642,7 +648,8 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
          when 16#11#             => Set (Audio_Track, AAC, LATM_Sound);
          when 16#1B#             => Set (Video_Track, AVC, AVC_Video);
          when 16#24# | 16#25#    => Set (Video_Track, HEVC, Whole_Packets);
-         when 16#33# | 16#42# | 16#EA# => Set (Video_Track, Other_Video, Whole_Packets);
+         when 16#33# | 16#42#    => Set (Video_Track, Other_Video, Whole_Packets);
+         when 16#EA#             => Set (Video_Track, VC1, VC1_Video);
          when 16#80#             =>
             if Is_Disc then
                Set (Audio_Track, PCM_Audio, Blu_Ray_PCM);
@@ -692,7 +699,7 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
                      elsif Format = "AV01" then
                         Set (Video_Track, AV1, Whole_Packets);
                      elsif Format = "VC-1" then
-                        Set (Video_Track, Other_Video, Whole_Packets);
+                        Set (Video_Track, VC1, VC1_Video);
                      elsif Format = "Opus" then
                         Set (Audio_Track, Other_Audio, Whole_Packets);
                      end if;
@@ -1238,6 +1245,10 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
          Info.Kind := Audio_Track;
          Info.Codec := AC3;
          Info.Form := AC3_Sound;
+      elsif Id in Extended * 256 .. Extended * 256 + 127 then
+         Info.Kind := Video_Track;
+         Info.Codec := VC1;
+         Info.Form := VC1_Video;
       elsif Id >= Private_1 * 256 then
          case Sub is
             when 16#20# .. 16#3F# =>
@@ -1322,7 +1333,7 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
       if Id = 16#BC# then
          Read_Stream_Map (W, Data (Data'First + 6 .. Data'Last));
          return;
-      elsif Id not in Private_1 | 16#C0# .. 16#EF# then
+      elsif Id not in Private_1 | Extended | 16#C0# .. 16#EF# then
          return;
       end if;
       if Data'Length >= 9 and then Number (Data, 6) / 64 = 2 then
@@ -1398,6 +1409,13 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
                   Skip := 1;
             end case;
          end if;
+      end if;
+      if Id = Extended then
+         --  SMPTE RP 227 sections 5.2.6 and 6: only VC-1 is known here.
+         if Header.Extension not in 16#55# .. 16#5F# then
+            return;
+         end if;
+         Full := Extended * 256 + Header.Extension;
       end if;
       Find_Stream (W, Env, Full, Stream, Status);
       if Status /= Ok or else Stream = 0 or else not Is_Wanted (W, Stream) or else Place + Skip >= Data'Length then

@@ -16,6 +16,7 @@ package Videolib_Fixtures.Coded is
    --  @enum H263 H.263 and Sorenson's variant (M23).
    --  @enum Microsoft Microsoft's MPEG-4 variants (M23).
    --  @enum MPEG12 MPEG-1 and MPEG-2 video (M14).
+   --  @enum Windows Windows Media Video 7 and 8, and ASF files (M29).
    --  @enum Streams MPEG transport and program streams and bare pictures (M24), but for H.264.
    --  @enum AVC_Streams The same with H.264, which a build may leave out.
    --  @enum Ogg_Video Theora in Ogg and Matroska, and VP8 in Ogg (M28).
@@ -23,7 +24,7 @@ package Videolib_Fixtures.Coded is
    --  @enum AVC_Flash Flash video with H.264 (M28).
    --  @enum VP9_HDR High dynamic range in VP9, 10 bits (M25).
    --  @enum AVC_HDR High dynamic range in H.264, 10 bits (M25).
-   type Group is (MPEG4, H263, Microsoft, MPEG12, Streams, AVC_Streams, Ogg_Video, Flash, AVC_Flash,
+   type Group is (MPEG4, H263, Microsoft, MPEG12, Windows, Streams, AVC_Streams, Ogg_Video, Flash, AVC_Flash,
                   VP9_HDR, AVC_HDR);
 
    --  The formats that need the H.264 decoder.

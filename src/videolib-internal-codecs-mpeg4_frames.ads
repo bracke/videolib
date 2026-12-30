@@ -47,13 +47,15 @@ package Videolib.Internal.Codecs.MPEG4_Frames is
      (F : Frame_State; Index : Natural; Block : Block_Number; Value : out Natural; Above : out Boolean);
 
    --  Add the prediction of the first row or column, rescaled to this macroblock's quantizer, and record the result.
+   --  Everywhere: other segments are predicted from too.
    procedure Predict_AC
      (F      : in out Frame_State;
       Index  : Natural;
       Block  : Block_Number;
       Active : Boolean;
       Above  : Boolean;
-      Levels : in out Level_Block);
+      Levels : in out Level_Block;
+      Everywhere : Boolean := False);
 
    --  Write macroblock MB to the target picture.
    procedure Finish_Macroblock (F : in out Frame_State; Index : Natural);

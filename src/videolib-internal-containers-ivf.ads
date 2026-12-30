@@ -33,7 +33,12 @@ package Videolib.Internal.Containers.IVF is
    --  @field Scan_Number Number of that frame.
    --  @field Scan_Done Whether the key index covers the whole file.
    --  @field Account Memory account charged for the index.
+   --  @field Lone Whether the frames have heads as RCV files have them: 24 bits of size, a bit that marks key frames,
+   --  and 32 bits of milliseconds.
+   --  @field Ordered Whether pictures are shown in the order in which they are stored.
    type IVF_Demuxer is new Demuxer with record
+      Lone        : Boolean := False;
+      Ordered     : Boolean := True;
       Codec       : Codec_Id := Unknown_Codec;
       Base        : Videolib.Timestamps.Time_Base := Videolib.Timestamps.Seconds;
       Header_End  : Byte_Count := 32;

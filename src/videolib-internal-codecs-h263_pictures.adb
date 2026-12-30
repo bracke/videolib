@@ -229,7 +229,7 @@ package body Videolib.Internal.Codecs.H263_Pictures is
       end loop;
    end Filter_Edge;
 
-   procedure Filter_Picture (F : in out Frame_State; Modes : Mode_Set) is
+   procedure Filter_Picture (F : in out MPEG4_Frames.Frame_State; Fine_Chroma : Boolean) is
       States : State_Grid renames F.Pool.Pool (F.Target).States.all;
 
       --  The strength at the edge between the block of macroblock Second and the one before it in First, 0 for none.
@@ -238,7 +238,7 @@ package body Videolib.Internal.Codecs.H263_Pictures is
            (if not States (Second).Skipped then States (Second).Quantizer
             elsif not States (First).Skipped then States (First).Quantizer else 0);
       begin
-         return (if Q = 0 then 0 elsif Chroma and then Modes.Fine_Quantizer then Strengths (Chroma_Quantizers (Q))
+         return (if Q = 0 then 0 elsif Chroma and then Fine_Chroma then Strengths (Chroma_Quantizers (Q))
                  else Strengths (Q));
       end Strength;
    begin
@@ -871,7 +871,7 @@ package body Videolib.Internal.Codecs.H263_Pictures is
          return;
       end if;
       if Modes.Filtered then
-         Filter_Picture (F, Modes);
+         Filter_Picture (F, Modes.Fine_Quantizer);
       end if;
    end Decode;
 

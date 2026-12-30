@@ -152,6 +152,26 @@ package body Videolib.Internal.Audio_Lead is
       return 1;
    end Speex_Frames;
 
+   --  The samples of a packet of the size and bit rate that a WAVEFORMATEX gives.
+   function Wave_Samples (Track : Videolib.Tracks.Track_Info) return Positive is
+      Data : Videolib.Tracks.Byte_Vectors.Vector renames Track.Codec_Private;
+
+      function Field (Place, Count : Natural) return Natural_64 is
+         Result : Natural_64 := 0;
+      begin
+         for K in reverse Place .. Place + Count - 1 loop
+            Result := 256 * Result + Natural_64 (Data.Element (K));
+         end loop;
+         return Result;
+      end Field;
+   begin
+      if Natural (Data.Length) < 16 or else Field (8, 4) = 0 then
+         return 2_048;
+      end if;
+      return Positive
+        (Natural_64'Min (2 ** 20, Natural_64'Max (512, Field (12, 2) * Field (4, 4) / Field (8, 4))));
+   end Wave_Samples;
+
    function Packet_Samples (Track : Videolib.Tracks.Track_Info) return Positive is
    begin
       if Track.Codec = DTS then
@@ -165,6 +185,8 @@ package body Videolib.Internal.Audio_Lead is
          return 40 * (if not Track.Audio.Rate_Known or else Track.Audio.Sample_Rate <= 48_000 then 1
                       elsif Track.Audio.Sample_Rate <= 96_000 then 2
                       else 4);
+      elsif Track.Codec in WMA .. WMA_Voice then
+         return Wave_Samples (Track);
       elsif Track.Codec in Speex | AMR_NB | AMR_WB | TTA | WavPack then
          declare
             Rate : constant Positive :=
@@ -204,6 +226,7 @@ package body Videolib.Internal.Audio_Lead is
       Unified    : constant := 8;
       Speex_Lead : constant := 25;
       AMR_Lead   : constant := 100;
+      WMA_Lead   : constant := 3;
    begin
       if Track.Codec = DTS then
          return DTS_Lead;
@@ -213,6 +236,8 @@ package body Videolib.Internal.Audio_Lead is
          return Speex_Lead;
       elsif Track.Codec in AMR_NB | AMR_WB then
          return AMR_Lead;
+      elsif Track.Codec in WMA .. WMA_Voice then
+         return WMA_Lead;
       elsif Track.Codec in TTA | WavPack then
          return 2;
       elsif Track.Codec /= AAC then

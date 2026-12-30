@@ -20,6 +20,12 @@ package body Videolib.Internal.MPEG_Units is
    Milli : constant := 1_000;
    Clock_Rate : constant := 90_000;
 
+   --  How long a VC-1 picture lasts until the times of the stream tell it: 25 a second.
+   Unknown_Lasts : constant Tick := Milli * Clock_Rate / 25;
+
+   --  More than any header of VC-1 that is read here has, but for the buffer sizes at their end.
+   Longest_Header : constant := 1_024;
+
    --  Units held back for the time of a reference picture at most.
    Most_Held : constant := 64;
 
@@ -74,12 +80,15 @@ package body Videolib.Internal.MPEG_Units is
       Item.Before := (others => <>);
       Item.Paired := False;
       Item.Sequence := (others => <>);
+      Item.Windows := (others => <>);
       Item.In_Setup := False;
       Item.Clock_Known := Counted;
       Item.Clock := 0;
       Item.Anchor := False;
       Item.Anchor_Held := False;
       Item.Frame_Lasts := 0;
+      Item.Timed := Unknown;
+      Item.Since_Timed := 0;
       Item.Count := 0;
       Item.Count_From := 0;
       Item.Locked := False;
@@ -146,6 +155,7 @@ package body Videolib.Internal.MPEG_Units is
       if Item.Counted and then PTS.Known then
          --  Pictures shown before this one get their times from it.
          Item.Clock_Known := False;
+         Item.Timed := Unknown;
       end if;
       if Item.Counted and then DTS.Known then
          Item.Count_From := DTS.Value;
@@ -183,6 +193,7 @@ package body Videolib.Internal.MPEG_Units is
       Item.Before := (others => <>);
       Item.In_Setup := False;
       Item.Clock_Known := False;
+      Item.Timed := Unknown;
       Item.Order_Known := False;
       Item.Shown_Known := False;
       Item.Anchor := False;
@@ -367,6 +378,24 @@ package body Videolib.Internal.MPEG_Units is
       Item.Shown_Known := True;
    end Time_By_Order;
 
+   --  Learn how long the pictures of a VC-1 stream last that does not tell: they are decoded at even distances.
+   procedure Learn_Step (Item : in out Cutter; Result : Unit) is
+      Time : constant Timestamp := (if Result.DTS.Known then Result.DTS else Result.PTS);
+      Step : Tick;
+   begin
+      Item.Since_Timed := Item.Since_Timed + 1;
+      if Time.Known then
+         if Item.Timed.Known and then Time.Value > Item.Timed.Value then
+            Step := Milli * (Time.Value - Item.Timed.Value) / Item.Since_Timed;
+            if Step in Milli * Clock_Rate / 250 .. Milli * Clock_Rate then
+               Item.Frame_Lasts := Step;
+            end if;
+         end if;
+         Item.Timed := Time;
+         Item.Since_Timed := 0;
+      end if;
+   end Learn_Step;
+
    --  The unit of the picture under way ends at Stop, where the next one starts.
    procedure Cut_Picture (Item : in out Cutter; Stop : Place; Status : out Status_Code) is
       Pic    : Picture_State renames Item.Picture;
@@ -397,10 +426,13 @@ package body Videolib.Internal.MPEG_Units is
          if Item.Form = AVC_Video and then not Item.Counted and then Pic.Data_Seen and then not Pic.Second then
             Time_By_Order (Item, Pic.Slice, Result);
          end if;
+         if Item.Form = VC1_Video and then Pic.Data_Seen and then Item.Shape.Rate_Above = 0 then
+            Learn_Step (Item, Result);
+         end if;
          if Pic.Data_Seen then
             Result.Key := Pic.Key;
             case Item.Form is
-               when MPEG_Video =>
+               when MPEG_Video | VC1_Video =>
                   Result.Duration := Natural_64 (Item.Frame_Lasts / 2 * Tick (Pic.Fields));
                when others =>
                   Result.Duration := (if Pic.Second then 0 else Natural_64 (Item.Frame_Lasts / Milli));
@@ -414,7 +446,7 @@ package body Videolib.Internal.MPEG_Units is
             Result.Broken := Item.Broken;
             Item.Broken := False;
             Item.Wait_Key := False;
-            if Item.Form = MPEG_Video then
+            if Item.Form in MPEG_Video | VC1_Video then
                Post_Picture (Item, Result, Pic.Kind, Pic.Reference);
             else
                Item.Ready.Append (Result);
@@ -638,6 +670,150 @@ package body Videolib.Internal.MPEG_Units is
    end Read_MPEG4;
 
    ---------------------------------------------------------------------------------------------------------------
+   --  VC-1 pictures (SMPTE ST 421 Annexes E and G, SMPTE RP 227).
+
+   --  Learn from a header, whose start code has the number Code and whose bytes follow in Data. Frame is set for a
+   --  frame header, if Good.
+   procedure Learn
+     (Item   : in out Cutter;
+      Code   : Natural;
+      Data   : Byte_Array;
+      Frame  : out Codecs.VC1_Headers.Frame_Header;
+      Good   : out Boolean;
+      Status : out Status_Code)
+   is
+      use Codecs.VC1_Headers;
+      use type Codecs.MPEG4_Headers.Header_Fault;
+      To     : Byte_Offset := 0;
+      Zeros  : Natural := 0;
+      Next   : Sequence;
+      Report : Fault_Report;
+
+      function Bits return Codecs.MPEG4_Bits.Bit_Source is
+        (Data => Item.Plain.Data, First => 1, Last => To, others => <>);
+   begin
+      Frame := (others => <>);
+      Good := False;
+      Status := Ok;
+      if Item.Plain.Is_Null then
+         Buffers.Allocate (Item.Plain, Item.Account, Longest_Header, Status);
+         if Status /= Ok then
+            return;
+         end if;
+      end if;
+      for B of Data loop
+         exit when To = Longest_Header;
+         if Zeros >= 2 and then B = 3 then
+            Zeros := 0;
+         else
+            To := To + 1;
+            Item.Plain.Data (To) := B;
+            Zeros := (if B = 0 then Zeros + 1 else 0);
+         end if;
+      end loop;
+      declare
+         S : Codecs.MPEG4_Bits.Bit_Source := Bits;
+      begin
+         case Code is
+            when 16#0F# =>
+               Read_Sequence (S, Next, Report);
+               Good := Next.Known;
+               if Good then
+                  Item.Windows := Next;
+               end if;
+            when 16#0E# =>
+               if Item.Windows.Known then
+                  Read_Entry (S, Item.Windows, Report);
+                  Good := Report.Fault = Codecs.MPEG4_Headers.None;
+               end if;
+            when others =>
+               if Item.Windows.Known then
+                  Read_Start (S, Item.Windows, Frame, Good);
+               end if;
+         end case;
+      end;
+      if Code = 16#0F# and then Good then
+         declare
+            Shape : Stream_Shape renames Item.Shape;
+         begin
+            Shape.Width := Next.Max_Width;
+            Shape.Height := Next.Max_Height;
+            Shape.Aspect_Width := Next.Aspect_Width;
+            Shape.Aspect_Height := Next.Aspect_Height;
+            Shape.Scan := (if Next.Interlaced and then not Next.Segmented then Videolib.Tracks.Interlaced
+                           else Videolib.Tracks.Progressive);
+            if Next.Rate_Numerator > 0 then
+               Shape.Rate_Above := Natural_64 (Next.Rate_Numerator);
+               Shape.Rate_Below := Natural_64 (Next.Rate_Denominator);
+            elsif Item.Counted then
+               --  Nothing tells the rate.
+               Shape.Rate_Above := 25;
+               Shape.Rate_Below := 1;
+            end if;
+            Item.Frame_Lasts :=
+              (if Shape.Rate_Above = 0 then (if Item.Frame_Lasts = 0 then Unknown_Lasts else Item.Frame_Lasts)
+               else Milli * Clock_Rate * Tick (Shape.Rate_Below) / Tick (Shape.Rate_Above));
+         end;
+      end if;
+   end Learn;
+
+   procedure Read_VC1 (Item : in out Cutter; First, Stop : Place; Status : out Status_Code) is
+      use Codecs.VC1_Headers;
+      Code  : constant Natural := At_Place (Item, First + 3);
+      Pic   : Picture_State renames Item.Picture;
+      Frame : Frame_Header;
+      Good  : Boolean;
+
+      function Bytes return Byte_Array is
+        (Item.Store.Data (Index_Of (Item, First + 4)
+                          .. Index_Of (Item, Place'Min (Stop, First + 4 + 2 * Longest_Header)) - 1));
+   begin
+      Status := Ok;
+      if Code = 16#0A# then
+         if Pic.Data_Seen then
+            Cut_Picture (Item, First + 4, Status);
+         end if;
+      elsif Code in 16#0D# .. 16#0F# then
+         if Pic.Data_Seen then
+            Cut_Picture (Item, First, Status);
+            if Status /= Ok then
+               return;
+            end if;
+         end if;
+         Begin_Unit (Item, First);
+         if Stop - First > 4 then
+            Learn (Item, Code, Bytes, Frame, Good, Status);
+         else
+            Good := False;
+         end if;
+         if Status /= Ok then
+            return;
+         elsif not Good then
+            Item.Damaged := Item.Damaged or else not Item.Wait_Key;
+         elsif Code = 16#0D# then
+            if Pic.Described and then not Item.Shape.Known then
+               Set_Setup (Item, Pic.First, First);
+               Item.Shape.Known := True;
+               Item.Shape.Codec := VC1;
+            end if;
+            Pic.Data_Seen := True;
+            Pic.Commence := First;
+            Pic.Kind := (case Frame.Kind is
+                            when Intra => I_Picture,
+                            when Predicted | Skipped => P_Picture,
+                            when Bidirectional | Intra_Bidirectional => B_Picture);
+            Pic.Key := Frame.Kind = Intra and then (Pic.Sets or else Item.Windows.Profile /= Advanced);
+            Pic.Fields :=
+              (if Item.Windows.Interlaced and then not Item.Windows.Segmented
+               then 2 + Boolean'Pos (Frame.Repeat_First) else 2 * (1 + Frame.Repeats));
+         else
+            Pic.Sets := True;
+            Pic.Described := Pic.Described or else Code = 16#0F#;
+         end if;
+      end if;
+   end Read_VC1;
+
+   ---------------------------------------------------------------------------------------------------------------
    --  H.264 pictures (Rec. ITU-T H.264 section 7.4.1.2.3).
 
    --  What a sequence parameter set tells of the pictures.
@@ -788,6 +964,7 @@ package body Videolib.Internal.MPEG_Units is
                case Item.Form is
                   when MPEG_Video  => Read_MPEG (Item, First, Stop, Status);
                   when MPEG4_Video => Read_MPEG4 (Item, First, Stop, Status);
+                  when VC1_Video   => Read_VC1 (Item, First, Stop, Status);
                   when others      => Read_AVC (Item, First, Stop, Status);
                end case;
             end;
@@ -1299,6 +1476,16 @@ package body Videolib.Internal.MPEG_Units is
          for I in Data'Range loop
             Data (I) := Setup (First + Natural (I) - 1);
          end loop;
+         if Item.Form = VC1_Video then
+            if Data (1) in 16#0E# | 16#0F# then
+               declare
+                  Ignored : Codecs.VC1_Headers.Frame_Header;
+               begin
+                  Learn (Item, Natural (Data (1)), Data (2 .. Data'Last), Ignored, Good, Status);
+               end;
+            end if;
+            return;
+         end if;
          case Data (1) mod 32 is
             when 7 =>
                AVC_Pictures.Read_Sequence_Set (Item.Sets.all, Data, Id, Good);
@@ -1313,7 +1500,7 @@ package body Videolib.Internal.MPEG_Units is
       end Read_Unit;
    begin
       Reserve_Sets (Item, Status);
-      if Status /= Ok or else Item.Sets = null then
+      if Status /= Ok or else (Item.Sets = null and then Item.Form /= VC1_Video) then
          return;
       end if;
       while Place + 2 <= Last loop

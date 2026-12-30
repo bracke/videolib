@@ -30,6 +30,12 @@ package body Videolib.Internal.Video_Tags is
          return MS_MPEG4_V2;
       elsif Upper in "MPG4" | "MP41" then
          return MS_MPEG4_V1;
+      elsif Upper = "WMV1" then
+         return WMV1;
+      elsif Upper = "WMV2" then
+         return WMV2;
+      elsif Upper in "WMV3" | "WVC1" | "WMVA" | "VC-1" then
+         return VC1;
       elsif Upper = "VP31" then
          return VP3;
       elsif Upper in "VP60" | "VP61" | "VP62" | "VP6F" | "VP6A" then

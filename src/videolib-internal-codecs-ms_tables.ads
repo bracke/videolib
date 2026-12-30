@@ -41,6 +41,9 @@ package Videolib.Internal.Codecs.MS_Tables is
    procedure Read_Code
      (S : in out MPEG4_Bits.Bit_Source; Book : Code_Book; Symbol : out Natural; Valid : in out Boolean);
 
+   --  Fill a book from a list of as many codes; the symbols are the indices of the list.
+   procedure Fill (Book : in out Code_Book; Codes : Code_List);
+
    ---------------------------------------------------------------------------------------------------------------
 
    --  A motion vector difference, in half samples and 32 too large; 0, 0 is the escape code. The codes follow from

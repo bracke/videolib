@@ -47,7 +47,8 @@ package Videolib.Internal.Audio_Lead is
      (if Cut then (declare Whole : constant Lead := Lead_Of (Codec, Rate, Mono, History => History);
                    begin (Whole with delta Packets => Whole.Packets + (if Whole.Packets > 0 then 1 else 0)))
       else (case Codec is
-         when AAC | DTS | TrueHD | MLP | Speex | AMR_NB | AMR_WB => (Packets => History, others => <>),
+         when AAC | DTS | TrueHD | MLP | Speex | AMR_NB | AMR_WB | WMA .. WMA_Voice =>
+           (Packets => History, others => <>),
          when AC3 | EAC3 | MP2 | Nellymoser => (Packets => 1, others => <>),
          --  MPEG-2 frames of Layer III are half as long as those of MPEG-1, and refer back half as far.
          when MP3 =>
@@ -72,16 +73,18 @@ package Videolib.Internal.Audio_Lead is
    --  of TTA and WavPack need no others but are so long, a second and more, that the
    --  one a seek ends in has to be found: 2 brings it.
    --  @param Track The track.
-   --  @return The number of packets: 32 for DTS and for the Low Complexity profile of AAC and Extended HE-AAC where
-   --  they have band replication or may have it, 8 for Extended HE-AAC without it, 128 for TrueHD and MLP, 25 for
-   --  Speex, 100 for AMR, 2 for TTA and WavPack, 1 for that profile otherwise and for other codecs.
+   --  Frames of Windows Media Audio end in the next packet and overlap the ones around them.
+   --  @return The number of packets: 3 for Windows Media Audio; 32 for DTS and the Low Complexity profile of AAC and
+   --  Extended HE-AAC where they have band replication or may have it, 8 for Extended HE-AAC without it, 128 for TrueHD
+   --  and MLP, 25 for Speex, 100 for AMR, 2 for TTA and WavPack, 1 for that profile otherwise and for other codecs.
    function History (Track : Videolib.Tracks.Track_Info) return Positive;
 
    --  The usual length of a packet of a codec with a History.
-   --  @param Track The track: AAC, DTS, TrueHD, MLP, Speex, AMR, TTA or WavPack.
+   --  @param Track The track: AAC, DTS, TrueHD, MLP, Speex, AMR, TTA, WavPack or Windows Media Audio.
    --  @return Its samples for each channel, counted at the rate of the track: 2048 for AAC with band replication whose
    --  container gives the rate of the output; a DTS frame may be longer or shorter, and a WavPack
-   --  packet, which says how long it is, is never longer but mostly shorter. Extended HE-AAC states its length: 768,
+   --  packet, which says how long it is, is never longer but mostly shorter. For Windows Media Audio it is what its
+   --  size and bit rate make. Extended HE-AAC states its length: 768,
    --  1024, 2048 or 4096.
    function Packet_Samples (Track : Videolib.Tracks.Track_Info) return Positive;
 

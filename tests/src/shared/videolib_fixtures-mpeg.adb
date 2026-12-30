@@ -29,7 +29,8 @@ package body Videolib_Fixtures.MPEG is
    begin
       B.U24_BE (1);
       B.U8 (Stream_Id);
-      B.U16_BE (if Size = 0 then 0 else Size + 3 + Extra);
+      --  Longer packets of video leave their length out.
+      B.U16_BE (if Size = 0 or else Size + 3 + Extra > 65_535 then 0 else Size + 3 + Extra);
       B.U8 (if Scrambled then 16#90# else 16#80#);
       B.U8 ((if Both then 16#C0# elsif Timed then 16#80# else 0) + Boolean'Pos (Extension > 0));
       B.U8 (Extra);
@@ -239,7 +240,7 @@ package body Videolib_Fixtures.MPEG is
                Result.U24_BE (4 * 25_200 + 3);
                Result.U8 (16#F8#);
                Size := Natural'Min (Natural (Item.Data.Length) - Next, 2_010 - Extra);
-               Head := PES_Header (Item, S.Stream_Id, Size + Extra, Next = 0, S.Scrambled);
+               Head := PES_Header (Item, S.Stream_Id, Size + Extra, Next = 0, S.Scrambled, S.Extension);
                if S.Sub_Id > 0 then
                   --  The substream, the frames that start here, and where the first one does.
                   Head.U8 (S.Sub_Id);

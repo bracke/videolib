@@ -142,6 +142,18 @@ decoder, `Optional` without.
 | Test data | Committed files of this project's own pictures, encoded offline by FFmpeg; Xiph's Theora test files and the files of other programs are fetched and not redistributed |
 | Owner's approval for distribution | **Open** |
 
+## VC-1, Windows Media Video 7 and 8, Windows Media Audio
+
+| Question | Record |
+|---|---|
+| Source of the code | Written in Ada for this project. VC-1 follows SMPTE ST 421:2013. Windows Media Video 7 and 8, Windows Media Audio and what files of early Windows Media Video 9 encoders do otherwise have no public specification: FFmpeg's source, which is under the **LGPL 2.1 or later**, was read by owner decision of 2026-12-28. No code was copied. The number tables of these formats, which define them, were taken from that source; whether such tables are protected has not been examined. Windows Media Audio is part of audiolib |
+| In the default build | **Yes**, with no option to leave them out |
+| Patent licence included | **None** |
+| Patents | VC-1 was licensed as a pool (MPEG LA, since 2023 Via LA) with patents of many holders. Which are still in force, and those on the other formats, have not been reviewed for any country |
+| Where the pictures differ from FFmpeg's | Main profile streams, by up to 25 of 255 at single samples of block edges, because videolib filters the edges as ST 421 §8.6 says and FFmpeg passes some over; pictures of half the resolution, which FFmpeg does not enlarge. Simple and Advanced profile streams are equal |
+| Test data | Committed files of this project's own pictures and sound, encoded offline by FFmpeg, which has no VC-1 encoder; the VC-1 streams and the files of other programs are fetched and not redistributed |
+| Owner's approval for distribution | **Open** |
+
 ## Subtitles
 
 | Question | Record |

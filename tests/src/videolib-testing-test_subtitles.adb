@@ -1163,7 +1163,8 @@ package body Videolib.Testing.Test_Subtitles is
                                 | Videolib.AC3 | Videolib.EAC3 | Videolib.ALAC
                                 | Videolib.MP3 | Videolib.MP2 | Videolib.MP1 | Videolib.ADPCM | Videolib.DTS
                                 | Videolib.TTA | Videolib.WavPack | Videolib.Speex | Videolib.AMR_NB
-                                | Videolib.AMR_WB | Videolib.TrueHD | Videolib.MLP,
+                                | Videolib.AMR_WB | Videolib.TrueHD | Videolib.MLP | Videolib.WMA
+                                | Videolib.WMA_Pro | Videolib.WMA_Lossless | Videolib.WMA_Voice,
                 "only the verified audio bindings are claimed: " & Codec'Image);
       end loop;
       PB.Open_Memory (S, Data, Status, (PB.Default_Options with delta Audio => 3));

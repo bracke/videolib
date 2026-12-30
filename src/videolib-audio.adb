@@ -188,10 +188,13 @@ package body Videolib.Audio is
       Item.Continuing := False;
       Item.Lead_In := 0;
       Item.Streamed := Config.Byte_Stream;
+      --  Frames of Windows Media Audio continue in the next packet; its decoder leaves out what is not whole by itself.
+      Item.Carried := Track.Codec in WMA .. WMA_Voice;
       Item.Rough := Starts_With (Ada.Strings.Unbounded.To_String (Track.Codec_Tag), "FLV ");
       Item.Lead_Packets :=
-        Videolib.Internal.Audio_Lead.Lead_Of
-          (Track.Codec, Natural_64 (Item.Rate), Item.Core.Description.Channels = 1).Packets;
+        (if Item.Carried then 0
+         else Videolib.Internal.Audio_Lead.Lead_Of
+           (Track.Codec, Natural_64 (Item.Rate), Item.Core.Description.Channels = 1).Packets);
       Item.Predicts := Videolib.Internal.Audio_Lead.History (Track) > 1;
       Item.Configured := True;
    end Configure;
@@ -272,7 +275,6 @@ package body Videolib.Audio is
       Samples.Set_Frames (Count);
    end Keep;
 
-   --  Decode a packet to all channels in the codec's order.
    --  Go on with other headers. The same ones again change nothing. What is decoded keeps its rate and channels.
    procedure Renew (Item : in out Audio_Decoder; Packet : Videolib.Packets.Packet; Status : out Status_Code) is
       Headers : constant Byte_Array := Videolib.Packets.Side_Data (Packet);
@@ -320,6 +322,7 @@ package body Videolib.Audio is
       Item.Lead_In := Lead_In;
    end Renew;
 
+   --  Decode a packet to all channels in the codec's order; a null packet drains the decoder.
    procedure Decode_All
      (Item    : in out Audio_Decoder;
       Packet  : Videolib.Packets.Packet;
@@ -327,7 +330,9 @@ package body Videolib.Audio is
       Start   : out Tick;
       Status  : out Status_Code)
    is
-      Info   : constant Videolib.Packets.Packet_Info := Videolib.Packets.Info (Packet);
+      Draining : constant Boolean := Videolib.Packets.Is_Null (Packet);
+      Info   : constant Videolib.Packets.Packet_Info :=
+        (if Draining then (others => <>) else Videolib.Packets.Info (Packet));
       Rate   : constant Wide := Wide (Item.Rate);
       Result : Audiolib.Status_Code;
       Begin_Ns : Tick;
@@ -336,6 +341,8 @@ package body Videolib.Audio is
       Back     : Natural := 0;
       Unsettled : Natural := 0;
       First_Ns  : Wide := 0;
+      Timed     : Boolean := True;
+      Strays    : Boolean := False;
 
       --  Frames in a span of nanoseconds, to the nearest frame.
       function Frames_In (Span : Tick) return Wide is ((Wide (Span) * Rate + Second / 2) / Second);
@@ -349,14 +356,20 @@ package body Videolib.Audio is
       --  Container timestamps are rounded (Matroska: to its TimestampScale, 1 ms by default): a packet within
       --  1 ms and one frame of where the previous samples end continues them.
       --  The bytes of an AVI stream are timed by its average bit rate, which strays by parts of a frame, and the tags
-      --  of Flash video by whatever clock a recorder had.
-      Slack : constant Wide :=
-        (if Item.Streamed or else Item.Rough then 40_000_000 else 1_000_000 + Second / Rate + 1);
+      --  of Flash video by whatever clock a recorder had. The packets of Windows Media Audio have times in whole
+      --  milliseconds, or those of an average bit rate, which stray far when the decoder knows that none is missing.
+      function Slack return Wide is
+        (if Strays then Second
+         elsif Item.Streamed or else Item.Rough then 40_000_000
+         elsif Item.Carried then 3_000_000
+         else 1_000_000 + Second / Rate + 1);
 
       Begin_Frame : Wide;
    begin
       Start := Tick (Wide'Min (Expected, Wide (Tick'Last)));
-      if Info.Track /= Item.Track then
+      if Draining then
+         null;
+      elsif Info.Track /= Item.Track then
          Status := Invalid_Argument;
          return;
       elsif Videolib.Packets.Has_Side_Data (Packet)
@@ -367,14 +380,32 @@ package body Videolib.Audio is
             return;
          end if;
       end if;
-      Item.Core.Decode (Videolib.Packets.Payload (Packet), Samples, Result);
+      if Draining then
+         Item.Core.Drain (Samples, Result);
+      else
+         Item.Core.Decode (Videolib.Packets.Payload (Packet), Samples, Result);
+      end if;
       Item.Diags := Item.Core.Diagnostics;
       Status := To_Status (Result);
       if Status /= Ok then
          return;
       end if;
       Total := Samples.Frames;
-      if Item.Streamed then
+      if Draining and then Total = 0 then
+         return;
+      elsif Item.Carried and then not Draining then
+         declare
+            Place : constant Audiolib.Decoders.Placement := Item.Core.Last_Placement;
+         begin
+            Timed := Place.Timed;
+            Strays := Place.Strays;
+            First_Ns := -(Wide (Place.Early) * Second / Rate);
+         end;
+         if Total = 0 and then not (Timed and then not Item.Continuing) then
+            --  The first packet can hold the beginning of a frame only, and yet its time is that of the first sample.
+            return;
+         end if;
+      elsif Item.Streamed and then not Draining then
          if Total = 0 then
             --  The packet completed no frame; what it holds comes with the next one.
             return;
@@ -400,7 +431,7 @@ package body Videolib.Audio is
       end if;
 
       --  The media time of the first decoded sample: the packet's, unless it continues the previous samples.
-      if Info.PTS.Known then
+      if Info.PTS.Known and then Timed then
          declare
             Pts_Ns      : Tick;
             Time_Status : Status_Code;
@@ -500,7 +531,8 @@ package body Videolib.Audio is
       Start := Tick (Wide'Max (0, Time_Of (Begin_Frame + Wide (Front))));
    end Decode_All;
 
-   procedure Decode
+   --  Decode_All, and the channels wanted.
+   procedure Decode_Wanted
      (Item    : in out Audio_Decoder;
       Packet  : Videolib.Packets.Packet;
       Samples : in out Audiolib.Buffers.Buffer;
@@ -530,7 +562,28 @@ package body Videolib.Audio is
          end if;
       end;
       Status := To_Status (Result);
+   end Decode_Wanted;
+
+   procedure Decode
+     (Item    : in out Audio_Decoder;
+      Packet  : Videolib.Packets.Packet;
+      Samples : in out Audiolib.Buffers.Buffer;
+      Start   : out Tick;
+      Status  : out Status_Code) is
+   begin
+      Decode_Wanted (Item, Packet, Samples, Start, Status);
    end Decode;
+
+   procedure Drain
+     (Item    : in out Audio_Decoder;
+      Samples : in out Audiolib.Buffers.Buffer;
+      Start   : out Tick;
+      Status  : out Status_Code)
+   is
+      None : Videolib.Packets.Packet;
+   begin
+      Decode_Wanted (Item, None, Samples, Start, Status);
+   end Drain;
 
    procedure Reset (Item : in out Audio_Decoder) is
    begin

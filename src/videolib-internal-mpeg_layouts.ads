@@ -6,8 +6,9 @@ package Videolib.Internal.MPEG_Layouts is
    --  @enum Packs Program stream packs (section 2.5).
    --  @enum AVC_Pictures An H.264 byte stream.
    --  @enum MPEG_Pictures An MPEG-1 or MPEG-2 video sequence.
-   type Layout_Kind is (Transport, Packs, AVC_Pictures, MPEG_Pictures);
-   subtype Picture_Layout is Layout_Kind range AVC_Pictures .. MPEG_Pictures;
+   --  @enum VC1_Pictures A VC-1 stream of the advanced profile.
+   type Layout_Kind is (Transport, Packs, AVC_Pictures, MPEG_Pictures, VC1_Pictures);
+   subtype Picture_Layout is Layout_Kind range AVC_Pictures .. VC1_Pictures;
 
    --  How packets lie in the file.
    --  @field Kind The layout.

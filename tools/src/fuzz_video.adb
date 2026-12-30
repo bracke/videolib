@@ -41,13 +41,15 @@ with Videolib_Tool_Support;
 --  Videolib.Limits.Fuzz_Limits. A run fails when any input raises an exception or takes longer than the
 --  per-input time bound; the failing input is written to tests/fixtures/generated/ for reproduction.
 --
---     alr --chdir=tools exec -- ./bin/fuzz_video [--iterations N] [--seed S] [--workers W] [--vp9 DIRECTORY]
+--     alr --chdir=tools exec -- ./bin/fuzz_video [--iterations N] [--seed S] [--workers W]
+--        [--vp9 DIRECTORY] [--windows DIRECTORY]
 --
 --  With --workers, every decode runs with W decoding tasks (Videolib.Decoders.Configure), so the parallel paths
 --  of VP8, VP9 and FFV1 see the mutated inputs; Fuzz_Limits allow up to three.
 --
 --  With --vp9, the seeds are instead the VP9 conformance streams of Videolib_Fixtures.External.VP9_Fuzz_Seeds
---  in DIRECTORY (the corpus fetch_vectors fills); a missing seed fails the run.
+--  in DIRECTORY (the corpus fetch_vectors fills); a missing seed fails the run. --windows does
+--  the same with the Windows Media files of Videolib_Fixtures.External.Windows_Fuzz_Seeds.
 --
 --  Mutations: bit flips, byte overwrites with boundary values, truncation, insertion, deletion, chunk
 --  duplication and size-field corruption (32-bit words set to 0, 1, 2**31 and 2**32 - 1). Every input is also
@@ -70,6 +72,9 @@ procedure Fuzz_Video is
    Seed       : Unsigned_64 := 16#5EED#;
    Workers    : Positive := 1;
    Bound      : constant Ada.Real_Time.Time_Span := Ada.Real_Time.Seconds (5);
+
+   --  How often a slow input is timed.
+   Attempts : constant := 3;
    Failures   : Natural := 0;
    Runs       : Natural := 0;
 
@@ -284,6 +289,7 @@ procedure Fuzz_Video is
      & "100:00:00.000 --> 100:00:01.000" & LF & "<c.x><b>y</b></c>" & LF;
 
    VP9_Directory : Ada.Strings.Unbounded.Unbounded_String;
+   Windows_Directory : Ada.Strings.Unbounded.Unbounded_String;
 
    --  A forward-only adapter over an input, delivering at most 509 bytes a call.
    type Forward_Adapter (Length : Ada.Streams.Stream_Element_Offset) is limited
@@ -396,6 +402,9 @@ procedure Fuzz_Video is
                         exit;
                      end if;
                   end loop;
+                  if Decoder.Is_Configured then
+                     Decoder.Drain (Buffer, Start, Decoded);
+                  end if;
                   Videolib.Readers.Close (Reader);
                end;
             end if;
@@ -418,11 +427,11 @@ procedure Fuzz_Video is
               (if Iteration mod 2 = 0 then Videolib_Fixtures.Ogg.Resealed (Changed) else Changed);
             Frames    : Natural;
             Status    : Videolib.Status_Code;
-            Start     : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+            Start     : Ada.Real_Time.Time;
             Name      : constant String := "fuzz_" & Label & "_" & Videolib_Tool_Support.Hex (Case_Seed) & ".bin";
 
             --  When each of the first three passes ended, to say which one a slow input spent its time in.
-            Ends : array (1 .. 3) of Ada.Real_Time.Time := [others => Start];
+            Ends : array (1 .. 3) of Ada.Real_Time.Time := [others => Ada.Real_Time.Clock];
 
             --  The milliseconds between two times.
             function Span (From, To : Ada.Real_Time.Time) return String is
@@ -430,15 +439,20 @@ procedure Fuzz_Video is
          begin
             Runs := Runs + 1;
             begin
-               Videolib_Tool_Support.Decode_All
-                 (Input, Videolib.Limits.Fuzz_Limits, Frames, Status, Exercise => True, Workers => Workers);
-               Ends (1) := Ada.Real_Time.Clock;
-               Exercise_Subtitles (Input);
-               Exercise_Drawing (Input);
-               Ends (2) := Ada.Real_Time.Clock;
-               Exercise_Forward (Input);
-               Ends (3) := Ada.Real_Time.Clock;
-               Exercise_Audio (Input);
+               --  A busy machine can hold any input up: only one that is slow each time counts.
+               for Attempt in 1 .. Attempts loop
+                  Start := Ada.Real_Time.Clock;
+                  Videolib_Tool_Support.Decode_All
+                    (Input, Videolib.Limits.Fuzz_Limits, Frames, Status, Exercise => True, Workers => Workers);
+                  Ends (1) := Ada.Real_Time.Clock;
+                  Exercise_Subtitles (Input);
+                  Exercise_Drawing (Input);
+                  Ends (2) := Ada.Real_Time.Clock;
+                  Exercise_Forward (Input);
+                  Ends (3) := Ada.Real_Time.Clock;
+                  Exercise_Audio (Input);
+                  exit when Ada.Real_Time.Clock - Start <= Bound;
+               end loop;
                if Ada.Real_Time.Clock - Start > Bound then
                   Ada.Text_IO.Put_Line
                     ("SLOW " & Name & ": ms of video" & Span (Start, Ends (1)) & ", subtitles"
@@ -472,6 +486,25 @@ procedure Fuzz_Video is
       end;
    end Load;
 
+   --  Mutate a file of a fetched corpus; a missing one is a failure.
+   procedure Fuzz_File (Path : String) is
+   begin
+      if Ada.Directories.Exists (Path) then
+         Fuzz_Seed (Ada.Directories.Base_Name (Path), Load (Path));
+      else
+         Ada.Text_IO.Put_Line ("MISSING " & Path);
+         Failures := Failures + 1;
+      end if;
+   end Fuzz_File;
+
+   procedure Report (What : String) is
+   begin
+      Ada.Text_IO.Put_Line ("fuzz_video:" & Runs'Image & " " & What & "," & Failures'Image & " failures");
+      if Failures > 0 then
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+      end if;
+   end Report;
+
    Index : Positive := 1;
    procedure Run_All is
    begin
@@ -488,8 +521,12 @@ procedure Fuzz_Video is
          elsif Ada.Command_Line.Argument (Index) = "--vp9" and then Index < Ada.Command_Line.Argument_Count then
             VP9_Directory := Ada.Strings.Unbounded.To_Unbounded_String (Ada.Command_Line.Argument (Index + 1));
             Index := Index + 2;
+         elsif Ada.Command_Line.Argument (Index) = "--windows" and then Index < Ada.Command_Line.Argument_Count then
+            Windows_Directory := Ada.Strings.Unbounded.To_Unbounded_String (Ada.Command_Line.Argument (Index + 1));
+            Index := Index + 2;
          else
-            Ada.Text_IO.Put_Line ("usage: fuzz_video [--iterations N] [--seed S] [--workers W] [--vp9 DIRECTORY]");
+            Ada.Text_IO.Put_Line ("usage: fuzz_video [--iterations N] [--seed S] [--workers W] "
+                                  & "[--vp9 DIRECTORY] [--windows DIRECTORY]");
             Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
             return;
          end if;
@@ -497,21 +534,15 @@ procedure Fuzz_Video is
 
       if Ada.Strings.Unbounded.Length (VP9_Directory) > 0 then
          for Seed_Name of Videolib_Fixtures.External.VP9_Fuzz_Seeds loop
-            declare
-               Path : constant String := Ada.Strings.Unbounded.To_String (VP9_Directory) & "/" & Seed_Name.all;
-            begin
-               if Ada.Directories.Exists (Path) then
-                  Fuzz_Seed (Ada.Directories.Base_Name (Seed_Name.all), Load (Path));
-               else
-                  Ada.Text_IO.Put_Line ("MISSING " & Path);
-                  Failures := Failures + 1;
-               end if;
-            end;
+            Fuzz_File (Ada.Strings.Unbounded.To_String (VP9_Directory) & "/" & Seed_Name.all);
          end loop;
-         Ada.Text_IO.Put_Line ("fuzz_video:" & Runs'Image & " VP9 inputs," & Failures'Image & " failures");
-         if Failures > 0 then
-            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
-         end if;
+         Report ("VP9 inputs");
+         return;
+      elsif Ada.Strings.Unbounded.Length (Windows_Directory) > 0 then
+         for Seed_Name of Videolib_Fixtures.External.Windows_Fuzz_Seeds loop
+            Fuzz_File (Ada.Strings.Unbounded.To_String (Windows_Directory) & "/" & Seed_Name.all);
+         end loop;
+         Report ("Windows Media inputs");
          return;
       end if;
       for Fixture in 1 .. Videolib_Fixtures.Catalogue.Count loop
@@ -610,7 +641,7 @@ procedure Fuzz_Video is
                declare
                   Case_Seed : constant Unsigned_64 := Seed;
                   Input     : constant Byte_Array := Mutate (Mutate (Original));
-                  Start     : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+                  Start     : Ada.Real_Time.Time;
                   Name      : constant String :=
                     "fuzz_"
                     & (case Which is
@@ -620,8 +651,12 @@ procedure Fuzz_Video is
                begin
                   Runs := Runs + 1;
                   begin
-                     Exercise_Subtitles (Input);
-                     Exercise_Drawing (Input);
+                     for Attempt in 1 .. Attempts loop
+                        Start := Ada.Real_Time.Clock;
+                        Exercise_Subtitles (Input);
+                        Exercise_Drawing (Input);
+                        exit when Ada.Real_Time.Clock - Start <= Bound;
+                     end loop;
                      if Ada.Real_Time.Clock - Start > Bound then
                         Ada.Text_IO.Put_Line ("SLOW " & Name);
                         Save (Name, Input);

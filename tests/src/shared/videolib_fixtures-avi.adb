@@ -290,7 +290,7 @@ package body Videolib_Fixtures.AVI is
             End_Chunk (W, Mark);
             Begin_Chunk (W, "strf", Mark);
             if S.Kind = Video then
-               U32_LE (W.Current, 40);
+               U32_LE (W.Current, 40 + Unsigned_32 (S.Setup.Length));
                U32_LE (W.Current, Unsigned_32 (S.Width));
                U32_LE (W.Current, Unsigned_32 (Integer_64 (S.Height) mod 2 ** 32));
                U16_LE (W.Current, 1);
@@ -305,6 +305,7 @@ package body Videolib_Fixtures.AVI is
                U32_LE (W.Current, 0);
                U32_LE (W.Current, 0);
                U32_LE (W.Current, 0);
+               Append (W.Current, (Data => S.Setup));
             else
                declare
                   Align : constant Natural := S.Channels * ((S.Bits + 7) / 8);

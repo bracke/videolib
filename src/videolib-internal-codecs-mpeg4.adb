@@ -452,6 +452,56 @@ package body Videolib.Internal.Codecs.MPEG4 is
       Show_Waiting (Codec, Env, Sink, Status);
    end Decode_Microsoft;
 
+   --  Windows Media Video 7 and 8.
+   procedure Decode_Windows
+     (Codec  : in out MPEG4_Decoder;
+      Env    : in out Environment;
+      S      : in out MPEG4_Bits.Bit_Source;
+      Sink   : in out Frame_Sink'Class;
+      Status : out Status_Code)
+   is
+      Header : WMV_Pictures.Picture_Header;
+      Valid  : Boolean;
+   begin
+      Status := Ok;
+      if MPEG4_Bits.Left (S) < 8 then
+         --  Nothing changes.
+         Drop_Time (Codec);
+         return;
+      end if;
+      Prepare (Codec, Env, Codec.Track.Video.Coded_Width, Codec.Track.Video.Coded_Height, Status);
+      if Status /= Ok then
+         return;
+      end if;
+      Codec.F.Target := Free_Slot (Codec, Keep_Older => False);
+      Codec.F.References := [others => Codec.Newer];
+      Codec.F.Pool.Edge_Width := 16 * Codec.F.Pool.Columns;
+      Codec.F.Pool.Edge_Height := 16 * Codec.F.Pool.Rows;
+      WMV_Pictures.Read_Header
+        (S, Codec.F, Codec.Windows_Form, Codec.Windows_Setup, Codec.Windows_Kept, Header, Valid);
+      if not Valid then
+         Add (Env.Diagnostics, Codec_Bad_Bitstream, Detail => "Windows Media Video: damaged picture header");
+         Status := Malformed;
+         return;
+      elsif not Header.Intra and then not Codec.Has_Newer then
+         Add (Env.Diagnostics, Codec_Missing_Reference,
+              Detail => "Windows Media Video: a predicted picture needs a preceding intra picture");
+         Status := Malformed;
+         return;
+      elsif Header.Repeated then
+         Drop_Time (Codec);
+         return;
+      end if;
+      WMV_Pictures.Decode
+        (S, Codec.F, Codec.Windows_Form, Codec.Windows_Setup, Header, Codec.Windows_Kept, Env, Status);
+      if Status /= Ok then
+         Codec.Has_Newer := False;
+         return;
+      end if;
+      Accept_Reference (Codec, Header.Intra);
+      Show_Waiting (Codec, Env, Sink, Status);
+   end Decode_Windows;
+
    ---------------------------------------------------------------------------------------------------------------
 
    function Rounded (A, B : Integer_64) return Integer_64 is
@@ -742,9 +792,28 @@ package body Videolib.Internal.Codecs.MPEG4 is
    is
       Length  : constant Byte_Offset := Byte_Offset (Track.Codec_Private.Length);
       Storage : Buffers.Shared_Buffer;
+
+      --  The settings of version 8 are the last four bytes: they follow the Windows bitmap header if there is one.
+      procedure Configure_Eight is
+         Header : constant := 40;
+         Valid  : Boolean := False;
+         Word   : Unsigned_32 := 0;
+         First  : constant Natural := (if Length >= Header + 4 then Header else 0);
+      begin
+         if Length >= 4 then
+            for I in First .. First + 3 loop
+               Word := Shift_Left (Word, 8) or Unsigned_32 (Videolib.Byte'(Track.Codec_Private.Element (I)));
+            end loop;
+            WMV_Pictures.Read_Settings (Word, Codec.Windows_Setup, Valid);
+         end if;
+         if not Valid then
+            Add (Env.Diagnostics, Codec_Bad_Configuration, Detail => "Windows Media Video 8: settings are missing");
+            Status := Malformed;
+         end if;
+      end Configure_Eight;
    begin
       if Track.Codec not in Videolib.MPEG4_Part2 | Videolib.H263 | Videolib.Sorenson_H263 | Videolib.MS_MPEG4_V1
-                          | Videolib.MS_MPEG4_V2 | Videolib.MS_MPEG4_V3
+                          | Videolib.MS_MPEG4_V2 | Videolib.MS_MPEG4_V3 | Videolib.WMV1 | Videolib.WMV2
       then
          Status := Invalid_Argument;
          return;
@@ -758,6 +827,10 @@ package body Videolib.Internal.Codecs.MPEG4 is
       Codec.Is_H263 := Track.Codec in Videolib.H263 | Videolib.Sorenson_H263;
       Codec.Is_Microsoft :=
         Track.Codec in Videolib.MS_MPEG4_V1 | Videolib.MS_MPEG4_V2 | Videolib.MS_MPEG4_V3;
+      Codec.Is_Windows := Track.Codec in Videolib.WMV1 | Videolib.WMV2;
+      Codec.Windows_Form :=
+        (if Track.Codec = Videolib.WMV2 then WMV_Pictures.Eight else WMV_Pictures.Seven);
+      Codec.Windows_Setup := (others => <>);
       Codec.Version :=
         (if Track.Codec = Videolib.MS_MPEG4_V1 then MS_Pictures.First
          elsif Track.Codec = Videolib.MS_MPEG4_V2 then MS_Pictures.Second
@@ -779,6 +852,13 @@ package body Videolib.Internal.Codecs.MPEG4 is
             Storage.Data (I) := Track.Codec_Private.Element (Natural (I) - 1);
          end loop;
          Read_Units (Codec, Env, Storage.Data, 1, Length, null, Status);
+      elsif Codec.Is_Windows then
+         if Track.Video.Coded_Width = 0 or else Track.Video.Coded_Height = 0 then
+            Add (Env.Diagnostics, Codec_Bad_Configuration, Detail => "Windows Media Video: unknown picture size");
+            Status := Malformed;
+         elsif Track.Codec = Videolib.WMV2 then
+            Configure_Eight;
+         end if;
       end if;
    end Configure;
 
@@ -804,6 +884,12 @@ package body Videolib.Internal.Codecs.MPEG4 is
             S : MPEG4_Bits.Bit_Source := (Data => Payload.Data, First => First, Last => Last, others => <>);
          begin
             Decode_Microsoft (Codec, Env, S, Sink, Status);
+         end;
+      elsif Codec.Is_Windows then
+         declare
+            S : MPEG4_Bits.Bit_Source := (Data => Payload.Data, First => First, Last => Last, others => <>);
+         begin
+            Decode_Windows (Codec, Env, S, Sink, Status);
          end;
       --  MPEG-4 may have the pictures of H.263 too, which it calls a short header.
       elsif Codec.Is_H263
@@ -844,6 +930,7 @@ package body Videolib.Internal.Codecs.MPEG4 is
       Codec.Placeholders := 0;
       Codec.Short := (others => <>);
       Codec.Kept := (others => <>);
+      Codec.Windows_Kept := (others => <>);
    end Reset;
 
    overriding procedure Close (Codec : in out MPEG4_Decoder) is

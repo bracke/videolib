@@ -11,9 +11,9 @@ package Videolib.Formats is
    --  signature with enough structure checked to avoid coincidental matches: RIFF with the AVI form, an EBML
    --  header whose DocType is "matroska" or "webm", an ISO BMFF ftyp box (QuickTime when the major brand is
    --  "qt  ") or a QuickTime top-level atom sequence, the GIF signature, DKIF version 0 with a 32-byte
-   --  header, the YUV4MPEG2 tag, an Ogg page, the signature of Flash video version 1, and the packets of MPEG
-   --  transport and program streams. ASF is recognised so that it can be reported as unsupported; it is never
-   --  played. When the bytes end before a decision is possible Detect answers Need_Input, not Unknown_Format.
+   --  header, the YUV4MPEG2 tag, an Ogg page, the signature of Flash video version 1, the header of an ASF file,
+   --  the first fields of an RCV file, and the packets of MPEG transport and program streams. When the bytes end
+   --  before a decision is possible Detect answers Need_Input, not Unknown_Format.
 
    --  The number of bytes Detect needs at most to decide (more help only EBML headers with long fields).
    Detect_Window : constant := 4_096;

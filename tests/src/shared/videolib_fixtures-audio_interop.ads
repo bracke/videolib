@@ -37,9 +37,10 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum Ogg_File Ogg, with Theora.
    --  @enum FLV_File Flash video.
    --  @enum New_FLV_File Flash video whose sound is named by four letters (Enhanced RTMP), written by FFmpeg 9.1.
+   --  @enum ASF_File ASF, with Windows Media Video 7.
    type Container is
      (Matroska_File, WebM_File, AVI_File, MP4_File, MOV_File, GP3_File, TS_File, LATM_File, M2TS_File, VOB_File,
-      Ogg_File, FLV_File, New_FLV_File);
+      Ogg_File, FLV_File, New_FLV_File, ASF_File);
 
    subtype MPEG_File is Container range TS_File .. VOB_File;
 
@@ -80,17 +81,22 @@ package Videolib_Fixtures.Audio_Interop is
    --  @enum AAC_LTP_Codec The same in the Long Term Prediction profile.
    --  @enum HE_AAC_Codec HE-AAC: AAC-LC with band replication (the Fraunhofer FDK encoder).
    --  @enum HE_AAC_V2_Codec HE-AAC v2: one coded channel with band replication and parametric stereo (the same).
+   --  @enum WMA_1_Codec Windows Media Audio, first version (FFmpeg's encoder).
+   --  @enum WMA_2_Codec Windows Media Audio, second version (the same).
    type Encoding is
      (PCM_U8, PCM_S16LE, PCM_S16BE, PCM_BD, PCM_DVD, PCM_S24LE, PCM_S24BE, PCM_S32BE, PCM_F32LE, PCM_F64BE,
       PCM_A_Law, PCM_Mu_Law, FLAC_Codec, Opus_Codec,
       Vorbis_Codec, AAC_Codec, AAC_Main_Codec, AAC_LTP_Codec, HE_AAC_Codec, HE_AAC_V2_Codec, AC3_Codec, EAC3_Codec,
       DTS_Codec, DTS_Express_Codec, TrueHD_Codec, MLP_Codec, ALAC_Codec,
       TTA_Codec, WavPack_Codec, Speex_Codec, AMR_Codec, AMR_WB_Codec,
-      MP3_Codec, MP2_Codec, ADPCM_MS, ADPCM_DVI, ADPCM_QT, ADPCM_Flash, Nellymoser_Codec);
+      MP3_Codec, MP2_Codec, ADPCM_MS, ADPCM_DVI, ADPCM_QT, ADPCM_Flash, Nellymoser_Codec,
+      WMA_1_Codec, WMA_2_Codec);
 
    subtype Companded is Encoding range PCM_A_Law .. PCM_Mu_Law;
 
    subtype ADPCM_Encoding is Encoding range ADPCM_MS .. ADPCM_Flash;
+
+   subtype WMA_Encoding is Encoding range WMA_1_Codec .. WMA_2_Codec;
 
    subtype AAC_Encoding is Encoding range AAC_Codec .. HE_AAC_V2_Codec;
 

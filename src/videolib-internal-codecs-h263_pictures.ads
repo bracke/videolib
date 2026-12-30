@@ -22,4 +22,8 @@ package Videolib.Internal.Codecs.H263_Pictures is
       Env    : in out Environment;
       Status : out Status_Code);
 
+   --  The deblocking filter of Annex J over all blocks of picture F.Target. Fine_Chroma: chroma has quantizers of its
+   --  own (Annex T).
+   procedure Filter_Picture (F : in out MPEG4_Frames.Frame_State; Fine_Chroma : Boolean);
+
 end Videolib.Internal.Codecs.H263_Pictures;

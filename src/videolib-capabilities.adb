@@ -69,6 +69,15 @@ package body Videolib.Capabilities is
       (FLV, VP8, Verified), (FLV, VP9, Verified),
       (AVI, VP6, Verified), (Matroska, VP6, Verified), (AVI, Screen_Video, Verified),
       (Matroska, Screen_Video, Verified),
+      (ASF, MPEG4_Part2, Verified), (ASF, MS_MPEG4_V2, Verified), (ASF, MS_MPEG4_V3, Verified),
+      (ASF, MJPEG, Verified), (ASF, AVC, AVC_Level),
+      (ASF, WMV1, Verified), (ASF, WMV2, Verified), (ASF, VC1, Verified), (AVI, WMV1, Verified),
+      (AVI, WMV2, Verified), (AVI, VC1, Verified), (Matroska, WMV1, Verified), (Matroska, WMV2, Verified),
+      (Matroska, VC1, Verified), (MP4, VC1, Verified), (MPEG_TS, VC1, Verified), (MPEG_PS, VC1, Verified),
+      (Elementary_Video, VC1, Verified), (RCV, VC1, Verified),
+      (ASF, WMA, Verified), (ASF, WMA_Pro, Verified), (ASF, WMA_Lossless, Verified), (ASF, WMA_Voice, Verified),
+      (ASF, MP3, Verified), (ASF, MP2, Verified), (ASF, AAC, Verified), (ASF, AC3, Verified),
+      (ASF, PCM_Audio, Verified), (ASF, ADPCM, Verified), (AVI, WMA, Verified), (Matroska, WMA, Verified),
       (Ogg, Vorbis, Verified), (Ogg, Opus, Verified), (Ogg, FLAC, Verified), (Ogg, Speex, Verified),
       (FLV, MP3, Verified), (FLV, AAC, Verified), (FLV, ADPCM, Verified), (FLV, PCM_Audio, Verified),
       (FLV, Speex, Verified), (FLV, Nellymoser, Verified), (FLV, Opus, Verified), (FLV, FLAC, Verified),
@@ -77,7 +86,7 @@ package body Videolib.Capabilities is
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
          when Demuxed_Container => Verified,
-         when Unknown_Container | ASF => Unsupported);
+         when Unknown_Container => Unsupported);
 
    function Binding_Support (Kind : Container_Kind; Codec : Codec_Id) return Support_Level is
    begin
@@ -192,6 +201,24 @@ package body Videolib.Capabilities is
             when Screen_Video =>
               "versions 1 and 2: blocks that change, rows of blocks, palettes, compression that goes on from the key"
               & " picture's block or another; BGR_24",
+            when WMV1 =>
+              "Windows Media Video 7 ('WMV1'): I and P pictures; YUV420_8",
+            when WMV2 =>
+              "Windows Media Video 8 ('WMV2'): I and P pictures, both kinds of intra pictures, vectors in quarter"
+              & " samples, transforms of parts of blocks; YUV420_8",
+            when VC1 =>
+              "VC-1, which Windows Media Video 9 is ('WMV3', 'WVC1'): Simple, Main and Advanced profiles, progressive"
+              & " and interlaced frames and fields, I, P, B and BI pictures, slices; YUV420_8",
+            when WMA =>
+              "Windows Media Audio 1 and 2 via audiolib: 8 to 48 kHz, mono and stereo; format tags 0x0160 and 0x0161"
+              & (if Kind = Matroska then " in A_MS/ACM" else ""),
+            when WMA_Pro =>
+              "Windows Media Audio 9 and 10 Professional via audiolib: 16 and 24 bits, 1 to 8 channels; format tag"
+              & " 0x0162",
+            when WMA_Lossless =>
+              "Windows Media Audio 9 Lossless via audiolib: 16 and 24 bits; format tag 0x0163",
+            when WMA_Voice =>
+              "Windows Media Audio 9 Voice via audiolib: speech, one channel; format tag 0x000A",
             when Nellymoser =>
               "Nellymoser Asao via audiolib: 5.5 to 44.1 kHz, one channel",
             when PCM_Audio =>
@@ -199,7 +226,7 @@ package body Videolib.Capabilities is
                   when Matroska =>
                     "A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and"
                     & " float samples; A_MS/ACM with the PCM formats of AVI",
-                  when AVI =>
+                  when AVI | ASF =>
                     "WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, A-law and"
                     & " mu-law (ITU-T G.711), and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib",
                   when MP4 => "ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib",
@@ -228,14 +255,14 @@ package body Videolib.Capabilities is
                else "AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2")
               & " via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; "
               & (if Kind = Matroska then "A_AAC with CodecDelay and DiscardPadding applied"
-                 elsif Kind = AVI then "format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like"
+                 elsif Kind in AVI | ASF then "format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like"
                  elsif Kind = MPEG_TS then "ADTS and LATM"
                  elsif Kind = MPEG_PS then "ADTS"
                  elsif Kind = FLV then "sound format 10 and 'mp4a'"
                  else "mp4a with its esds, the encoder delay removed by the edit list"),
             when AC3 =>
               "AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; "
-              & (if Kind = Matroska then "A_AC3" elsif Kind = AVI then "format tag 0x2000"
+              & (if Kind = Matroska then "A_AC3" elsif Kind in AVI | ASF then "format tag 0x2000"
                  elsif Kind = MPEG_TS then "stream types 0x81 and 0x06"
                  elsif Kind = MPEG_PS then "private stream 1"
                  elsif Kind = FLV then "'ac-3' (Enhanced RTMP)" else "ac-3 with its dac3"),
@@ -292,14 +319,14 @@ package body Videolib.Capabilities is
               & (case Kind is
                     when Matroska  => "A_MPEG/L3 with CodecDelay and DiscardPadding applied",
                     when QuickTime => ".mp3, 'ms' 0x0055, or mp4a with an MPEG audio object type",
-                    when AVI       => "format tag 0x0055, chunks cut anywhere",
+                    when AVI | ASF => "format tag 0x0055, chunks cut anywhere",
                     when FLV       => "sound formats 2 and 14, and '.mp3' (Enhanced RTMP)",
                     when MPEG_TS | MPEG_PS => "whole frames cut out of the stream",
                     when others    => "mp4a with an MPEG audio object type, which also covers Layer II"),
             when MP2 =>
               "MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; "
               & (if Kind = Matroska then "A_MPEG/L2 with CodecDelay and DiscardPadding applied"
-                 elsif Kind = AVI then "format tag 0x0050, chunks cut anywhere"
+                 elsif Kind in AVI | ASF then "format tag 0x0050, chunks cut anywhere"
                  elsif Kind in MPEG_TS | MPEG_PS then "whole frames cut out of the stream" else ".mp2"),
             when MP1 =>
               "MPEG audio Layer I via audiolib: 16 to 48 kHz, mono and stereo; "

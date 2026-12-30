@@ -1939,9 +1939,20 @@ package body Videolib.Playback is
       Start := 0;
       loop
          Next_Audio (Item, Packet, Audio_Gen, Status);
-         if Status /= Ok then
+         if Status = End_Of_Stream and then Item.Audio_Dec_On and then not Item.Audio_Drained
+           and then Item.Audio_Dec.Track = Item.Audio_Sel and then Item.Audio_Dec_Gen = Item.Audio_Flushed
+         then
+            --  What the decoder still holds, once.
+            Item.Audio_Drained := True;
+            Item.Audio_Dec.Drain (Samples, Start, Status);
+            if Status = Ok and then Samples.Frames = 0 then
+               Status := End_Of_Stream;
+            end if;
+            return;
+         elsif Status /= Ok then
             return;
          end if;
+         Item.Audio_Drained := False;
          --  A decoder for the delivered track, configured from its descriptor.
          if not Item.Audio_Dec_On or else Item.Audio_Dec.Track /= Item.Audio_Sel then
             declare

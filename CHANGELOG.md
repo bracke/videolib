@@ -2,6 +2,16 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Windows Media
+
+- Windows Media files (`.wmv`, `.asf`) play: Windows Media Video 7, 8 and 9 and VC-1 with all three profiles, interlaced
+  included, Microsoft MPEG-4, MPEG-4 Part 2, Motion JPEG and H.264; with Windows Media Audio 1, 2, Pro, Lossless and
+  Voice, MP3, MP2, AAC, AC-3, PCM and ADPCM. Protected files are refused with `Protected_Content`.
+- VC-1 plays from AVI, Matroska, MP4, transport and program streams, RCV files and bare streams (`.vc1`); Windows Media
+  Video 7 and 8 and Windows Media Audio from AVI and Matroska too.
+- `Videolib.Audio.Drain` gives the sound a decoder still holds at the end of a track; sessions play it.
+- New `Container_Kind`, `Codec_Id` and diagnostic values; code with a `case` over them without `others` has to name them.
+
 ### Ogg, Theora and Flash video
 
 - Ogg files with Theora or VP8 pictures and Vorbis, Opus, FLAC or Speex sound play, joined files included.

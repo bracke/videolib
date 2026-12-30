@@ -25,7 +25,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | elementary_video | verified |
 | ogg | verified |
 | flv | verified |
-| asf | unsupported |
+| rcv | verified |
+| asf | verified |
 
 ### Verified container and codec bindings
 
@@ -49,6 +50,9 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | vp3 | VP3.1 ('VP31'): key and inter pictures, all block modes, loop filter; YUV420_8 |
 | avi | vp6 | 'VP60', 'VP61', 'VP62', 'VP6F' and 'VP6A': simple and advanced profiles, arithmetic and Huffman codes, golden pictures, four vectors, both vector filters, interlaced macroblocks, scaling flags ignored; YUV420_8, with alpha YUVA420_8 |
 | avi | screen_video | versions 1 and 2: blocks that change, rows of blocks, palettes, compression that goes on from the key picture's block or another; BGR_24 |
+| avi | wmv1 | Windows Media Video 7 ('WMV1'): I and P pictures; YUV420_8 |
+| avi | wmv2 | Windows Media Video 8 ('WMV2'): I and P pictures, both kinds of intra pictures, vectors in quarter samples, transforms of parts of blocks; YUV420_8 |
+| avi | vc1 | VC-1, which Windows Media Video 9 is ('WMV3', 'WVC1'): Simple, Main and Advanced profiles, progressive and interlaced frames and fields, I, P, B and BI pictures, slices; YUV420_8 |
 | avi | pcm_audio | WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, A-law and mu-law (ITU-T G.711), and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib |
 | avi | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like |
 | avi | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; format tag 0x0055, chunks cut anywhere |
@@ -59,6 +63,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | speex | Speex via audiolib: narrow, wide and ultra-wide band, mono and stereo, variable bit rate and silence; format tag 0xA109 |
 | avi | amr_nb | AMR via audiolib: every bit rate, comfort noise, one channel; format tag 0x0057 or 0x0038 |
 | avi | amr_wb | AMR-WB via audiolib: every bit rate, comfort noise, one channel; format tag 0x0058 |
+| avi | wma | Windows Media Audio 1 and 2 via audiolib: 8 to 48 kHz, mono and stereo; format tags 0x0160 and 0x0161 |
 | gif | gif_animation | GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3, composed to straight RGBA_32 with centisecond timing and repetition metadata |
 | matroska | raw_video | V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY |
 | matroska | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
@@ -78,6 +83,9 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | vp3 | VP3.1 ('VP31'): key and inter pictures, all block modes, loop filter; YUV420_8 |
 | matroska | vp6 | 'VP60', 'VP61', 'VP62', 'VP6F' and 'VP6A': simple and advanced profiles, arithmetic and Huffman codes, golden pictures, four vectors, both vector filters, interlaced macroblocks, scaling flags ignored; YUV420_8, with alpha YUVA420_8 |
 | matroska | screen_video | versions 1 and 2: blocks that change, rows of blocks, palettes, compression that goes on from the key picture's block or another; BGR_24 |
+| matroska | wmv1 | Windows Media Video 7 ('WMV1'): I and P pictures; YUV420_8 |
+| matroska | wmv2 | Windows Media Video 8 ('WMV2'): I and P pictures, both kinds of intra pictures, vectors in quarter samples, transforms of parts of blocks; YUV420_8 |
+| matroska | vc1 | VC-1, which Windows Media Video 9 is ('WMV3', 'WVC1'): Simple, Main and Advanced profiles, progressive and interlaced frames and fields, I, P, B and BI pictures, slices; YUV420_8 |
 | matroska | pcm_audio | A_PCM/INT/LIT, A_PCM/INT/BIG and A_PCM/FLOAT/IEEE via audiolib, interleaved integer and float samples; A_MS/ACM with the PCM formats of AVI |
 | matroska | aac | AAC-LC, Main, SSR, LTP, HE-AAC, HE-AAC v2 and xHE-AAC via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; A_AAC with CodecDelay and DiscardPadding applied |
 | matroska | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; A_MPEG/L3 with CodecDelay and DiscardPadding applied |
@@ -97,6 +105,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | matroska | speex | Speex via audiolib: narrow, wide and ultra-wide band, mono and stereo, variable bit rate and silence; format tag 0xA109 in A_MS/ACM |
 | matroska | amr_nb | AMR via audiolib: every bit rate, comfort noise, one channel; format tag 0x0057 or 0x0038 in A_MS/ACM |
 | matroska | amr_wb | AMR-WB via audiolib: every bit rate, comfort noise, one channel; format tag 0x0058 in A_MS/ACM |
+| matroska | wma | Windows Media Audio 1 and 2 via audiolib: 8 to 48 kHz, mono and stereo; format tags 0x0160 and 0x0161 in A_MS/ACM |
 | webm | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | webm | vp9 | profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; 8 or 16-bit samples cropped to the frame size, one picture per packet |
 | webm | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS with CodecDelay and DiscardPadding applied |
@@ -110,6 +119,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
 | mp4 | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
 | mp4 | h263 | ITU-T H.263 baseline and the extended header: custom sizes and clocks, unrestricted vectors, advanced prediction, PB and improved PB pictures, advanced intra coding, alternative inter codes, modified quantization, deblocking filter, slices, groups of blocks; the forms of Intel (I263) and ZyGo; YUV420_8 |
+| mp4 | vc1 | VC-1, which Windows Media Video 9 is ('WMV3', 'WVC1'): Simple, Main and Advanced profiles, progressive and interlaced frames and fields, I, P, B and BI pictures, slices; YUV420_8 |
 | mp4 | pcm_audio | ipcm and fpcm with pcmC (ISO/IEC 23003-5) via audiolib |
 | mp4 | aac | AAC-LC, Main, SSR, LTP, HE-AAC, HE-AAC v2 and xHE-AAC via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; mp4a with its esds, the encoder delay removed by the edit list |
 | mp4 | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; mp4a with an MPEG audio object type, which also covers Layer II |
@@ -150,6 +160,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mpeg_ts | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | mpeg_ts | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
 | mpeg_ts | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
+| mpeg_ts | vc1 | VC-1, which Windows Media Video 9 is ('WMV3', 'WVC1'): Simple, Main and Advanced profiles, progressive and interlaced frames and fields, I, P, B and BI pictures, slices; YUV420_8 |
 | mpeg_ts | pcm_audio | LPCM of Blu-ray discs, 16 to 24-bit, 1 to 8 channels, via audiolib |
 | mpeg_ts | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; ADTS and LATM |
 | mpeg_ts | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; whole frames cut out of the stream |
@@ -163,6 +174,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mpeg_ps | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | mpeg_ps | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
 | mpeg_ps | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
+| mpeg_ps | vc1 | VC-1, which Windows Media Video 9 is ('WMV3', 'WVC1'): Simple, Main and Advanced profiles, progressive and interlaced frames and fields, I, P, B and BI pictures, slices; YUV420_8 |
 | mpeg_ps | pcm_audio | LPCM of DVDs, 16 to 24-bit, 1 to 8 channels, via audiolib |
 | mpeg_ps | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; ADTS |
 | mpeg_ps | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; whole frames cut out of the stream |
@@ -174,6 +186,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | elementary_video | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | elementary_video | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | elementary_video | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
+| elementary_video | vc1 | VC-1, which Windows Media Video 9 is ('WMV3', 'WVC1'): Simple, Main and Advanced profiles, progressive and interlaced frames and fields, I, P, B and BI pictures, slices; YUV420_8 |
 | ogg | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | ogg | theora | Theora I (versions 3.2.0 and 3.2.1): key and inter pictures, all block modes, four vectors, several quantizers in a picture, loop filter, repeated pictures; 4:2:0, 4:2:2 and 4:4:4 of 8 bits, cropped as signalled |
 | ogg | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); RFC 7845, the pre-skip and the end of the last page applied |
@@ -196,6 +209,25 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | flv | adpcm | Flash ADPCM via audiolib: codes of 2 to 5 bits, mono and stereo; sound format 1 |
 | flv | speex | Speex via audiolib: narrow, wide and ultra-wide band, mono and stereo, variable bit rate and silence; sound format 11 |
 | flv | nellymoser | Nellymoser Asao via audiolib: 5.5 to 44.1 kHz, one channel |
+| rcv | vc1 | VC-1, which Windows Media Video 9 is ('WMV3', 'WVC1'): Simple, Main and Advanced profiles, progressive and interlaced frames and fields, I, P, B and BI pictures, slices; YUV420_8 |
+| asf | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| asf | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
+| asf | mpeg4_part2 | Simple and Advanced Simple profiles, 8-bit 4:2:0, progressive and interlaced: I, P, B and S pictures, four vectors, quarter-sample and global motion, both quantization methods, video packets, data partitions and reversible codes; packed B pictures (DivX, Xvid) are unpacked; YUV420_8 |
+| asf | ms_mpeg4_v2 | I and P pictures, slices ('MP42', 'DIV2'); YUV420_8 |
+| asf | ms_mpeg4_v3 | I and P pictures, slices, alternating rounding (DivX 3: 'DIV3' to 'DIV6', 'MP43', 'COL1' and others); YUV420_8 |
+| asf | wmv1 | Windows Media Video 7 ('WMV1'): I and P pictures; YUV420_8 |
+| asf | wmv2 | Windows Media Video 8 ('WMV2'): I and P pictures, both kinds of intra pictures, vectors in quarter samples, transforms of parts of blocks; YUV420_8 |
+| asf | vc1 | VC-1, which Windows Media Video 9 is ('WMV3', 'WVC1'): Simple, Main and Advanced profiles, progressive and interlaced frames and fields, I, P, B and BI pictures, slices; YUV420_8 |
+| asf | pcm_audio | WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, A-law and mu-law (ITU-T G.711), and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib |
+| asf | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like |
+| asf | mp3 | MPEG audio Layer III via audiolib: 8 to 48 kHz, mono and stereo, constant and variable bit rate; format tag 0x0055, chunks cut anywhere |
+| asf | mp2 | MPEG audio Layer II via audiolib: 16 to 48 kHz, mono and stereo; format tag 0x0050, chunks cut anywhere |
+| asf | ac3 | AC-3 via audiolib: 32, 44.1 and 48 kHz, 1 to 5.1 channels, dynamic range words applied; format tag 0x2000 |
+| asf | adpcm | ADPCM with 4-bit codes via audiolib: Microsoft (format tag 0x0002, mono and stereo) and IMA (0x0011) |
+| asf | wma | Windows Media Audio 1 and 2 via audiolib: 8 to 48 kHz, mono and stereo; format tags 0x0160 and 0x0161 |
+| asf | wma_pro | Windows Media Audio 9 and 10 Professional via audiolib: 16 and 24 bits, 1 to 8 channels; format tag 0x0162 |
+| asf | wma_lossless | Windows Media Audio 9 Lossless via audiolib: 16 and 24 bits; format tag 0x0163 |
+| asf | wma_voice | Windows Media Audio 9 Voice via audiolib: speech, one channel; format tag 0x000A |
 
 ### On the graphics card
 
@@ -711,6 +743,32 @@ through `Videolib.Packets.Create`.
   are left out with `Flv_Track_Ignored`. Encrypted tags are refused.
 - VP6 pictures with alpha are delivered as stored, which by Adobe's text is multiplied with the alpha already.
 
+### ASF and RCV (M29)
+
+- ASF files (`.wmv`, `.asf`) with one or more payloads in a packet, payloads in compressed form, media objects over many
+  packets, error correction data, sound spread over packets, extended stream properties, several tracks, titles,
+  markers, and simple and common indexes. A file without an index, or with a wrong one, seeks by its packets.
+- Times are those of the file less its preroll. Files with B pictures state decoding times only.
+- Live recordings, whose header was never completed, play to their end.
+- Protected files (all four kinds of encryption header) are refused with `Protected_Content`.
+- Left out: script commands, still pictures and embedded files, which are other tracks; the sound-only `.wma` files are
+  refused as every file without video. `.wma` sound inside WAVE files is not read.
+- RCV files, versions 1 and 2, hold one VC-1 stream of the Simple or Main profile.
+
+### VC-1 and Windows Media Video (M29)
+
+- Simple, Main and Advanced profiles: I, P, B, BI and skipped pictures, progressive, frame and field pictures, slices,
+  one or four vectors, intensity compensation, range reduction, overlap smoothing, loop filter, every table.
+- Pictures of half the resolution (RESPIC) are enlarged with bilinear interpolation. Interpolation frames of the
+  Windows Media encoder and its hints for post-processing are ignored.
+- In Transport and Program Streams that rarely state times and never the rate, the distance of the pictures is worked out
+  from the times there are, or taken as 1/25 s.
+- Refused: Windows Media Video 9 Image (`WMVP`, `WVP2`) and Screen (`MSS1`, `MSS2`), and the interlaced variant of
+  Windows Media Video 9 (`WMVA` streams that follow VC-1 play).
+- Windows Media Video 7 and 8: every kind of picture, the intra pictures of Windows Media Video 9 (`X8`) included.
+- Windows Media Audio Pro: up to 8 channels, no frames of 16,384 samples. Lossless: 16 and 24 bits, no arithmetic coding.
+  Voice: without music sections; its last filter only comes near Microsoft's, which is not published.
+
 ### Parallel decoding and performance (M18)
 
 - `parallel_decoding`: with `Workers` > 1 (`Decoders.Configure`, `Session_Options.Decode_Workers`), VP9 decodes
@@ -723,7 +781,3 @@ through `Videolib.Packets.Create`.
   four slices of an 854-wide picture) are decoded serially. GIF and raw video have no parallel path.
 - Measured performance per dataset and the 480p30, 720p30, 1080p30 and 1080p60 targets met and missed:
   docs/BENCHMARKS.md.
-
-## Detected but not supported
-
-ASF is detected and reported as `Unsupported_Container`; it is planned as M29.

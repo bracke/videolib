@@ -1368,6 +1368,15 @@ package Videolib_Fixtures.External is
       new String'("vp91-2-04-yuv440.webm"), new String'("vp92-2-20-10bit-yuv420.webm"),
       new String'("vp93-2-20-12bit-yuv444.webm")];
 
+   --  The Windows Media files fuzz_video mutates: VC-1 of every profile, progressive, of frame-coded and of field
+   --  pictures, in every container it comes in, Microsoft MPEG-4 in a file of an old recorder, and the sound of Pro,
+   --  Lossless and Voice.
+   Windows_Fuzz_Seeds : constant array (1 .. 11) of Name_Access :=
+     [new String'("SA00040.vc1"), new String'("SA00050.vc1"), new String'("SA10091.vc1"),
+      new String'("ilaced_twomv.vc1"), new String'("SMM0015.rcv"), new String'("sb-main-q60.avi"),
+      new String'("vc1.cmplx.wmv"), new String'("bug821-2.asf"), new String'("latin_192_mulitchannel_cut.wma"),
+      new String'("g2_24bit.wma"), new String'("streaming_CBR-7K.wma")];
+
    --  Files of other encoders for MPEG-4 Part 2 (whatever their names say) and Microsoft MPEG-4, from FFmpeg's
    --  test suite.
    MPEG4_Base_URL     : constant String := "https://fate-suite.ffmpeg.org/mpeg4/";
@@ -1642,5 +1651,83 @@ package Videolib_Fixtures.External is
    --  @param Files The expected files.
    --  @return "" when every file exists with its digest; otherwise the first few missing or differing names.
    function Mismatches (Directory : String; Files : Corpus_Files) return String;
+
+   --  Windows Media video (M29) of Microsoft's encoders: VC-1 streams of every profile from FFmpeg's test suite, and
+   --  files of Windows Media Video 7, 8 and 9 from there and from the MPlayer project's samples. They are opened as
+   --  they are; wmv_drm.wmv is protected.
+   Windows_Directory : constant String := "windows-media";
+
+   Windows_VC1_URL   : constant String := "https://fate-suite.ffmpeg.org/vc1/";
+   Windows_VC1_Files : constant Corpus_Files :=
+     [(new String'("SA00040.vc1"), "18f587d53fa6e8f8e2a57aba76867739"),
+      (new String'("SA00050.vc1"), "5a179b4475f4a1d892b056ce5afe18ac"),
+      (new String'("SA10091.vc1"), "6e2cb5143730f90d7f16aa1fa88f6b54"),
+      (new String'("SA10143.vc1"), "e34aa19ed181a6f77d7c7396f2d529c2"),
+      (new String'("SA20021.vc1"), "e383fd093c1a1567f7e70066723adedc"),
+      (new String'("ilaced_twomv.vc1"), "a5d1c6652eb08d61ab402595b63120cc"),
+      (new String'("SMM0005.rcv"), "39eb225dbfafacea3e3737deba789530"),
+      (new String'("SMM0015.rcv"), "78e45e50079e143e69f69d677c37ac3b")];
+
+   Windows_8_URL   : constant String := "https://fate-suite.ffmpeg.org/wmv8/";
+   Windows_8_Files : constant Corpus_Files :=
+     [(new String'("wmv8_x8intra.wmv"), "0457432738e5eada8315fc9066245730"),
+      (new String'("wmv_drm.wmv"), "ee85f685c526519234cf506b7f852ddb")];
+
+   Windows_ASF_URL   : constant String := "https://fate-suite.ffmpeg.org/asf/";
+   Windows_ASF_Files : constant Corpus_Files :=
+     [1 => (new String'("bug821-2.asf"), "742a7616fec178107effbe5934e6eb5f")];
+
+   Windows_Encoder_URL   : constant String := "https://samples.mplayerhq.hu/V-codecs/WMV9/wmv-samples/";
+   Windows_Encoder_Files : constant Corpus_Files :=
+     [(new String'("sample-wmv7.wmv"), "eede1dd4613d518386859cf1b44b1ac0"),
+      (new String'("sample-wmv8.1.wmv"), "b18614b03e264fdf4d458f90d4b83db8"),
+      (new String'("sample-wmv9-complex-CP.wmv"), "cb431010ca8c1492581772da25b0d752")];
+
+   Windows_Sizes_URL   : constant String := "https://samples.mplayerhq.hu/V-codecs/WMV9/sb_wmv9_samples/";
+   Windows_Sizes_Files : constant Corpus_Files :=
+     [(new String'("sb-adv-q60.avi"), "fd898119d9f2162c7965fbbc7cd14417"),
+      (new String'("sb-main-q60.avi"), "d5fa833773fcbf2d40983210a5557fe5"),
+      (new String'("sb-spl-q60.avi"), "1d8b242e42a4135957bf858408286608")];
+
+   Windows_X8_URL   : constant String := "https://samples.mplayerhq.hu/V-codecs/WMV9/XIntra8/";
+   Windows_X8_Files : constant Corpus_Files :=
+     [1 => (new String'("vc1.cmplx.wmv"), "6774e4ed30675db6ed18d638ceb293eb")];
+
+   Windows_Phone_URL   : constant String := "https://samples.mplayerhq.hu/V-codecs/WMV9/";
+   Windows_Phone_Files : constant Corpus_Files :=
+     [1 => (new String'("nokia_n90.wmv"), "3b4ce45cf087c27e7e88f932b68c0072")];
+
+   Windows_Pro_URL   : constant String := "https://fate-suite.ffmpeg.org/wmapro/";
+   Windows_Pro_Files : constant Corpus_Files :=
+     [1 => (new String'("latin_192_mulitchannel_cut.wma"), "4a19f6cf5b8f4be3316d7a0c233c2ac9")];
+
+   Windows_Lossless_URL   : constant String := "https://fate-suite.ffmpeg.org/lossless-audio/";
+   Windows_Lossless_Files : constant Corpus_Files :=
+     [1 => (new String'("g2_24bit.wma"), "ef2109be82432894fb96935c2de4f01d")];
+
+   Windows_Voice_URL   : constant String := "https://fate-suite.ffmpeg.org/wmavoice/";
+   Windows_Voice_Files : constant Corpus_Files :=
+     [1 => (new String'("streaming_CBR-7K.wma"), "4e5b22bbb8d15caaf972302f23bc3403")];
+
+   --  Their pictures; the digests are of videolib's, equal to FFmpeg's but where docs/CODEC_REVIEW.md says why not.
+   Windows_Streams : constant MPEG4_Stream_List :=
+     [(new String'("SA00040.vc1"), False, 176, 144, 15, "b53470252410bc6dcdc07cb0d5f514cd"),
+      (new String'("SA00050.vc1"), False, 320, 240, 30, "0b29b8a9369297365de43636da68b39c"),
+      (new String'("SA10091.vc1"), False, 720, 480, 30, "2dfd4fc24c7b347118af3c3c3bbb4aa6"),
+      (new String'("SA10143.vc1"), False, 720, 480, 30, "d9529ee3994c30fb81bef4d581a4f746"),
+      (new String'("SA20021.vc1"), False, 704, 480, 60, "439b3474e539e1a66ca2d3fe58d1fdaa"),
+      (new String'("ilaced_twomv.vc1"), False, 1_920, 1_080, 13, "8c80c992e7c08be747d1f0c97df18d34"),
+      (new String'("SMM0005.rcv"), False, 720, 480, 24, "6dc6961f7c5983f0b4d537783f17ab08"),
+      (new String'("SMM0015.rcv"), False, 720, 576, 25, "6d19aca5f14468a54fda4da33276b2f1"),
+      (new String'("wmv8_x8intra.wmv"), False, 320, 240, 474, "b6315e937142492d831a60314a927c3d"),
+      (new String'("bug821-2.asf"), False, 640, 480, 14, "78fcd663da693bbf173a9810b0eb47be"),
+      (new String'("sample-wmv7.wmv"), False, 352, 288, 595, "62e2d2ae9b20be241185e85008433204"),
+      (new String'("sample-wmv8.1.wmv"), False, 352, 288, 595, "d7e9016d9cdc0b10ca67af01f8da73e9"),
+      (new String'("sample-wmv9-complex-CP.wmv"), False, 352, 288, 595, "880a98510abdab22288710c971fe0217"),
+      (new String'("sb-adv-q60.avi"), False, 640, 480, 175, "a3befc1ce365b6c7232c5778f3e474a5"),
+      (new String'("sb-main-q60.avi"), False, 640, 480, 178, "5a5a0761e3bbe4ce24a12a43c0517558"),
+      (new String'("sb-spl-q60.avi"), False, 640, 480, 178, "3557c42622f1fa36c3d071c0101b3705"),
+      (new String'("vc1.cmplx.wmv"), False, 240, 180, 246, "50a07bc314bb40fe2f359b657306ffbe"),
+      (new String'("nokia_n90.wmv"), False, 640, 480, 677, "a9fc9c2f5248c0a81cbefae041e46e0e")];
 
 end Videolib_Fixtures.External;

@@ -146,6 +146,12 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `flv_truncated` | The last tag of a Flash video file is cut short (warning). |
 | `flv_bad_script` | The metadata of a Flash video file are damaged (warning). |
 | `flv_track_ignored` | A Flash video file changes to another codec, or has a track that begins late (warning). |
+| `rcv_bad_header` | The header of an RCV file is damaged. |
+| `asf_bad_header` | The header of an ASF file is damaged. |
+| `asf_bad_object` | An object of an ASF file is damaged; it is left out (warning). |
+| `asf_bad_packet` | A data packet of an ASF file is damaged, or a part of a media object is missing (warning). |
+| `asf_truncated` | An ASF file ends inside a data packet (warning). |
+| `asf_protected` | An ASF file is protected by digital rights management. |
 | `codec_bad_configuration` | Codec configuration (private data, sequence header) is invalid. |
 | `codec_bad_bitstream` | The bitstream violates its specification. |
 | `codec_missing_reference` | A frame needs a reference that is not available. |

@@ -7,10 +7,11 @@ with Videolib.Internal.Codecs.MPEG4_Headers;
 with Videolib.Internal.Codecs.MPEG4_Pictures;
 with Videolib.Internal.Codecs.MPEG4_Planes;
 with Videolib.Internal.Codecs.MS_Pictures;
+with Videolib.Internal.Codecs.WMV_Pictures;
 
 --  @summary
 --  The decoder of MPEG-4 Part 2 video, Simple and Advanced Simple Profile, of H.263 and its relatives and of
---  Microsoft's variants of MPEG-4, DivX 3 among them.
+--  Microsoft's variants of MPEG-4, among them DivX 3 and Windows Media Video 7 and 8.
 --  @description
 --  A picture that later ones refer to is held until the next of its kind arrives, so that B pictures come before it.
 --  Every picture shown takes the earliest time of the packets not yet accounted for: that is right for containers
@@ -69,6 +70,11 @@ private
       Is_Microsoft   : Boolean := False;
       Version        : MS_Pictures.Version := MS_Pictures.Third;
       Kept           : MS_Pictures.Memory;
+      --  They are those of Windows Media Video 7 or 8.
+      Is_Windows     : Boolean := False;
+      Windows_Form   : WMV_Pictures.Version := WMV_Pictures.Seven;
+      Windows_Setup  : WMV_Pictures.Settings;
+      Windows_Kept   : WMV_Pictures.Memory;
       Form           : H263_Headers.Dialect := H263_Headers.Standard;
       Short          : H263_Headers.Picture_Header;
       Account        : Memory_Budget.Account;

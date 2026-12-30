@@ -297,6 +297,23 @@ package body Videolib.Formats is
       end if;
       Any_Partial := Any_Partial or Partial;
 
+      if Window'Length > 4 and then At_Offset (Window, 3) = 16#C5# and then At_Offset (Window, 4) in 4 .. 64 then
+         --  SMPTE ST 421 Annex L: STRUCT_C, the picture size, and the size of STRUCT_B.
+         declare
+            Next : constant Natural := 16 + At_Offset (Window, 4);
+         begin
+            if Window'Length < Next + 4 then
+               Any_Partial := True;
+            elsif (for all K in 5 .. 7 => At_Offset (Window, K) = 0) and then At_Offset (Window, Next) = 12
+              and then (for all K in Next + 1 .. Next + 3 => At_Offset (Window, K) = 0)
+            then
+               Kind := RCV;
+               Status := Ok;
+               return;
+            end if;
+         end;
+      end if;
+
       declare
          use Videolib.Internal.MPEG_Layouts;
          Layout : File_Layout;
@@ -350,6 +367,7 @@ package body Videolib.Formats is
       ("ps  ", MPEG_PS, False), ("mod ", MPEG_PS, False),
       ("h264", Elementary_Video, True), ("264 ", Elementary_Video, True), ("avc ", Elementary_Video, True),
       ("m1v ", Elementary_Video, True), ("m2v ", Elementary_Video, True), ("mpv ", Elementary_Video, True),
+      ("vc1 ", Elementary_Video, True), ("rcv ", RCV, True), ("evo ", MPEG_PS, True),
       ("wmv ", ASF, True), ("asf ", ASF, True)];
 
    --  The internet media types of a container's video files.
@@ -363,7 +381,8 @@ package body Videolib.Formats is
       (+"video/matroska", Matroska), (+"video/x-matroska", Matroska), (+"video/webm", WebM),
       (+"video/mp4", MP4), (+"video/x-m4v", MP4), (+"video/3gpp", MP4), (+"video/3gpp2", MP4),
       (+"video/quicktime", QuickTime), (+"video/mp2t", MPEG_TS), (+"video/mpeg", MPEG_PS), (+"video/mp2p", MPEG_PS),
-      (+"video/h264", Elementary_Video), (+"video/ogg", Ogg), (+"video/x-flv", FLV), (+"video/x-f4v", MP4)];
+      (+"video/h264", Elementary_Video), (+"video/ogg", Ogg), (+"video/x-flv", FLV), (+"video/x-f4v", MP4),
+      (+"video/x-ms-wmv", ASF), (+"video/x-ms-asf", ASF), (+"video/vc1", Elementary_Video)];
 
    function Is_Readable (Kind : Container_Kind) return Boolean is
      (Videolib.Capabilities."=" (Videolib.Capabilities.Container_Support (Kind), Videolib.Capabilities.Verified));

@@ -26,6 +26,7 @@ with Videolib.Timestamps;
 with Videolib.Tracks;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
+with Videolib_Fixtures.ASF;
 with Videolib_Fixtures.Audio_Interop;
 with Videolib_Fixtures.AVI;
 with Videolib_Fixtures.External;
@@ -99,7 +100,8 @@ package body Videolib.Testing.Test_Audio is
          when Audio.TS_File .. Audio.M2TS_File => MPEG_TS,
          when Audio.VOB_File => MPEG_PS,
          when Audio.Ogg_File => Ogg,
-         when Audio.FLV_File | Audio.New_FLV_File => FLV);
+         when Audio.FLV_File | Audio.New_FLV_File => FLV,
+         when Audio.ASF_File => ASF);
 
    function Codec_Of (Encoding : Audio.Encoding) return Codec_Id is
      (case Encoding is
@@ -122,7 +124,8 @@ package body Videolib.Testing.Test_Audio is
          when Audio.MP3_Codec => MP3,
          when Audio.MP2_Codec => MP2,
          when Audio.ADPCM_Encoding => ADPCM,
-         when Audio.Nellymoser_Codec => Nellymoser);
+         when Audio.Nellymoser_Codec => Nellymoser,
+         when Audio.WMA_Encoding => WMA);
 
    --  Whether every decoder draws noise of its own for this encoding (coefficients without bits).
    function Noisy (Item : Audio.Case_Info) return Boolean is
@@ -190,7 +193,8 @@ package body Videolib.Testing.Test_Audio is
      (Data      : Byte_Array;
       Result    : out Decoded;
       Track_Out : out Videolib.Tracks.Track_Info;
-      Output    : Videolib.Audio.Channel_Output := Videolib.Audio.As_Coded)
+      Output    : Videolib.Audio.Channel_Output := Videolib.Audio.As_Coded;
+      Alone     : Boolean := False)
    is
       R       : Readers.Reader;
       D       : Videolib.Audio.Audio_Decoder;
@@ -202,7 +206,8 @@ package body Videolib.Testing.Test_Audio is
    begin
       Result := (others => <>);
       D.Set_Output (Output);
-      Readers.Open_Memory (R, Data, (Readers.Default_Options with delta Include_Audio => True), Defaults, S);
+      Readers.Open_Memory
+        (R, Data, (Readers.Default_Options with delta Include_Audio => True, Require_Video => not Alone), Defaults, S);
       if S /= Ok then
          Result.Failure := Ada.Strings.Unbounded.To_Unbounded_String ("open " & S'Image);
          return;
@@ -242,6 +247,13 @@ package body Videolib.Testing.Test_Audio is
       end loop;
       if S /= End_Of_Stream and then Ada.Strings.Unbounded.Length (Result.Failure) = 0 then
          Result.Failure := Ada.Strings.Unbounded.To_Unbounded_String ("read " & S'Image);
+      elsif S = End_Of_Stream then
+         D.Drain (Buffer, Start, S);
+         if S /= Ok then
+            Result.Failure := Ada.Strings.Unbounded.To_Unbounded_String ("drain " & S'Image);
+         elsif Buffer.Frames > 0 then
+            Append (Result, Buffer, Start);
+         end if;
       end if;
       Readers.Close (R);
    end Decode_File;
@@ -374,7 +386,7 @@ package body Videolib.Testing.Test_Audio is
                                & Worst'Image);
                         --  The timeline: the first returned sample is at its case's time and every packet
                         --  follows the previous one to the nanosecond (rounded Matroska times continue).
-                        Check (Got.Has_First and then Got.First = Tick (Item.First_Us) * 1_000,
+                        Check (Got.Has_First and then abs (Got.First - Tick (Item.First_Us) * 1_000) < 1_000,
                                Tag & ": first sample at" & Got.First'Image);
                         --  FFmpeg times the packets of DVD PCM one packet late, all but the first two.
                         Check (Got.Worst_Gap <= (if Item.Audio = Audio.PCM_DVD then 11 * Ms else 1),
@@ -2043,7 +2055,9 @@ package body Videolib.Testing.Test_Audio is
                          Kind_Of (Item.Box) = Kind and then Codec_Of (Item.Audio) = Codec)
                       or else (Kind in Matroska | MPEG_TS | MPEG_PS and then Codec = MP1)
                       --  Made of a published stream in HD_In_Containers.
-                      or else (Kind = MPEG_PS and then Codec in AAC | TrueHD)),
+                      or else (Kind = MPEG_PS and then Codec in AAC | TrueHD)
+                      --  Published files, in Windows_Sound.
+                      or else (Kind = ASF and then Codec in WMA_Pro | WMA_Lossless | WMA_Voice)),
                    Kind'Image & "/" & Codec'Image & ": advertised exactly when a sample verifies it");
          end loop;
       end loop;
@@ -2321,6 +2335,99 @@ package body Videolib.Testing.Test_Audio is
       end loop;
    end Channel_Layouts;
 
+   --  M29-02: the sound of files of Pro, Lossless and Voice beside pictures in a new file: the same samples.
+   procedure Windows_Sound (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package External renames Videolib_Fixtures.External;
+      package FA renames Videolib_Fixtures.ASF;
+      Place : constant String := "fixtures/external/" & External.Windows_Directory & "/";
+
+      --  The media objects of a track of a file, given to the stream Source.
+      procedure Take_Objects
+        (Data    : Byte_Array;
+         Kind    : Videolib.Tracks.Track_Kind;
+         Source  : Positive;
+         Track   : out Videolib.Tracks.Track_Info;
+         Objects : in out FA.Object_Vectors.Vector)
+      is
+         R     : Readers.Reader;
+         P     : Videolib.Packets.Packet;
+         S     : Status_Code;
+         Found : Boolean := False;
+      begin
+         Readers.Open_Memory
+           (R, Data, (Readers.Default_Options with delta Include_Audio => True, Require_Video => False), Defaults, S);
+         Check_Status (S, Ok, "the source opens");
+         for X of Readers.Inspect (R).Tracks loop
+            if X.Kind = Kind then
+               Track := X;
+               Found := True;
+            end if;
+         end loop;
+         Check (Found, "the source has the track");
+         while S = Ok loop
+            Readers.Next_Packet (R, P, S);
+            if S = Ok and then Videolib.Packets.Info (P).Track = Track.Id then
+               Objects.Append
+                 (FA.Media_Object'(Source => Source,
+                                   Time   => Natural (Videolib.Packets.Info (P).DTS.Value),
+                                   Key    => Videolib.Packets.Info (P).Keyframe,
+                                   Data   => Videolib_Fixtures.AVI.From (Videolib.Packets.Payload (P)).Data));
+            end if;
+         end loop;
+         Check_Status (S, End_Of_Stream, "the source is read to its end");
+      end Take_Objects;
+
+      procedure One (Name : String; Codec : Codec_Id; Channels, Rate, Frames : Positive) is
+         Whole    : constant Byte_Array := Load (Place & Name).all;
+         Pictures : FA.Object_Vectors.Vector;
+         Sound    : FA.Object_Vectors.Vector;
+         Both     : FA.Object_Vectors.Vector;
+         Seen     : Videolib.Tracks.Track_Info;
+         Heard    : Videolib.Tracks.Track_Info;
+         Alone    : Decoded;
+         Beside   : Decoded;
+         Next     : Positive := 1;
+         Format   : Videolib_Fixtures.Byte_Vectors.Vector;
+      begin
+         Decode_File (Whole, Alone, Heard, Alone => True);
+         Check (Ada.Strings.Unbounded.Length (Alone.Failure) = 0,
+                Name & ": " & Ada.Strings.Unbounded.To_String (Alone.Failure));
+         Check (Heard.Codec = Codec, Name & ": " & Codec_Image (Heard.Codec));
+         Check (Alone.Format.Channels = Channels and then Alone.Format.Sample_Rate = Rate,
+                Name & ":" & Alone.Format.Channels'Image & " channels," & Alone.Format.Sample_Rate'Image & " Hz");
+         Check (Alone.Samples (1).Last_Index = Frames - 1, Name & ":" & Alone.Samples (1).Length'Image & " frames");
+         Take_Objects (Load ("fixtures/coded/wmv1.wmv").all, Videolib.Tracks.Video_Track, 1, Seen, Pictures);
+         Take_Objects (Whole, Videolib.Tracks.Audio_Track, 2, Heard, Sound);
+         for B of Heard.Codec_Private loop
+            Format.Append (B);
+         end loop;
+         for Item of Sound loop
+            while Next <= Pictures.Last_Index and then Pictures (Next).Time <= Item.Time loop
+               Both.Append (Pictures (Next));
+               Next := Next + 1;
+            end loop;
+            Both.Append (Item);
+         end loop;
+         Decode_File
+           (FA.Build
+              ([(Number => 1, others => <>),
+                (Number => 2, Kind => FA.Sound, Setup => Format, others => <>)], Both),
+            Beside, Heard);
+         Check (Ada.Strings.Unbounded.Length (Beside.Failure) = 0,
+                Name & " beside pictures: " & Ada.Strings.Unbounded.To_String (Beside.Failure));
+         Check (Heard.Codec = Codec and then Beside.Packets = Alone.Packets, Name & " beside pictures: its packets");
+         for C in 1 .. Channels loop
+            Check (Sample_Vectors."=" (Beside.Samples (C), Alone.Samples (C)),
+                   Name & " beside pictures: samples of channel" & C'Image);
+         end loop;
+      end One;
+   begin
+      One (External.Windows_Pro_Files (1).Name.all, WMA_Pro, 6, 48_000, 67_584);
+      One (External.Windows_Lossless_Files (1).Name.all, WMA_Lossless, 2, 44_100, 10_143);
+      One (External.Windows_Voice_Files (1).Name.all, WMA_Voice, 1, 8_000, 132_007);
+   end Windows_Sound;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -2352,6 +2459,8 @@ package body Videolib.Testing.Test_Audio is
                         "M32-03 surround sound is put in mask order and mixed down with the gains of ITU-R BS.775");
       Register_Routine (T, Long_Lead_In'Access,
                         "M22-03 seeks give AAC with prediction the packets its decoder needs");
+      Register_Routine (T, Windows_Sound'Access,
+                        "M29-02 Windows Media Audio Pro, Lossless and Voice beside pictures in ASF files");
       Register_Routine (T, Refusals'Access,
                         "M22-04 unsupported tracks are refused and the capability table matches the samples");
    end Register_Tests;

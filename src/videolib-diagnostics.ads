@@ -124,6 +124,12 @@ is
    --  @enum Flv_Truncated The last tag of a Flash video file is cut short (warning).
    --  @enum Flv_Bad_Script The metadata of a Flash video file are damaged (warning).
    --  @enum Flv_Track_Ignored A Flash video file changes to another codec, or has a track that begins late (warning).
+   --  @enum Rcv_Bad_Header The header of an RCV file is damaged.
+   --  @enum Asf_Bad_Header The header of an ASF file is damaged.
+   --  @enum Asf_Bad_Object An object of an ASF file is damaged; it is left out (warning).
+   --  @enum Asf_Bad_Packet A data packet of an ASF file is damaged, or a part of a media object is missing (warning).
+   --  @enum Asf_Truncated An ASF file ends inside a data packet (warning).
+   --  @enum Asf_Protected An ASF file is protected by digital rights management.
    --  @enum Codec_Bad_Configuration Codec configuration (private data, sequence header) is invalid.
    --  @enum Codec_Bad_Bitstream The bitstream violates its specification.
    --  @enum Codec_Missing_Reference A frame needs a reference that is not available.
@@ -195,6 +201,10 @@ is
       Ogg_Sync_Lost, Ogg_Bad_Packet, Ogg_Stream_Ignored,
       --  Flash video.
       Flv_Bad_Header, Flv_Bad_Tag, Flv_Sync_Lost, Flv_Truncated, Flv_Bad_Script, Flv_Track_Ignored,
+      --  RCV.
+      Rcv_Bad_Header,
+      --  ASF.
+      Asf_Bad_Header, Asf_Bad_Object, Asf_Bad_Packet, Asf_Truncated, Asf_Protected,
       --  Codec bitstreams.
       Codec_Bad_Configuration, Codec_Bad_Bitstream, Codec_Missing_Reference, Codec_Unsupported_Tool,
       Codec_Checksum_Mismatch, Codec_Dimension_Change, Codec_Format_Changed,

@@ -11,6 +11,8 @@ package body Videolib.Internal.Containers.IVF is
 
    Frame_Header_Bytes : constant := 12;
 
+   function Head_Size (D : IVF_Demuxer) return Byte_Offset is (if D.Lone then 8 else Frame_Header_Bytes);
+
    --  Little-endian unsigned value of Bytes.
    function Little (Bytes : Byte_Array) return Natural_64 is
       Value : Natural_64 := 0;
@@ -152,15 +154,15 @@ package body Videolib.Internal.Containers.IVF is
 
    --  Read the frame header at Offset and up to two payload bytes. End_Of_Stream when Offset is the end.
    procedure Frame_Header
-     (Env    : in out Environment;
+     (D      : IVF_Demuxer;
+      Env    : in out Environment;
       Offset : Byte_Count;
       Size   : out Byte_Count;
       Time   : out Tick;
       Key    : out Boolean;
-      Codec  : Codec_Id;
       Status : out Status_Code)
    is
-      Bytes : Byte_Array (0 .. Frame_Header_Bytes + 1);
+      Bytes : Byte_Array (0 .. Head_Size (D) + 1);
       Last  : Byte_Offset;
    begin
       Size := 0;
@@ -172,10 +174,16 @@ package body Videolib.Internal.Containers.IVF is
       elsif Last < Bytes'First then
          Status := End_Of_Stream;
          return;
-      elsif Last < Frame_Header_Bytes - 1 then
+      elsif Last < Head_Size (D) - 1 then
          Add (Env.Diagnostics, Ivf_Bad_Frame, Detail => "frame header incomplete",
               Offset => Long_Long_Integer (Offset));
          Status := Truncated;
+         return;
+      end if;
+      if D.Lone then
+         Size := Byte_Count (Little (Bytes (0 .. 2)));
+         Key := Bytes (3) >= 128;
+         Time := Tick (Little (Bytes (4 .. 7)));
          return;
       end if;
       --  A timestamp with the top bit set does not fit a tick.
@@ -190,7 +198,7 @@ package body Videolib.Internal.Containers.IVF is
       declare
          Available : constant Byte_Offset := Byte_Offset'Min (Last, Frame_Header_Bytes - 1 + Byte_Offset (Size));
       begin
-         Key := Is_Key (Codec, Bytes (Frame_Header_Bytes .. Available));
+         Key := Is_Key (D.Codec, Bytes (Frame_Header_Bytes .. Available));
       end;
       Status := Ok;
    end Frame_Header;
@@ -220,7 +228,7 @@ package body Videolib.Internal.Containers.IVF is
             return;
          end if;
       end if;
-      D.Scan_Offset := Offset + Frame_Header_Bytes + Size;
+      D.Scan_Offset := Offset + Byte_Count (Head_Size (D)) + Size;
       D.Scan_Number := Number + 1;
    end Remember;
 
@@ -235,9 +243,10 @@ package body Videolib.Internal.Containers.IVF is
       Key     : Boolean;
       Storage : Buffers.Shared_Buffer;
       Info    : Videolib.Packets.Packet_Info;
+      Head    : constant Byte_Count := Byte_Count (Head_Size (D));
    begin
       Item := Videolib.Packets.Null_Packet;
-      Frame_Header (Env, D.Next_Offset, Size, Time, Key, D.Codec, Status);
+      Frame_Header (D, Env, D.Next_Offset, Size, Time, Key, Status);
       if Status = End_Of_Stream then
          if D.Next_Number = D.Scan_Number then
             D.Scan_Done := True;
@@ -246,7 +255,15 @@ package body Videolib.Internal.Containers.IVF is
       elsif Status /= Ok then
          return;
       end if;
-      Read_Payload (Env, D.Next_Offset + Frame_Header_Bytes, Size, Storage, Status);
+      if D.Lone and then Size = 0 then
+         --  A picture that repeats the one before, as one with a single byte does.
+         Buffers.Allocate (Storage, Env.Account, 1, Status);
+         if Status = Ok then
+            Storage.Data (1) := 0;
+         end if;
+      else
+         Read_Payload (Env, D.Next_Offset + Head, Size, Storage, Status);
+      end if;
       if Status = Truncated or else Status = End_Of_Stream then
          Add (Env.Diagnostics, Ivf_Bad_Frame, Detail => "frame payload incomplete",
               Offset => Long_Long_Integer (D.Next_Offset));
@@ -261,16 +278,16 @@ package body Videolib.Internal.Containers.IVF is
       end if;
       Info.Track := 1;
       Info.Time_Base := D.Base;
-      Info.PTS := Videolib.Timestamps.At_Tick (Time);
-      Info.DTS := Info.PTS;
+      Info.DTS := Videolib.Timestamps.At_Tick (Time);
+      Info.PTS := (if D.Ordered then Info.DTS else Videolib.Timestamps.Unknown);
       Info.Keyframe := Key;
       Info.Random_Access := Key;
       Info.Offset_Known := True;
-      Info.Source_Offset := D.Next_Offset + Frame_Header_Bytes;
+      Info.Source_Offset := D.Next_Offset + Head;
       Info.Index_Known := True;
       Info.Sample_Index := D.Next_Number;
-      Item := Packet_Bridge.Make (Info, Storage, 1, Byte_Offset (Size));
-      D.Next_Offset := D.Next_Offset + Frame_Header_Bytes + Size;
+      Item := Packet_Bridge.Make (Info, Storage, 1, Byte_Offset (if D.Lone then Byte_Count'Max (1, Size) else Size));
+      D.Next_Offset := D.Next_Offset + Head + Size;
       D.Next_Number := D.Next_Number + 1;
    end Next_Packet;
 
@@ -297,7 +314,7 @@ package body Videolib.Internal.Containers.IVF is
             Add (Env.Diagnostics, Seek_No_Sync_Point, Warning, "seek scan limit reached");
             return;
          end if;
-         Frame_Header (Env, D.Scan_Offset, Size, Time, Key, D.Codec, Status);
+         Frame_Header (D, Env, D.Scan_Offset, Size, Time, Key, Status);
          if Status = End_Of_Stream then
             D.Scan_Done := True;
             Status := Ok;
@@ -305,7 +322,7 @@ package body Videolib.Internal.Containers.IVF is
          elsif Status /= Ok then
             return;
          end if;
-         Scanned_Bytes := Scanned_Bytes + Frame_Header_Bytes + Size;
+         Scanned_Bytes := Scanned_Bytes + Byte_Count (Head_Size (D)) + Size;
          Scanned_Packets := Scanned_Packets + 1;
          Remember (D, Env, D.Scan_Offset, D.Scan_Number, Size, Time, Key, Status);
          if Status /= Ok then
