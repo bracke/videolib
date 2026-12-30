@@ -1699,7 +1699,7 @@ package Videolib_Fixtures.External is
 
    Windows_Pro_URL   : constant String := "https://fate-suite.ffmpeg.org/wmapro/";
    Windows_Pro_Files : constant Corpus_Files :=
-     [1 => (new String'("latin_192_mulitchannel_cut.wma"), "4a19f6cf5b8f4be3316d7a0c233c2ac9")];
+     [1 => (new String'("latin_192_mulitchannel_cut.wma"), "4245b24fbfd438e5e72268929be384df")];
 
    Windows_Lossless_URL   : constant String := "https://fate-suite.ffmpeg.org/lossless-audio/";
    Windows_Lossless_Files : constant Corpus_Files :=
