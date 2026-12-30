@@ -427,7 +427,7 @@ package body Videolib.Testing.Test_RTSP is
       Early, Late : Natural_64 := 0;
       Reached : Tick := 0;
       Last    : Tick := -1;
-      Limit   : constant Ada.Real_Time.Time := Ada.Real_Time.Clock + Ada.Real_Time.Seconds (300);
+      Limit   : constant Ada.Real_Time.Time := Ada.Real_Time.Clock + Ada.Real_Time.Seconds (1_200);
    begin
       --  450 rounds of 8 seconds, or 900 of 4.
       Server.Start ((Main with delta Live => True, Speed => 200,

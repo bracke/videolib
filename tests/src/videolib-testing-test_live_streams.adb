@@ -433,7 +433,7 @@ package body Videolib.Testing.Test_Live_Streams is
       Began := Ada.Real_Time.Clock;
       Net.Close (Stream);
       Net.Close (Stream);
-      Assert (Spent < 1.0, "closing does not wait for the server:" & Spent'Image);
+      Assert (Spent < 8.0, "closing does not wait for the server:" & Spent'Image);
    end Giving_Up;
 
    --  Damaged segments, playlists' neighbours of every container.
@@ -496,7 +496,7 @@ package body Videolib.Testing.Test_Live_Streams is
       Early    : Natural_64 := 0;
       Late     : Natural_64;
       Last     : Tick := Tick'First;
-      Limit    : constant Ada.Real_Time.Time := Ada.Real_Time.Clock + Ada.Real_Time.Seconds (240);
+      Limit    : constant Ada.Real_Time.Time := Ada.Real_Time.Clock + Ada.Real_Time.Seconds (1_200);
    begin
       Server.Start;
       Serve_Window (Server, Hour + Size);

@@ -323,8 +323,10 @@ package body Videolib.Internal.Network.Fetches is
             end if;
             Status := Truncated;
          else
-            --  The client reports a wait that was too long as a failed read.
-            Status := (if Result = Net.Errors.Read_Failed and then Ada.Real_Time.Clock - Asked >= Window
+            --  The client reports a wait that was too long as a failed read. On Windows, GNAT.Sockets makes the limits
+            --  of sockets half a second shorter.
+            Status := (if Result = Net.Errors.Read_Failed
+                         and then Ada.Real_Time.Clock - Asked >= Window - Ada.Real_Time.Milliseconds (600)
                        then Timed_Out else Meaning (Result));
          end if;
          Last := Buffer'First - 1;
