@@ -15,6 +15,7 @@ with Audiolib.Readers;
 with Videolib.Audio;
 with Videolib.Capabilities;
 with Videolib.Frames;
+with Videolib.Internal.Speaker_Layouts;
 with Videolib.Limits;
 with Videolib.Metadata;
 with Videolib.Packets;
@@ -143,6 +144,8 @@ package body Videolib.Testing.Test_Audio is
       Failure   : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
+   type Decoded_List is array (Positive range <>) of Decoded;
+
    function Frame_Total (D : Decoded) return Natural is (Natural (D.Samples (1).Length));
 
    --  Append the samples of a buffer that start at Start, checking that they follow the previous ones.
@@ -179,7 +182,12 @@ package body Videolib.Testing.Test_Audio is
    end Audio_Track_Of;
 
    --  Decode the audio track of a file with a reader and a Videolib.Audio decoder.
-   procedure Decode_File (Data : Byte_Array; Result : out Decoded; Track_Out : out Videolib.Tracks.Track_Info) is
+   procedure Decode_File
+     (Data      : Byte_Array;
+      Result    : out Decoded;
+      Track_Out : out Videolib.Tracks.Track_Info;
+      Output    : Videolib.Audio.Channel_Output := Videolib.Audio.As_Coded)
+   is
       R       : Readers.Reader;
       D       : Videolib.Audio.Audio_Decoder;
       P       : Videolib.Packets.Packet;
@@ -189,6 +197,7 @@ package body Videolib.Testing.Test_Audio is
       Ids     : Videolib.Tracks.Track_Id_Vectors.Vector;
    begin
       Result := (others => <>);
+      D.Set_Output (Output);
       Readers.Open_Memory (R, Data, (Readers.Default_Options with delta Include_Audio => True), Defaults, S);
       if S /= Ok then
          Result.Failure := Ada.Strings.Unbounded.To_Unbounded_String ("open " & S'Image);
@@ -2008,6 +2017,277 @@ package body Videolib.Testing.Test_Audio is
       Check (Caps.Feature_Support (Caps.Audio_Decoding) = Caps.Verified, "audio decoding verified");
    end Refusals;
 
+   --  M32-03
+   procedure Channel_Outputs (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use type Desc.Position_Array;
+      use type Desc.Sample_Kind;
+      use type Desc.Description;
+
+      --  The gains of Recommendation ITU-R BS.775-4, Annex 4, Table 2, of a channel in the left and the right one.
+      type Pair is array (1 .. 2) of Long_Float;
+      Half_Power : constant Long_Float := Sqrt (0.5);
+      function Published (Position : Desc.Speaker_Position) return Pair is
+        (case Position is
+            when Desc.Front_Left => [1.0, 0.0],
+            when Desc.Front_Right => [0.0, 1.0],
+            when Desc.Front_Center => [Half_Power, Half_Power],
+            when Desc.Side_Left | Desc.Back_Left => [Half_Power, 0.0],
+            when Desc.Side_Right | Desc.Back_Right => [0.0, Half_Power],
+            when Desc.Low_Frequency => [0.0, 0.0],
+            when others => raise Constraint_Error with Position'Image);
+
+      Surround, Plain : Natural := 0;
+
+      procedure One (Item : Audio.Case_Info) is
+         Name   : constant String := Item.Name.all;
+         Data   : constant Bytes_Access := Load (Path (Name));
+         Track  : Videolib.Tracks.Track_Info;
+         Coded, Sorted, Stereo, Mono : Decoded;
+         --  Half a unit of the integers a mix is rounded to, or the accuracy of floats.
+         Near   : Long_Float;
+         Want   : Long_Float;
+         Loudest : constant Long_Float := 1.0 + 2.0 * Half_Power;
+      begin
+         Decode_File (Data.all, Coded, Track);
+         Decode_File (Data.all, Sorted, Track, Videolib.Audio.Mask_Order);
+         Decode_File (Data.all, Stereo, Track, Videolib.Audio.Stereo_Mix);
+         Decode_File (Data.all, Mono, Track, Videolib.Audio.Mono_Mix);
+         for D of Decoded_List'[Coded, Sorted, Stereo, Mono] loop
+            Check (Ada.Strings.Unbounded.Length (D.Failure) = 0,
+                   Name & ": " & Ada.Strings.Unbounded.To_String (D.Failure));
+            Check (D.First = Coded.First and then Frame_Total (D) = Frame_Total (Coded), Name & ": the same time");
+         end loop;
+         Near := (if Coded.Format.Kind = Desc.Integer_Samples then 0.501 / 2.0 ** (Coded.Format.Bits_Per_Sample - 1)
+                  else 1.0E-12);
+         --  Every channel in the order of a channel mask.
+         Check (Coded.Format.Channels /= 6
+                or else (for all K in 1 .. 6 => Coded.Format.Positions (K) /= Desc.Unassigned),
+                Name & ": its loudspeakers are known");
+         Check (Sorted.Format.Channels = Coded.Format.Channels, Name & ": all channels");
+         for K in 1 .. Coded.Format.Channels loop
+            declare
+               C : constant Positive := Mask_Order (Coded.Format, K);
+            begin
+               Check (Sorted.Format.Positions (K) = Coded.Format.Positions (C),
+                      Name & ": the position of channel" & K'Image);
+               Check (Sample_Vectors."=" (Sorted.Samples (K), Coded.Samples (C)),
+                      Name & ": the samples of channel" & K'Image);
+            end;
+         end loop;
+         if Coded.Format.Channels = 6 then
+            Surround := Surround + 1;
+            Check (Stereo.Format.Channels = 2 and then Stereo.Format.Positions = Desc.Default_Positions (2)
+                   and then Mono.Format.Channels = 1 and then Mono.Format.Positions = Desc.Default_Positions (1),
+                   Name & ": the mixes' channels");
+            for N in 0 .. Frame_Total (Coded) - 1 loop
+               declare
+                  Sums : Pair := [0.0, 0.0];
+               begin
+                  for C in 1 .. 6 loop
+                     for Side in Pair'Range loop
+                        Sums (Side) := Sums (Side)
+                          + Published (Coded.Format.Positions (C)) (Side) * Coded.Samples (C).Element (N);
+                     end loop;
+                  end loop;
+                  for Side in Pair'Range loop
+                     Check (abs (Stereo.Samples (Side).Element (N) - Sums (Side) / Loudest) <= Near,
+                            Name & ": stereo sample" & N'Image);
+                  end loop;
+                  --  The sum of the gains of the mono mix is 0.7071 times those of both sides.
+                  Want := (Sums (1) + Sums (2)) / (2.0 * Loudest);
+                  Check (abs (Mono.Samples (1).Element (N) - Want) <= Near, Name & ": mono sample" & N'Image);
+               end;
+            end loop;
+         elsif Coded.Format.Channels <= 2 then
+            Plain := Plain + 1;
+            Check (Stereo.Format = Coded.Format, Name & ": stereo and mono stay as they are");
+            for C in 1 .. Coded.Format.Channels loop
+               Check (Sample_Vectors."=" (Stereo.Samples (C), Coded.Samples (C)), Name & ": unchanged samples");
+            end loop;
+         end if;
+      end One;
+
+      D : Videolib.Audio.Audio_Decoder;
+      use type Videolib.Audio.Channel_Output;
+   begin
+      Check (D.Output = Videolib.Audio.As_Coded, "all channels unless asked");
+      for Item of Audio.Cases loop
+         if Item.Channels = 6 or else (Item.Channels <= 2 and then Plain < 4) then
+            One (Item);
+         end if;
+      end loop;
+      Check (Surround >= 12 and then Plain = 4, "samples with six channels:" & Surround'Image);
+   end Channel_Outputs;
+
+   --  M32-03: a session gives the channels its options ask for.
+   procedure Session_Outputs (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Data  : Bytes_Access := Load (Path ("mov_raw_pcm_s16le_51.mov"));
+      Track : Videolib.Tracks.Track_Info;
+   begin
+      for Output in Videolib.Audio.Channel_Output loop
+         declare
+            Ref    : Decoded;
+            S      : PB.Session;
+            C      : aliased PB.Manual_Clock;
+            F      : Videolib.Frames.Frame;
+            Buffer : Audiolib.Buffers.Buffer;
+            Start  : Tick := 0;
+            G      : Generation_Number := 0;
+            Status : Status_Code;
+            Name   : constant String := Output'Image;
+
+            --  The next samples are those of the reader path at their time.
+            procedure Compare (Place : String) is
+               First : Natural;
+            begin
+               for Tries in 1 .. 2_000 loop
+                  PB.Next_Audio_Samples (S, Buffer, Start, G, Status);
+                  exit when Status /= Would_Block;
+                  PB.Poll (S, F, Status);
+                  C.Advance (Ms);
+               end loop;
+               Check_Status (Status, Ok, Name & Place);
+               Check (PB.Audio_Format (S).Channels = Ref.Format.Channels and then Buffer.Channels = Ref.Format.Channels
+                      and then Desc."=" (PB.Audio_Format (S).Positions, Ref.Format.Positions),
+                      Name & Place & ": the channels");
+               First := Natural ((Start * 48 + 500_000) / 1_000_000);
+               Check ((for all K in 1 .. Buffer.Channels =>
+                         (for all N in 0 .. Buffer.Frames - 1 =>
+                            Buffer.Normalised_Sample (K, N) = Ref.Samples (K).Element (First + N))),
+                      Name & Place & ": the samples");
+            end Compare;
+         begin
+            Decode_File (Data.all, Ref, Track, Output);
+            Check (Ref.Format.Channels = (case Output is when Videolib.Audio.Stereo_Mix => 2,
+                                             when Videolib.Audio.Mono_Mix => 1, when others => 6), Name);
+            PB.Open_Memory (S, Data.all, Status,
+                            (PB.Default_Options with delta Audio => Track.Id, Audio_Output => Output),
+                            Time => C'Unchecked_Access);
+            Check_Status (Status, Ok, Name & ": open");
+            PB.Play (S, Status);
+            Check_Status (Status, Ok, Name & ": play");
+            for Goal in 0 .. 1 loop
+               PB.Seek (S, Tick (Goal) * 100 * Ms, Readers.Exact_At_Or_After, F, Status);
+               Check_Status (Status, Ok, Name & ": seek");
+               Compare (" at" & Goal'Image & "00 ms");
+            end loop;
+            PB.Close (S);
+         end;
+      end loop;
+      Free (Data);
+   end Session_Outputs;
+
+   --  M32-03
+   procedure Channel_Layouts (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package Layouts renames Videolib.Internal.Speaker_Layouts;
+      use Audiolib.Descriptions;
+      Got   : Position_Array;
+      Known : Boolean;
+
+      type Reader_Kind is (QuickTime, ISO);
+
+      procedure Read (Kind : Reader_Kind; Data : Byte_Array; Channels : Natural) is
+      begin
+         if Kind = QuickTime then
+            Layouts.Read_QuickTime (Data, Channels, Got, Known);
+         else
+            Layouts.Read_ISO (Data, Channels, Got, Known);
+         end if;
+      end Read;
+
+      --  Data describes Want; cut anywhere, or for another number of channels, it describes nothing.
+      procedure Good
+        (Kind : Reader_Kind; Box : Byte_Array; Channels : Positive; Want : Position_Array; Name : String)
+      is
+         Data : constant Byte_Array (0 .. Box'Length - 1) := Box;
+      begin
+         Read (Kind, Data, Channels);
+         Check (Known and then Got = Want, Name);
+         for Length in 0 .. Byte_Offset (Data'Length) - 1 loop
+            Read (Kind, Data (0 .. Length - 1), Channels);
+            Check (not Known and then Got = [Got'Range => Unassigned], Name & ": cut to" & Length'Image);
+         end loop;
+         Read (Kind, Data, Channels + 1);
+         Check (not Known or else Channels = 1, Name & ": one channel more");
+         Read (Kind, Data, 0);
+         Check (not Known, Name & ": no channel");
+      end Good;
+
+      procedure Bad (Kind : Reader_Kind; Data : Byte_Array; Channels : Positive; Name : String) is
+      begin
+         Read (Kind, Data, Channels);
+         Check (not Known and then Got = [Got'Range => Unassigned], Name);
+      end Bad;
+
+      Zeros : constant Byte_Array (1 .. 16) := [others => 0];
+
+      --  A layout atom with a tag and a bitmap.
+      function Atom (Tag, Channels : Natural; Bitmap : Natural := 0; Count : Natural := 0) return Byte_Array is
+        ([0, 0, 0, 0, 0, Byte (Tag), 0, Byte (Channels), 0, 0, Byte (Bitmap / 256), Byte (Bitmap mod 256), 0, 0, 0,
+          Byte (Count)]);
+      function Label (Value : Natural) return Byte_Array is ([0, 0, Byte (Value / 256), Byte (Value mod 256)] & Zeros);
+
+      L  : Speaker_Position renames Front_Left;
+      R  : Speaker_Position renames Front_Right;
+      C  : Speaker_Position renames Front_Center;
+      SL : Speaker_Position renames Side_Left;
+      SR : Speaker_Position renames Side_Right;
+      BL : Speaker_Position renames Back_Left;
+      BR : Speaker_Position renames Back_Right;
+      LF : Speaker_Position renames Low_Frequency;
+      None : Speaker_Position renames Unassigned;
+   begin
+      Good (QuickTime, Atom (121, 6), 6, [L, R, C, LF, BL, BR, others => None], "MPEG 5.1 A");
+      Good (QuickTime, Atom (124, 6), 6, [C, L, R, BL, BR, LF, others => None], "MPEG 5.1 D");
+      Good (QuickTime, Atom (128, 8), 8, [L, R, C, LF, SL, SR, BL, BR, others => None], "MPEG 7.1 C");
+      Good (QuickTime, Atom (1, 0, Bitmap => 16#63F#), 8, [L, R, C, LF, BL, BR, SL, SR, others => None], "a bitmap");
+      Good (QuickTime, Atom (0, 0, Count => 4) & Label (2) & Label (1) & Label (35) & Label (37), 4,
+            [R, L, Front_Wide_Left, Low_Frequency_2, others => None], "labels");
+      Good (QuickTime, Atom (0, 0, Count => 4) & Label (5) & Label (6) & Label (33) & Label (34), 4,
+            [SL, SR, BL, BR, others => None], "surround labels with others behind them");
+      Good (QuickTime, Atom (0, 0, Count => 2) & Label (5) & Label (6), 2, [BL, BR, others => None], "surround labels");
+      Bad (QuickTime, Atom (147, 6), 6, "an unknown tag");
+      Bad (QuickTime, Atom (1, 0, Bitmap => 3), 3, "a bitmap of too few channels");
+      Bad (QuickTime, Atom (0, 0, Count => 3) & Label (1) & Label (2) & Label (3), 2, "labels of other channels");
+
+      Good (ISO, [0, 0, 0, 0, 1, 6] & Zeros (1 .. 8), 6, [C, L, R, BL, BR, LF, others => None], "configuration 6");
+      Good (ISO, [0, 0, 0, 0, 1, 12] & Zeros (1 .. 7) & [1 => 2#1000_0001#], 6,
+            [L, R, SL, SR, BL, BR, others => None], "configuration 12 without centre and low frequencies");
+      Good (ISO, [0, 0, 0, 0, 1, 0, 0, 1, 126, 0, 30, 0, 3, 11, 26, 30], 7,
+            [L, R, None, LF, Surround_Direct_Left, Low_Frequency_2, Top_Side_Left, others => None],
+            "a loudspeaker for each channel");
+      Good (ISO, [1, 0, 0, 0, 16#10#, 6, 6, 0], 6, [C, L, R, BL, BR, LF, others => None], "version 1");
+      Good (ISO, [1, 0, 0, 0, 16#10#, 5, 6, 1] & Zeros (1 .. 7) & [1 => 2#10_0000#], 5,
+            [C, L, R, BL, BR, others => None], "version 1 with a channel left out");
+      Good (ISO, [1, 0, 0, 0, 16#10#, 2, 0, 2, 1, 0], 2, [R, L, others => None], "version 1, each channel");
+      Bad (ISO, [2, 0, 0, 0, 16#10#, 6, 6, 0], 6, "version 2");
+      Bad (ISO, [0, 0, 0, 0, 2, 6] & Zeros (1 .. 8), 6, "objects");
+      Bad (ISO, [0, 0, 0, 0, 1, 99] & Zeros (1 .. 8), 6, "an unknown configuration");
+      Bad (ISO, [1, 0, 0, 0, 16#10#, 6, 6, 2], 6, "another order");
+      for Index in 1 .. 14 loop
+         declare
+            Total : constant array (1 .. 14) of Natural := [1, 2, 3, 4, 5, 6, 8, 0, 3, 4, 7, 8, 24, 8];
+         begin
+            Read (ISO, [1, 0, 0, 0, 16#10#, Byte (Natural'Max (Total (Index), 1)), Byte (Index), 0], Total (Index));
+            Check (Known = (Total (Index) > 0), "configuration" & Index'Image);
+            Check ((for all K in 1 .. Total (Index) => Got (K) /= Unassigned
+                      and then (for all M in 1 .. K - 1 => Got (M) /= Got (K))),
+                   "a loudspeaker of its own for each channel of configuration" & Index'Image);
+         end;
+      end loop;
+      for Tag in 100 .. 150 loop
+         for Channels in 1 .. 21 loop
+            Read (QuickTime, Atom (Tag, Channels), Channels);
+            Check (not Known or else (for all K in 1 .. Channels => Got (K) /= Unassigned
+                                        and then (Tag = 145 or else (for all M in 1 .. K - 1 => Got (M) /= Got (K)))),
+                   "tag" & Tag'Image);
+         end loop;
+      end loop;
+   end Channel_Layouts;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -2030,6 +2310,12 @@ package body Videolib.Testing.Test_Audio is
                         "M32-02 DTS-HD, TrueHD and MLP decode in every container to the samples of the bare stream");
       Register_Routine (T, HD_Seeks'Access,
                         "M32-03 seeks in DTS-HD and TrueHD find the samples of the bare stream in every container");
+      Register_Routine (T, Session_Outputs'Access,
+                        "M32-03 a session gives the channels in the order, or the mix, its options ask for");
+      Register_Routine (T, Channel_Layouts'Access,
+                        "M32-03 the channel layouts of QuickTime and MP4 files name the loudspeakers");
+      Register_Routine (T, Channel_Outputs'Access,
+                        "M32-03 surround sound is put in mask order and mixed down with the gains of ITU-R BS.775");
       Register_Routine (T, Long_Lead_In'Access,
                         "M22-03 seeks give AAC with prediction the packets its decoder needs");
       Register_Routine (T, Refusals'Access,

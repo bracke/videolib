@@ -6,6 +6,7 @@ with Videolib.Pixel_Formats;
 with Videolib.Sources;
 with Videolib.Tracks;
 with Videolib.Internal.Sound_Streams;
+with Videolib.Internal.Speaker_Layouts;
 with Videolib.Internal.Video_Tags;
 with Videolib.Internal.Packet_Bridge;
 
@@ -1500,6 +1501,20 @@ package body Videolib.Internal.Containers.MP4 is
                           elsif Data (First) = 1 then Videolib.Tracks.Progressive else V.Scan);
                --  The second byte: 6 and 9 for the lower field displayed first (QuickTime File Format).
                V.Top_First := Data (First) /= 2 or else Last = First or else Data (First + 1) not in 6 | 9;
+            elsif Kind in "chan" | "chnl" and then Track.Kind = Videolib.Tracks.Audio_Track
+              and then not Track.Audio.Positions_Known
+            then
+               declare
+                  Contents : Byte_Array renames Data (First .. Last);
+               begin
+                  if Kind = "chan" then
+                     Videolib.Internal.Speaker_Layouts.Read_QuickTime
+                       (Contents, Track.Audio.Channels, Track.Audio.Positions, Track.Audio.Positions_Known);
+                  else
+                     Videolib.Internal.Speaker_Layouts.Read_ISO
+                       (Contents, Track.Audio.Channels, Track.Audio.Positions, Track.Audio.Positions_Known);
+                  end if;
+               end;
             elsif Kind = "sinf" then
                Track.Encrypted := True;
             elsif Kind = "wave" and then Depth = 0 then
@@ -2254,6 +2269,7 @@ package body Videolib.Internal.Containers.MP4 is
                      when others => 1_536);
             begin
                S.Lead_In := Tick ((Frames * P.Scale + Rate - 1) / Rate);
+               S.Seldom := Audio_Lead.Starts_Seldom (Track);
                if Track.Codec in MP2 | MP3 then
                   S.Lead := Audio_Lead.Lead_Of
                     (Track.Codec, Rate, Mono => Track.Audio.Channels_Known and then Track.Audio.Channels = 1);
@@ -3002,6 +3018,86 @@ package body Videolib.Internal.Containers.MP4 is
       end loop;
    end First_At;
 
+   --  Whether decoding can start at the packet at Offset (Audio_Lead.Starts).
+   procedure Look (Env : in out Environment; Offset : Byte_Count; Good : out Boolean; Status : out Status_Code) is
+      Head : Byte_Array (0 .. 0);
+   begin
+      Good := False;
+      Read_Exact (Env, Offset, Head, Status);
+      if Status in Cancelled | Timed_Out then
+         return;
+      end if;
+      --  A packet that cannot be read is no place to start at; reading it reports what is wrong.
+      Good := Status = Ok and then Audio_Lead.Starts (Head (0));
+      Work_Budget.Charge (Env.Work, 1, Status);
+   end Look;
+
+   --  Go from sample Found of the tables back to one that decoding can start at. There may be none within reach.
+   procedure Back_To_Start
+     (Env : in out Environment; O : in out Track_State; Found : in out Natural_64; Status : out Status_Code)
+   is
+      C    : Cursor;
+      Good : Boolean;
+   begin
+      Status := Ok;
+      for Steps in Natural_64 range 0 .. Natural_64'Min (Found, Audio_Lead.Max_History) loop
+         Position (Env, O, C, Found - Steps, Status);
+         if Status = Ok then
+            Look (Env, C.Offset, Good, Status);
+         end if;
+         if Status /= Ok then
+            return;
+         elsif Good then
+            Found := Found - Steps;
+            return;
+         end if;
+      end loop;
+   end Back_To_Start;
+
+   --  The same for the next sample of the fragment loaded for track T, which was the one of summary Here, and into the
+   --  fragments before it.
+   procedure Back_In_Fragments
+     (D      : in out MP4_Demuxer;
+      Env    : in out Environment;
+      T      : Positive;
+      Here   : Positive;
+      Status : out Status_Code)
+   is
+      O     : Track_State renames D.Tracks (T).all;
+      Steps : Natural := 0;
+      Good  : Boolean;
+      At_Fragment : Positive := Here;
+      Before      : Natural;
+   begin
+      Status := Ok;
+      loop
+         for K in reverse 1 .. Natural'Min (O.Loaded_Next, Natural (O.Loaded.Length)) loop
+            Look (Env, O.Loaded (K).Offset, Good, Status);
+            Steps := Steps + 1;
+            if Status /= Ok then
+               return;
+            elsif Good then
+               O.Loaded_Next := K;
+               return;
+            end if;
+            exit when Steps > Audio_Lead.Max_History;
+         end loop;
+         Before := 0;
+         for J in D.Summaries.First_Index .. At_Fragment - 1 loop
+            if D.Summaries (J).Track = T then
+               Before := J;
+            end if;
+         end loop;
+         exit when Before = 0 or else Steps > Audio_Lead.Max_History;
+         At_Fragment := Before;
+         Load_Summary (D, Env, T, D.Summaries (Before), Status);
+         if Status /= Ok then
+            return;
+         end if;
+         O.Loaded_Next := Positive'Max (1, Natural (O.Loaded.Length));
+      end loop;
+   end Back_In_Fragments;
+
    overriding procedure Seek
      (D      : in out MP4_Demuxer;
       Env    : in out Environment;
@@ -3199,6 +3295,12 @@ package body Videolib.Internal.Containers.MP4 is
                               Found := 0;
                            end if;
                         end if;
+                        if O.Seldom then
+                           Back_To_Start (Env, O, Found, Status);
+                           if Status /= Ok then
+                              return;
+                           end if;
+                        end if;
                      end;
                   end if;
                end if;
@@ -3235,6 +3337,12 @@ package body Videolib.Internal.Containers.MP4 is
                               exit;
                            end if;
                         end loop;
+                        if O.Seldom then
+                           Back_In_Fragments (D, Env, I, J, Status);
+                           if Status /= Ok then
+                              return;
+                           end if;
+                        end if;
                         exit;
                      end if;
                   end loop;

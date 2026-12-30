@@ -1,5 +1,6 @@
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
+with Audiolib.Descriptions;
 with Videolib.Colour;
 with Videolib.Frames;
 with Videolib.Pixel_Formats;
@@ -93,6 +94,8 @@ package Videolib.Tracks is
    --  @field Codec_Delay Samples to discard at the start, in the track's time base.
    --  @field Padding_Known Whether End_Padding is known.
    --  @field End_Padding Samples to discard at the end, in the track's time base.
+   --  @field Positions_Known Whether the container says which loudspeaker each channel is for (MP4 and QuickTime).
+   --  @field Positions The loudspeakers, for the channels from 1 to Channels.
    type Audio_Description is record
       Rate_Known      : Boolean := False;
       Sample_Rate     : Natural_64 := 0;
@@ -104,6 +107,8 @@ package Videolib.Tracks is
       Codec_Delay     : Tick := 0;
       Padding_Known   : Boolean := False;
       End_Padding     : Tick := 0;
+      Positions_Known : Boolean := False;
+      Positions       : Audiolib.Descriptions.Position_Array := [others => Audiolib.Descriptions.Unassigned];
    end record;
 
    --  A subtitle track's description.

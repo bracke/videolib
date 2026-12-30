@@ -1134,6 +1134,7 @@ package body Videolib.Internal.Containers.Matroska is
       end if;
       State.Usable := Track.Support = Ok;
       State.History := Audio_Lead.History (Track);
+      State.Seldom := Audio_Lead.Starts_Seldom (Track);
       if Track.Codec = WavPack and then Track.Audio.Rate_Known and then Track.Audio.Sample_Rate in 1 .. 768_000 then
          State.Counted_Rate := Positive (Track.Audio.Sample_Rate);
       end if;
@@ -2522,6 +2523,77 @@ package body Videolib.Internal.Containers.Matroska is
          Goal  : Tick;
          Early : Cursor := (Pos => D.First_Cluster, others => <>);
          Best  : Tick := Tick'First;
+
+         --  The blocks looked at for one that decoding can start at.
+         Looked : Natural_64 := 0;
+
+         --  Whether every track whose decoding can start at certain packets only has one from Early to Goal. Laced and
+         --  compressed blocks count as having none, which takes the search further back than needed.
+         function Startable return Boolean is
+            Missing : array (1 .. Natural (D.Tracks.Length)) of Boolean := [others => False];
+            C    : Cursor := Early;
+            H    : Block_Header;
+            Got  : Boolean;
+            Time : Videolib.Timestamps.Timestamp;
+            Head : Byte_Array (0 .. 0);
+         begin
+            for K in Missing'Range loop
+               Missing (K) := K /= Index and then D.Tracks (K).Usable and then D.Tracks (K).Seldom;
+            end loop;
+            while (for some M of Missing => M) loop
+               Looked := Looked + 1;
+               if Looked > Env.Bounds.Max_Seek_Scan_Packets then
+                  return True;
+               end if;
+               Next_Block (D, Env, C, H, Got, Status);
+               if Status /= Ok then
+                  return True;
+               elsif not Got then
+                  return False;
+               end if;
+               if H.Track_Index > 0 and then Missing (H.Track_Index) then
+                  Block_Time (D, Env, C, H, Time, Status);
+                  if Status /= Ok then
+                     return True;
+                  elsif Time.Known and then Time.Value > Goal then
+                     return False;
+                  elsif (H.Flags / 2) mod 4 = 0 and then not D.Tracks (H.Track_Index).Deflated
+                    and then D.Tracks (H.Track_Index).Strip.Is_Empty
+                  then
+                     Read_Exact (Env, H.Data + H.Header_Length, Head, Status);
+                     if Status /= Ok then
+                        return True;
+                     end if;
+                     Missing (H.Track_Index) := not Audio_Lead.Starts (Head (0));
+                  end if;
+               end if;
+            end loop;
+            return True;
+         end Startable;
+
+         --  Early becomes the last known place at or before a time, the first cluster when there is none.
+         procedure Choose (Time : Tick) is
+         begin
+            Early := (Pos => D.First_Cluster, others => <>);
+            Best := Tick'First;
+            if D.Cues_Valid then
+               for Q of D.Cues loop
+                  if Q.Time <= Time and then Q.Time > Best then
+                     Best := Q.Time;
+                     Early := (Pos => Q.Cluster, others => <>);
+                  end if;
+               end loop;
+            elsif not Key_Indexes.Is_Empty (D.Keys) then
+               declare
+                  Key : constant Natural := Key_Indexes.Locate (D.Keys, Time, Key_Indexes.At_Or_Before);
+               begin
+                  if Key > 0 then
+                     Early := Key_Indexes.Point (D.Keys, Key).Where;
+                     Best := Key_Indexes.Point (D.Keys, Key).Time;
+                  end if;
+               end;
+            end if;
+         end Choose;
       begin
          for K in 1 .. Natural (D.Tracks.Length) loop
             if K /= Index and then D.Tracks (K).Usable then
@@ -2532,22 +2604,14 @@ package body Videolib.Internal.Containers.Matroska is
             return;
          end if;
          Goal := Landed.Value - Tick (Need);
-         if D.Cues_Valid then
-            for Q of D.Cues loop
-               if Q.Time <= Goal and then Q.Time > Best then
-                  Best := Q.Time;
-                  Early := (Pos => Q.Cluster, others => <>);
-               end if;
-            end loop;
-         elsif not Key_Indexes.Is_Empty (D.Keys) then
-            declare
-               Key : constant Natural := Key_Indexes.Locate (D.Keys, Goal, Key_Indexes.At_Or_Before);
-            begin
-               if Key > 0 then
-                  Early := Key_Indexes.Point (D.Keys, Key).Where;
-               end if;
-            end;
+         Choose (Goal);
+         while Best > Tick'First and then not Startable loop
+            Choose (Best - 1);
+         end loop;
+         if Status in Cancelled | Timed_Out then
+            return;
          end if;
+         Status := Ok;
          if Early.Pos in 1 .. D.Read.Pos - 1 then
             D.Shown_From := D.Read.Pos;
             D.Read := Early;

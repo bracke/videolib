@@ -4,6 +4,15 @@
 
 ### More audio formats
 
+- Extended HE-AAC (xHE-AAC, ISO/IEC 23003-3) plays in MP4, QuickTime and Matroska: speech and music coding, band
+  replication and stereo. Most of its packets need the ones before them, so a seek goes back to one that needs none.
+  Loudness and dynamic range data are not applied; streams with time warping are refused, and so is the format in
+  transport streams.
+- Surround sound can be had in the order of a WAVE channel mask or mixed down to stereo or mono with the gains of ITU-R
+  BS.775: `Audio_Decoder.Set_Output` and `Session_Options.Audio_Output`. Players play surround sound as stereo; before,
+  its channels went to the output in the codec's order, so that of AAC the centre came from the left.
+- `Audio_Description.Positions` says which loudspeaker each channel is for, from the channel layouts of MP4 (`chnl`) and
+  QuickTime (`chan`) files; PCM and WavPack sound with a channel mask is described by it.
 - HE-AAC and HE-AAC v2 play in full, with the upper frequencies and in stereo, in MP4, QuickTime, Matroska, AVI and MPEG
   streams; before, they were refused or played without them.
 - `Audio_Decoder.Configure` takes the first packet as well: a track whose configuration does not announce HE-AAC is

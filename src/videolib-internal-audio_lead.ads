@@ -10,15 +10,29 @@ with Videolib.Tracks;
 --  container walks back over that many packets; Videolib.Audio decodes them without delivering their samples.
 package Videolib.Internal.Audio_Lead is
 
+   use type Byte;
+
    --  What remains to be walked back over.
    --  @field Packets Whole packets, which are decoded and dropped.
    --  @field Bytes Then packets with this much data together, which the first of the dropped ones may refer to.
    --  @field Overhead The bytes of a packet that are not data: header, checksum and side information.
+   --  @field Start Whether the first packet given must be one that decoding can start at (Starts).
    type Lead is record
       Packets  : Natural := 0;
       Bytes    : Natural := 0;
       Overhead : Natural := 0;
+      Start    : Boolean := False;
    end record;
+
+   --  Whether decoding can start only at certain packets of a track, as in Extended HE-AAC (object type 42).
+   --  @param Track The track.
+   --  @return True when it can; Lead.Start is then to be set.
+   function Starts_Seldom (Track : Videolib.Tracks.Track_Info) return Boolean;
+
+   --  Whether a packet of such a track needs none before it: usacIndependencyFlag, its first bit (ISO/IEC 23003-3).
+   --  @param First The first byte of the packet.
+   --  @return True when decoding can start there.
+   function Starts (First : Byte) return Boolean is (First >= 128);
 
    --  The lead of a codec.
    --  @param Codec The track's codec.
@@ -33,13 +47,14 @@ package Videolib.Internal.Audio_Lead is
      (if Cut then (declare Whole : constant Lead := Lead_Of (Codec, Rate, Mono, History => History);
                    begin (Whole with delta Packets => Whole.Packets + (if Whole.Packets > 0 then 1 else 0)))
       else (case Codec is
-         when AAC | DTS | TrueHD | MLP | Speex | AMR_NB | AMR_WB => (Packets => History, others => 0),
-         when AC3 | EAC3 | MP2 => (Packets => 1, others => 0),
+         when AAC | DTS | TrueHD | MLP | Speex | AMR_NB | AMR_WB => (Packets => History, others => <>),
+         when AC3 | EAC3 | MP2 => (Packets => 1, others => <>),
          --  MPEG-2 frames of Layer III are half as long as those of MPEG-1, and refer back half as far.
          when MP3 =>
-           (if Rate in 1 .. 31_999 then (Packets => 2, Bytes => 255, Overhead => 6 + (if Mono then 9 else 17))
-            else (Packets => 1, Bytes => 511, Overhead => 6 + (if Mono then 17 else 32))),
-         when others => (others => 0)));
+           (if Rate in 1 .. 31_999
+            then (Packets => 2, Bytes => 255, Overhead => 6 + (if Mono then 9 else 17), Start => False)
+            else (Packets => 1, Bytes => 511, Overhead => 6 + (if Mono then 17 else 32), Start => False)),
+         when others => (others => <>)));
 
    --  The AudioSpecificConfig in an "esds" box: the DecoderSpecificInfo of the first elementary stream's decoder
    --  configuration (ISO/IEC 14496-1 section 7.2.6).
@@ -57,16 +72,17 @@ package Videolib.Internal.Audio_Lead is
    --  of TTA and WavPack need no others but are so long, a second and more, that the
    --  one a seek ends in has to be found: 2 brings it.
    --  @param Track The track.
-   --  @return The number of packets: 32 for DTS and for the Low Complexity profile of AAC where it has band
-   --  replication or may have it, 128 for TrueHD and MLP, 25 for Speex, 100 for AMR, 2 for TTA and WavPack, 1 for that
-   --  profile otherwise and for other codecs.
+   --  @return The number of packets: 32 for DTS and for the Low Complexity profile of AAC and Extended HE-AAC where
+   --  they have band replication or may have it, 8 for Extended HE-AAC without it, 128 for TrueHD and MLP, 25 for
+   --  Speex, 100 for AMR, 2 for TTA and WavPack, 1 for that profile otherwise and for other codecs.
    function History (Track : Videolib.Tracks.Track_Info) return Positive;
 
    --  The usual length of a packet of a codec with a History.
    --  @param Track The track: AAC, DTS, TrueHD, MLP, Speex, AMR, TTA or WavPack.
    --  @return Its samples for each channel, counted at the rate of the track: 2048 for AAC with band replication whose
    --  container gives the rate of the output; a DTS frame may be longer or shorter, and a WavPack
-   --  packet, which says how long it is, is never longer but mostly shorter.
+   --  packet, which says how long it is, is never longer but mostly shorter. Extended HE-AAC states its length: 768,
+   --  1024, 2048 or 4096.
    function Packet_Samples (Track : Videolib.Tracks.Track_Info) return Positive;
 
    --  The longest History.
@@ -80,11 +96,13 @@ package Videolib.Internal.Audio_Lead is
    --  Whether another packet is needed.
    --  @param Item The lead.
    --  @return True when it is not yet complete.
-   function Needed (Item : Lead) return Boolean is (Item.Packets > 0 or else Item.Bytes > 0);
+   function Needed (Item : Lead) return Boolean is
+     (Item.Packets > 0 or else Item.Bytes > 0 or else Item.Start);
 
    --  Walk back over one packet.
    --  @param Item The lead.
    --  @param Size The size of the packet in bytes, with its headers.
-   procedure Take (Item : in out Lead; Size : Natural_64) with Pre => Needed (Item);
+   --  @param First The first byte of the packet; only looked at when Item.Start is set.
+   procedure Take (Item : in out Lead; Size : Natural_64; First : Byte := Byte'Last) with Pre => Needed (Item);
 
 end Videolib.Internal.Audio_Lead;

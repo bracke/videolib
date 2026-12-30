@@ -30,7 +30,7 @@ VIDEOLIB_AVC = "disabled"
 `Videolib.Capabilities.Binding_Support (MP4, AVC)` tells an application which build it has: `Verified` with the
 decoder, `Optional` without.
 
-## AAC (LC, Main, SSR, LTP, HE-AAC and HE-AAC v2)
+## AAC (LC, Main, SSR, LTP, HE-AAC, HE-AAC v2 and xHE-AAC)
 
 | Question | Record |
 |---|---|
@@ -39,6 +39,7 @@ decoder, `Optional` without.
 | Patent licence included | **None** |
 | Patents | Secondary sources disagree: some describe those on AAC-LC as expired in the United States, a forum estimate expects the last in 2028, and Via LA's licence pool still lists AAC-LC. Nothing definite was found for Europe. Not checked for any country. The Main, SSR and LTP profiles were not looked up separately |
 | HE-AAC | Decoded by audiolib (its M15), written from the 3GPP source, FFmpeg and FAAD2, read and not copied (owner decision 2026-12-28); its patents have not been examined |
+| xHE-AAC | Decoded by audiolib (its M21), written from ISO's freely available conformance material, FFmpeg and Fraunhofer's published decoder, read and not copied (owner decision 2026-12-28), and compared with ISO's reference waveforms. A format of 2012 with a licensing programme: patents in force must be expected; they have not been examined |
 | Test data | Seven committed samples of this project's own signal, encoded offline; ISO's conformance streams are fetched by audiolib's tests |
 | Owner's approval for distribution | **Open** |
 

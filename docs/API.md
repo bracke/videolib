@@ -177,7 +177,10 @@ playback, `Videolib.Audio.Audio_Decoder` decodes a track's packets from a `Reade
 track's `Track_Info`, then `Decode` each packet; `Decodable` tells beforehand whether a track is accepted. The
 samples lie on the media timeline: the track's CodecDelay and the packets' `Discard_Padding` are removed and
 nothing before time 0 is returned. After a seek call `Reset`, then `Start_At` with the time reached to leave out what a
-long packet holds from before it. Sound output is the application's.
+long packet holds from before it. Channels come in each codec's own order, with their loudspeakers in
+`Description.Positions`; `Set_Output` asks for the order of a WAVE channel mask (`Mask_Order`) or for a mix to stereo or mono
+(`Stereo_Mix`, `Mono_Mix`); `Session_Options.Audio_Output` does the same for `Next_Audio_Samples`. Sound output is the
+application's; `Videolib.Players` plays surround sound as stereo.
 
 ## Subtitles
 

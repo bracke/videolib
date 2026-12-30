@@ -1,6 +1,7 @@
 with Audiolib.Buffers;
 with Audiolib.Descriptions;
 with Audiolib.Diagnostics;
+with Videolib.Audio;
 with Videolib.Filters;
 with Videolib.Frames;
 with Videolib.Limits;
@@ -10,7 +11,6 @@ with Videolib.Readers;
 with Videolib.Subtitles;
 with Videolib.Timestamps;
 private with Ada.Finalization;
-private with Videolib.Audio;
 private with Videolib.Decoders;
 private with Videolib.Seeking;
 
@@ -173,6 +173,8 @@ package Videolib.Playback is
    --  @field Fallback_Rate_Numerator Frames per second numerator used for frames without times; 0 for none.
    --  @field Fallback_Rate_Denominator Its denominator.
    --  @field Audio An audio track whose packets Next_Audio delivers; No_Track for video only (the default).
+   --  @field Audio_Output The channels Next_Audio_Samples gives: all of them in the codec's order (the default), in the
+   --  order of a WAVE channel mask, or a mix to stereo or mono (Videolib.Audio).
    --  @field Audio_Clock The clock policy while audio is delivered.
    --  @field Audio_Stall Nanoseconds without a report after which an audio-master consumer counts as stalled.
    --  @field Decode_Workers The tasks that decode at the same time, the decoding task included (Videolib.Decoders):
@@ -193,6 +195,7 @@ package Videolib.Playback is
       Fallback_Rate_Numerator   : Natural := 0;
       Fallback_Rate_Denominator : Positive := 1;
       Audio                     : Track_Id := No_Track;
+      Audio_Output              : Videolib.Audio.Channel_Output := Videolib.Audio.As_Coded;
       Audio_Clock               : Audio_Clock_Policy := Video_Clock;
       Audio_Stall               : Tick := 250_000_000;
       Decode_Workers            : Positive := 4;

@@ -4,6 +4,7 @@ with Audiolib.Diagnostics;
 with Videolib.Packets;
 with Videolib.Tracks;
 private with Audiolib.Decoders;
+private with Audiolib.Mixing;
 
 package Videolib.Audio is
 
@@ -34,7 +35,21 @@ package Videolib.Audio is
    --  (Unsupported_Codec).
    --  Videolib.Capabilities lists the verified bindings.
    --
+   --  Channels: Decode gives every channel in the codec's own order, which differs from codec to codec (AAC begins with
+   --  the centre). Description says which loudspeaker each one is for, as the codec states it or, where that leaves it
+   --  open as PCM does, the container. Set_Output asks for the order of a WAVE channel mask instead, or for a mix to
+   --  stereo or mono with the gains of Recommendation ITU-R BS.775-4 (Audiolib.Mixing), turned down so far that it
+   --  never leaves the nominal range.
+   --
    --  An Audio_Decoder belongs to one task.
+
+   --  The channels Decode gives.
+   --  @enum As_Coded All of them, in the codec's order.
+   --  @enum Mask_Order All of them, in the order of a WAVE channel mask: front left, front right, centre, low
+   --  frequencies, back left, back right and so on, as Audiolib.Descriptions.Speaker_Position lists them.
+   --  @enum Stereo_Mix Left and right; sound with more channels is mixed down, mono stays mono.
+   --  @enum Mono_Mix One channel.
+   type Channel_Output is (As_Coded, Mask_Order, Stereo_Mix, Mono_Mix);
 
    --  Whether Configure would accept the track.
    --  @param Track An audio track.
@@ -83,7 +98,18 @@ package Videolib.Audio is
    --  @return Its identifier, or No_Track.
    function Track (Item : Audio_Decoder) return Track_Id;
 
-   --  The decoded format: sample rate, channels, sample kind and bits, and speaker positions.
+   --  Choose the channels Decode gives from now on, before or after Configure; a new decoder has As_Coded.
+   --  @param Item The decoder.
+   --  @param Output The channels.
+   procedure Set_Output (Item : in out Audio_Decoder; Output : Channel_Output);
+
+   --  The channels Decode gives.
+   --  @param Item The decoder.
+   --  @return What Set_Output chose last.
+   function Output (Item : Audio_Decoder) return Channel_Output;
+
+   --  The decoded format: sample rate, channels, sample kind and bits, and speaker positions, as Decode gives them
+   --  after Set_Output.
    --  @param Item The decoder; configured.
    --  @return The description of the decoded samples.
    function Description (Item : Audio_Decoder) return Audiolib.Descriptions.Description
@@ -149,6 +175,17 @@ private
       Start_Known   : Boolean := False;
       Start_Time    : Tick := 0;
       Diags         : Audiolib.Diagnostics.Diagnostic_List;
+      Wanted        : Channel_Output := As_Coded;
+      --  The positions the container gives its channels.
+      Given_Known    : Boolean := False;
+      Given_Channels : Audiolib.Channel_Count := 0;
+      Given          : Audiolib.Descriptions.Position_Array := [others => Audiolib.Descriptions.Unassigned];
+      --  All channels in the codec's order, where others are wanted.
+      Coded         : Audiolib.Buffers.Buffer;
    end record;
+
+   --  What Mix_Down is asked for.
+   Targets : constant array (Channel_Output range Stereo_Mix .. Mono_Mix) of Audiolib.Mixing.Mix_Target :=
+     [Stereo_Mix => Audiolib.Mixing.Stereo, Mono_Mix => Audiolib.Mixing.Mono];
 
 end Videolib.Audio;

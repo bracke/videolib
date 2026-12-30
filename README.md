@@ -11,7 +11,7 @@ is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with r
 Motion JPEG, AVC (H.264), MPEG-1, MPEG-2, MPEG-4 Part 2 (Xvid, DivX), H.263 and Microsoft MPEG-4 (DivX 3); GIF animations; Matroska with raw video, Motion JPEG, VP8, VP9, FFV1 and AVI's other codecs; WebM and IVF
 with VP8 and VP9; MP4 with Motion JPEG, VP8, VP9, AVC, MPEG-1, MPEG-2, MPEG-4 Part 2 and H.263 (also 3GP); QuickTime with raw RGB and AVI's other codecs; MPEG transport and
 program streams (`.ts`, `.m2ts`, `.mpg`, `.vob`) and bare picture files with AVC, MPEG-1, MPEG-2 and MPEG-4 Part 2. Audio tracks
-(PCM, A-law, mu-law, ADPCM, FLAC, ALAC, TTA, WavPack, Vorbis, Opus, Speex, AMR, AAC (LC, Main, SSR, LTP, HE-AAC and HE-AAC v2), AC-3, E-AC-3, DTS and DTS-HD (Master Audio, High Resolution, Express), Dolby TrueHD, MLP, MP3, MP2, MP1) are decoded too, and there are RGBA rendering, frame-exact seeking and stepping,
+(PCM, A-law, mu-law, ADPCM, FLAC, ALAC, TTA, WavPack, Vorbis, Opus, Speex, AMR, AAC (LC, Main, SSR, LTP, HE-AAC, HE-AAC v2 and xHE-AAC), AC-3, E-AC-3, DTS and DTS-HD (Master Audio, High Resolution, Express), Dolby TrueHD, MLP, MP3, MP2, MP1) are decoded too, and there are RGBA rendering, frame-exact seeking and stepping,
 thumbnails, headless playback, subtitles and fragmented MP4. Read the patent notes below before you ship AVC, AAC, AC-3 or DTS.
 HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
@@ -66,7 +66,7 @@ HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what 
   (`Videolib.Subtitles`), and hands the packets of a selected audio track, with a caller-driven audio clock,
   to an external audio consumer.
 - Decodes audio tracks through [audiolib](https://github.com/bracke/audiolib) (`Videolib.Audio`,
-  `Playback.Next_Audio_Samples`): PCM, A-law, mu-law, ADPCM, FLAC, ALAC, TTA, WavPack, Vorbis, Opus, Speex, AMR, AAC (LC, Main, SSR, LTP, HE-AAC and HE-AAC v2), AC-3, E-AC-3, DTS and DTS-HD (Master Audio, High Resolution, Express), Dolby TrueHD, MLP, MP3, MP2 and MP1 from Matroska, WebM, AVI, MP4 and QuickTime,
+  `Playback.Next_Audio_Samples`): PCM, A-law, mu-law, ADPCM, FLAC, ALAC, TTA, WavPack, Vorbis, Opus, Speex, AMR, AAC (LC, Main, SSR, LTP, HE-AAC, HE-AAC v2 and xHE-AAC), AC-3, E-AC-3, DTS and DTS-HD (Master Audio, High Resolution, Express), Dolby TrueHD, MLP, MP3, MP2 and MP1 from Matroska, WebM, AVI, MP4 and QuickTime,
   on the media timeline (codec delay and discard padding applied);
   `play_video FILE --audio-wav OUT.wav` decodes while playing and writes the audio as WAV.
 - Plays a video with its sound (`Videolib.Players`): the first audio track is heard through the system's sound

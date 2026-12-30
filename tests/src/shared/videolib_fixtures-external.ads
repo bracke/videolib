@@ -1483,6 +1483,54 @@ package Videolib_Fixtures.External is
      [(new String'("truehd_5.1.raw"), "d03ed3672323390e09cfc186184ae6d3"),
       (new String'("luckynight-partial.mlp"), "b90ae9a7e43cf772b77c930dd9c595cb")];
 
+   --  Conformance streams of ISO/IEC 23003-3 (Extended HE-AAC) and their reference waveforms, NAME.mp4 and NAME.wav,
+   --  with every packet length and the tools for music, speech, band replication and stereo. ISO offers them only as
+   --  one archive of 3.4 GB; fetch_vectors downloads just the parts of it that hold these files.
+   USAC_Archive_URL : constant String :=
+     "https://standards.iso.org/iso-iec/23003/-3/ed-2/en/ISO_IEC_23003-3_2019(E)_Conformance_Sequences.zip";
+   USAC_Directory   : constant String := "usac-conformance";
+
+   USAC_Files : constant Corpus_Files :=
+     [(new String'("Fd_2_c0_WinNfSfb_0x0c.mp4"), "eddb9dc2a1e5728cdafb3a3871957cd8"),
+      (new String'("Fd_2_c0_WinNfSfb_0x0c.wav"), "bf0c0d886d21ee74c2ccd9721de91451"),
+      (new String'("Fd_2_c1_TnsSfbCp_0x0c.mp4"), "5ba1057e5234d597077d3778da9cce7f"),
+      (new String'("Fd_2_c1_TnsSfbCp_0x0c.wav"), "68306d8c16fb2215801a9885d135a523"),
+      (new String'("Lpd_1_c0_Tcx_0x1b.mp4"), "10c3a853cb8c41f716ab374625689544"),
+      (new String'("Lpd_1_c0_Tcx_0x1b.wav"), "291739968b8c578c040ba13d6fc071b9"),
+      (new String'("eSbr_1_c3_Pvc_0x03.mp4"), "b2edbb84ecea78e6971ce6730ae94066"),
+      (new String'("eSbr_1_c3_Pvc_0x03.wav"), "ab12d365d22f814e5d2b9b7be9fb457c"),
+      (new String'("eSbr_1_c4_Htq_0x03.mp4"), "f18d3babc3a1b06579b2c56af54007f1"),
+      (new String'("eSbr_1_c4_Htq_0x03.wav"), "25a98b3f6519f39e1ad5092a36ac0a32"),
+      (new String'("Mps_2_c3_fr1_Sc1_Smg_0x03.mp4"), "ec71254a7e080089abb0665207d98c1c"),
+      (new String'("Mps_2_c3_fr1_Sc1_Smg_0x03.wav"), "a07098a35770d5356e7fd580879f4a80")];
+
+   --  Where the compressed data of a file are in an archive.
+   --  @field First Their offset.
+   --  @field Packed Their size.
+   --  @field Size The size of the file.
+   type Archive_Place is record
+      First  : Long_Long_Integer;
+      Packed : Positive;
+      Size   : Positive;
+   end record;
+
+   type Archive_Places is array (Positive range <>) of Archive_Place;
+
+   --  The places of USAC_Files.
+   USAC_Places : constant Archive_Places :=
+     [(47_266_716, 61_399, 123_178),
+      (1_412_432_183, 1_212_529, 1_323_050),
+      (71_853_091, 97_972, 244_639),
+      (2_120_749_860, 1_254_257, 1_323_050),
+      (88_438_860, 72_734, 155_909),
+      (2_644_836_918, 1_649_403, 1_935_017),
+      (13_954_852, 3_931, 18_048),
+      (332_949_294, 596_992, 764_712),
+      (14_424_864, 122_319, 123_693),
+      (351_717_687, 2_056_139, 2_160_168),
+      (109_340_252, 59_979, 63_203),
+      (3_305_064_366, 4_158_177, 4_320_184)];
+
    --  Check one file of a corpus.
    --  @param Directory The directory holding the file.
    --  @param File The expected file.

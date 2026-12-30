@@ -163,6 +163,9 @@ package body Videolib.Audio is
       end if;
       Item.Delay_Ns := Item.Delay_Ns + Tick ((Wide (Item.Latency) * Second + Wide (Item.Rate) / 2) / Wide (Item.Rate));
       Item.Track := Track.Id;
+      Item.Given_Known := Track.Audio.Positions_Known and then Track.Audio.Channels in Audiolib.Channel_Count;
+      Item.Given_Channels := (if Item.Given_Known then Track.Audio.Channels else 0);
+      Item.Given := Track.Audio.Positions;
       Item.Anchor_Ns := 0;
       Item.Anchor_Frames := 0;
       Item.Continuing := False;
@@ -179,8 +182,50 @@ package body Videolib.Audio is
 
    function Track (Item : Audio_Decoder) return Track_Id is (Item.Track);
 
+   procedure Set_Output (Item : in out Audio_Decoder; Output : Channel_Output) is
+   begin
+      Item.Wanted := Output;
+   end Set_Output;
+
+   function Output (Item : Audio_Decoder) return Channel_Output is (Item.Wanted);
+
+   --  The positions of the coded channels: the codec's, or where it has none the container's.
+   function Positions (Item : Audio_Decoder) return Audiolib.Descriptions.Position_Array is
+      use type Audiolib.Descriptions.Speaker_Position;
+      Coded : constant Audiolib.Descriptions.Description := Item.Core.Description;
+   begin
+      return
+        (if Item.Given_Known and then Coded.Channels = Item.Given_Channels
+           and then (for all K in 1 .. Coded.Channels => Coded.Positions (K) = Audiolib.Descriptions.Unassigned)
+         then Item.Given else Coded.Positions);
+   end Positions;
+
    function Description (Item : Audio_Decoder) return Audiolib.Descriptions.Description is
-     (Item.Core.Description);
+      use Audiolib.Descriptions;
+      Coded  : constant Audiolib.Descriptions.Description :=
+        (Item.Core.Description with delta Positions => Positions (Item));
+      Result : Audiolib.Descriptions.Description := Coded;
+   begin
+      case Item.Wanted is
+         when As_Coded =>
+            null;
+         when Mask_Order =>
+            declare
+               Places : constant Audiolib.Mixing.Channel_Order :=
+                 Audiolib.Mixing.Order (Coded.Positions, Coded.Channels);
+            begin
+               for K in 1 .. Coded.Channels loop
+                  Result.Positions (K) := Coded.Positions (Places (K));
+               end loop;
+            end;
+         when Stereo_Mix | Mono_Mix =>
+            Result.Channels := Audiolib.Mixing.Mixed_Channels (Coded.Channels, Targets (Item.Wanted));
+            if Result.Channels < Coded.Channels then
+               Result.Positions := Default_Positions (Result.Channels);
+            end if;
+      end case;
+      return Result;
+   end Description;
 
    --  Keep Count frames of Samples from frame First.
    procedure Keep (Samples : in out Audiolib.Buffers.Buffer; First, Count : Natural) is
@@ -209,7 +254,8 @@ package body Videolib.Audio is
       Samples.Set_Frames (Count);
    end Keep;
 
-   procedure Decode
+   --  Decode a packet to all channels in the codec's order.
+   procedure Decode_All
      (Item    : in out Audio_Decoder;
       Packet  : Videolib.Packets.Packet;
       Samples : in out Audiolib.Buffers.Buffer;
@@ -378,6 +424,38 @@ package body Videolib.Audio is
       Back := Natural'Min (Back, Total - Front);
       Keep (Samples, Front, Total - Front - Back);
       Start := Tick (Wide'Max (0, Time_Of (Begin_Frame + Wide (Front))));
+   end Decode_All;
+
+   procedure Decode
+     (Item    : in out Audio_Decoder;
+      Packet  : Videolib.Packets.Packet;
+      Samples : in out Audiolib.Buffers.Buffer;
+      Start   : out Tick;
+      Status  : out Status_Code)
+   is
+      Result : Audiolib.Status_Code;
+   begin
+      if Item.Wanted = As_Coded then
+         Decode_All (Item, Packet, Samples, Start, Status);
+         return;
+      end if;
+      Decode_All (Item, Packet, Item.Coded, Start, Status);
+      if Status /= Ok then
+         Samples.Clear;
+         return;
+      end if;
+      declare
+         Places : constant Audiolib.Descriptions.Position_Array := Positions (Item);
+      begin
+         if Item.Wanted = Mask_Order then
+            Audiolib.Mixing.Arrange
+              (Item.Coded, Audiolib.Mixing.Order (Places, Item.Coded.Channels), Samples, Result);
+         else
+            Audiolib.Mixing.Mix_Down
+              (Item.Coded, Places, Targets (Item.Wanted), Audiolib.Mixing.Safe, Samples, Result);
+         end if;
+      end;
+      Status := To_Status (Result);
    end Decode;
 
    procedure Reset (Item : in out Audio_Decoder) is

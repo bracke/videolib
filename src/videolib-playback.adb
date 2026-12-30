@@ -1953,6 +1953,7 @@ package body Videolib.Playback is
                   return;
                end if;
                Item.Audio_Dec.Configure (T, Packet, Status);
+               Item.Audio_Dec.Set_Output (Item.Options.Audio_Output);
                if Status /= Ok then
                   return;
                end if;

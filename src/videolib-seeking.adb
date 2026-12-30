@@ -125,10 +125,11 @@ package body Videolib.Seeking is
       for T of Videolib.Readers.Inspect (Reader).Tracks loop
          if T.Kind in Videolib.Tracks.Audio_Track then
             Leads.Append
-              (Track_Lead'(T.Id, Lead.Lead_Of (T.Codec, (if T.Audio.Rate_Known then T.Audio.Sample_Rate else 0),
+              (Track_Lead'(T.Id, (Lead.Lead_Of (T.Codec, (if T.Audio.Rate_Known then T.Audio.Sample_Rate else 0),
                                                Mono => T.Audio.Channels_Known and then T.Audio.Channels = 1,
                                                Cut  => Ada.Strings.Unbounded.Index (T.Codec_Tag, "wFormatTag") = 1,
-                                               History => Lead.History (T)),
+                                               History => Lead.History (T))
+                                  with delta Start => Lead.Starts_Seldom (T)),
                            Delay_End => (if T.Audio.Delay_Known then T.Audio.Codec_Delay else 0),
                            At_Start  => False));
          end if;
@@ -145,7 +146,9 @@ package body Videolib.Seeking is
                for L of Leads loop
                   if L.Track = Track and then (Lead.Needed (L.Left) or else L.At_Start) then
                      if Lead.Needed (L.Left) then
-                        Lead.Take (L.Left, Natural_64 (Videolib.Packets.Size (P)));
+                        Lead.Take (L.Left, Natural_64 (Videolib.Packets.Size (P)),
+                                   First => (if Videolib.Packets.Size (P) > 0
+                                             then Videolib.Packets.Payload (P) (1) else 0));
                      end if;
                      L.At_Start := Videolib.Packets.Info (P).PTS.Known
                        and then Videolib.Packets.Info (P).PTS.Value <= L.Delay_End;

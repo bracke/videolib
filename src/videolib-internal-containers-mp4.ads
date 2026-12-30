@@ -174,6 +174,7 @@ package Videolib.Internal.Containers.MP4 is
       --  overlap. For MPEG audio, Lead tells it exactly, and Lead_In is what a movie fragment uses.
       Lead_In     : Tick := 0;
       Lead        : Audio_Lead.Lead;
+      Seldom      : Boolean := False;  --  Audio_Lead.Starts_Seldom
       Framing     : Videolib.Packets.Payload_Framing := Videolib.Packets.Unframed;
       Next        : Cursor;
       --  Movie fragments.

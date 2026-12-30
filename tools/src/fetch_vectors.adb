@@ -1,10 +1,13 @@
 with Ada.Command_Line;
 with Ada.Directories;
+with Ada.Streams.Stream_IO;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with Ada.Unchecked_Deallocation;
 with Project_Tools.Processes;
 with Videolib_Fixtures.External;
 with Videolib_Tool_Support;
+with Zlib;
 
 --  Fetch the external conformance corpora at their pinned commits (docs/TESTING.md).
 --
@@ -12,7 +15,8 @@ with Videolib_Tool_Support;
 --
 --  Clones the VP8 corpus with git into tests/fixtures/external (a directory git ignores), without line-end
 --  conversion (the digests are of the committed bytes), and checks out the pinned commit; downloads each VP9,
---  MP4 and AVC conformance file that is missing or differs with curl. Every file is then verified against the
+--  MP4 and AVC conformance file that is missing or differs with curl, those of Extended HE-AAC as parts of
+--  an archive. Every file is then verified against the
 --  digests in Videolib_Fixtures.External. A git corpus already present is only verified.
 --  --verify never fetches. The exit status is nonzero when a corpus cannot be fetched or a file is missing or differs.
 procedure Fetch_Vectors is
@@ -135,6 +139,104 @@ procedure Fetch_Vectors is
          end if;
       end;
    end Downloaded_Corpus;
+
+   --  Take the missing files of the Extended HE-AAC corpus out of ISO's archive, downloading their parts of it at the
+   --  same time, and verify them.
+   procedure Unified_Files is
+      Target : constant String := Base & "/" & External.USAC_Directory;
+      Items  : Processes.Argument_Vectors.Vector;
+
+      function Image (Value : Long_Long_Integer) return String is (Videolib_Tool_Support.Image (Value));
+
+      --  The compressed data of file K.
+      function Part (K : Positive) return String is ("part" & Image (Long_Long_Integer (K)) & ".tmp");
+
+      procedure Unpack (K : Positive) is
+         use Ada.Streams.Stream_IO;
+         use type Ada.Streams.Stream_Element_Offset;
+         use type Zlib.Status_Code;
+         --  Megabytes, too much for the stack.
+         type Bytes_Access is access Ada.Streams.Stream_Element_Array;
+         type Input_Access is access Zlib.Byte_Array;
+         procedure Free is new Ada.Unchecked_Deallocation (Ada.Streams.Stream_Element_Array, Bytes_Access);
+         procedure Free is new Ada.Unchecked_Deallocation (Zlib.Byte_Array, Input_Access);
+         File   : File_Type;
+         Packed : Bytes_Access := new Ada.Streams.Stream_Element_Array
+                    (1 .. Ada.Streams.Stream_Element_Offset (External.USAC_Places (K).Packed));
+         Input  : Input_Access := new Zlib.Byte_Array (1 .. External.USAC_Places (K).Packed);
+         Last   : Ada.Streams.Stream_Element_Offset;
+         Code   : Zlib.Status_Code;
+      begin
+         Open (File, In_File, Target & "/" & Part (K));
+         Read (File, Packed.all, Last);
+         Close (File);
+         for I in 1 .. Natural (Last) loop
+            Input (I) := Zlib.Byte (Packed (Ada.Streams.Stream_Element_Offset (I)));
+         end loop;
+         Free (Packed);
+         declare
+            Data : constant Zlib.Byte_Array :=
+              Zlib.Inflate_Limited
+                (Input (1 .. Natural (Last)), Zlib.Raw_Deflate, External.USAC_Places (K).Size, Code);
+            Copy : Bytes_Access;
+         begin
+            Free (Input);
+            if Code /= Zlib.Ok then
+               Ada.Text_IO.Put_Line ("fetch_vectors: could not unpack " & External.USAC_Files (K).Name.all);
+               return;
+            end if;
+            Copy := new Ada.Streams.Stream_Element_Array (1 .. Data'Length);
+            for I in Copy'Range loop
+               Copy (I) := Ada.Streams.Stream_Element (Data (Data'First + Natural (I) - 1));
+            end loop;
+            Create (File, Out_File, Target & "/" & External.USAC_Files (K).Name.all);
+            Write (File, Copy.all);
+            Close (File);
+            Free (Copy);
+         end;
+      end Unpack;
+   begin
+      if Verify then
+         return;
+      end if;
+      Ada.Directories.Create_Path (Target);
+      Items.Append (A ("--parallel"));
+      for K in External.USAC_Files'Range loop
+         if not External.Matches (Target, External.USAC_Files (K)) then
+            if Natural (Items.Length) > 1 then
+               Items.Append (A ("--next"));
+            end if;
+            for Text of Processes.Argument_Items'
+                          [A ("--fail"), A ("--silent"), A ("--show-error"), A ("--location"), A ("--retry"), A ("3"),
+                           A ("--range"), A (Image (External.USAC_Places (K).First) & "-"
+                                             & Image (External.USAC_Places (K).First
+                                                      + Long_Long_Integer (External.USAC_Places (K).Packed) - 1)),
+                           A ("--output"), A (Part (K)), A (External.USAC_Archive_URL)]
+            loop
+               Items.Append (Text);
+            end loop;
+         end if;
+      end loop;
+      if Natural (Items.Length) > 1
+        and then Processes.Run_Status ("download Extended HE-AAC conformance files", Target,
+                                       Processes.Locate_Command ("curl"), Items) /= 0
+      then
+         Ada.Text_IO.Put_Line ("fetch_vectors: could not fetch every Extended HE-AAC file");
+      end if;
+      for K in External.USAC_Files'Range loop
+         if Ada.Directories.Exists (Target & "/" & Part (K)) then
+            Unpack (K);
+            Ada.Directories.Delete_File (Target & "/" & Part (K));
+         end if;
+      end loop;
+      for K in External.USAC_Files'Range loop
+         if not External.Matches (Target, External.USAC_Files (K)) then
+            --  Not to be asked for on its own, which the archive does not offer.
+            Ada.Text_IO.Put_Line ("fetch_vectors: " & External.USAC_Files (K).Name.all & " is missing or differs");
+            Failures := Failures + 1;
+         end if;
+      end loop;
+   end Unified_Files;
 begin
    Corpus (External.VP8_Directory, External.VP8_Repository, External.VP8_Commit, External.VP8_Files);
    Downloaded_Corpus (External.VP9_Directory, External.VP9_Base_URL, External.VP9_Files);
@@ -151,6 +253,10 @@ begin
    Downloaded_Corpus (External.DTS_Directory, External.DTS_Base_URL, External.DTS_Files);
    Downloaded_Corpus (External.DTS_Directory, External.DTS_HD_Base_URL, External.DTS_HD_Files);
    Downloaded_Corpus (External.MLP_Directory, External.MLP_Base_URL, External.MLP_Files);
+   Unified_Files;
+   if Verify then
+      Downloaded_Corpus (External.USAC_Directory, "", External.USAC_Files);
+   end if;
    if Failures > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    end if;

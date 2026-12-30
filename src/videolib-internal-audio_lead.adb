@@ -2,7 +2,6 @@ with Ada.Strings.Unbounded;
 
 package body Videolib.Internal.Audio_Lead is
 
-   use type Byte;
    use type Byte_Offset;
 
    --  How a Speex header starts.
@@ -91,6 +90,33 @@ package body Videolib.Internal.Audio_Lead is
               when 5 => 32_000, when 6 => 24_000, when 7 => 22_050, when 8 => 16_000, when 9 => 12_000,
               when 10 => 11_025, when 11 => 8_000, when 12 => 7_350, when others => 0));
 
+   --  The first Count bits of Data from bit Skip on; 0 when they are not all there.
+   function Field (Data : Byte_Array; Skip, Count : Natural) return Natural is
+      Result : Natural := 0;
+   begin
+      if Skip + Count > 8 * Data'Length then
+         return 0;
+      end if;
+      for K in Skip .. Skip + Count - 1 loop
+         Result := 2 * Result + Natural (Data (Data'First + Byte_Offset (K / 8))) / 2 ** (7 - K mod 8) mod 2;
+      end loop;
+      return Result;
+   end Field;
+
+   --  Whether an AudioSpecificConfig is one of Extended HE-AAC: the escape 31, then 42 - 32.
+   function Is_Unified (Setup : Byte_Array) return Boolean is (Field (Setup, 0, 11) = 31 * 64 + 10);
+
+   --  coreSbrFrameLengthIndex of such a configuration: behind the rate and channels of the AudioSpecificConfig and
+   --  the rate of the UsacConfig, each rate 24 bits longer when it is written out.
+   function Length_Index (Setup : Byte_Array) return Natural is
+      Rate_At : constant Natural := 11 + 4 + (if Field (Setup, 11, 4) = 15 then 24 else 0) + 4;
+   begin
+      return Field (Setup, Rate_At + 5 + (if Field (Setup, Rate_At, 5) = 31 then 24 else 0), 3);
+   end Length_Index;
+
+   function Starts_Seldom (Track : Videolib.Tracks.Track_Info) return Boolean is
+     (Track.Codec = AAC and then Is_Unified (Setup_Of (Track)));
+
    --  Whether a track of the Low Complexity profile has band replication, or may have it without saying so: that is
    --  usual up to 24 kHz only.
    function Replicates (Track : Videolib.Tracks.Track_Info; Setup : Byte_Array) return Boolean is
@@ -153,8 +179,13 @@ package body Videolib.Internal.Audio_Lead is
          end;
       end if;
       declare
-         Rate : constant Natural_64 := Coded_Rate (Setup_Of (Track));
+         Setup : constant Byte_Array := Setup_Of (Track);
+         Rate  : constant Natural_64 := Coded_Rate (Setup);
       begin
+         if Is_Unified (Setup) then
+            return (case Length_Index (Setup) is
+                       when 0 => 768, when 1 => 1_024, when 2 | 3 => 2_048, when others => 4_096);
+         end if;
          --  A track timed by the rate of its output counts two samples for each coded one.
          return (if Track.Audio.Rate_Known and then Rate > 0 and then Track.Audio.Sample_Rate >= 2 * Rate then 2_048
                  else 1_024);
@@ -170,6 +201,7 @@ package body Videolib.Internal.Audio_Lead is
       DTS_Lead   : constant := 32;
       Units_Lead : constant := 128;
       Replicated : constant := 32;
+      Unified    : constant := 8;
       Speex_Lead : constant := 25;
       AMR_Lead   : constant := 100;
    begin
@@ -195,6 +227,9 @@ package body Videolib.Internal.Audio_Lead is
       declare
          Setup : constant Byte_Array := Setup_Of (Track);
       begin
+         if Is_Unified (Setup) then
+            return (if Length_Index (Setup) >= 2 then Replicated else Unified);
+         end if;
          --  By the object type that starts an AudioSpecificConfig: 1 is Main, 3 Scalable Sampling Rate, 4 Long Term
          --  Prediction.
          return
@@ -206,15 +241,18 @@ package body Videolib.Internal.Audio_Lead is
       end;
    end History;
 
-   procedure Take (Item : in out Lead; Size : Natural_64) is
+   procedure Take (Item : in out Lead; Size : Natural_64; First : Byte := Byte'Last) is
       --  At least 1, so that the walk ends.
       Data : constant Natural_64 :=
         (if Size > Natural_64 (Item.Overhead) then Size - Natural_64 (Item.Overhead) else 1);
    begin
       if Item.Packets > 0 then
          Item.Packets := Item.Packets - 1;
-      else
+      elsif Item.Bytes > 0 then
          Item.Bytes := (if Data >= Natural_64 (Item.Bytes) then 0 else Item.Bytes - Natural (Data));
+      end if;
+      if Item.Packets = 0 and then Item.Bytes = 0 and then Starts (First) then
+         Item.Start := False;
       end if;
    end Take;
 

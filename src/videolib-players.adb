@@ -4,6 +4,7 @@ with Audiolib;
 with Audiolib.Buffers;
 with Audiolib.Descriptions;
 with Audiolib.Playback;
+with Videolib.Audio;
 with Videolib.Playback;
 with Videolib.Readers;
 with Videolib.Seeking;
@@ -129,6 +130,7 @@ package body Videolib.Players is
 
    task body Runner is
       Time    : aliased Task_Clock;
+      Choices : Videolib.Playback.Session_Options := Videolib.Playback.Default_Options;
       Session : Videolib.Playback.Session;
       Sound   : Audiolib.Playback.Output;
       Samples : Audiolib.Buffers.Buffer;
@@ -395,13 +397,16 @@ package body Videolib.Players is
       or
          terminate;
       end select;
+      --  The sound output takes channels without their positions, so what it gets is stereo.
+      Choices.Filters := Mine.Filters;
+      Choices.Audio_Output := Videolib.Audio.Stereo_Mix;
       if Mine.Data = null then
          Videolib.Playback.Open_File
-           (Session, To_String (Mine.Path), Status, Options => (Filters => Mine.Filters, others => <>),
+           (Session, To_String (Mine.Path), Status, Options => Choices,
             Bounds => Mine.Bounds, Time => Time'Unchecked_Access);
       else
          Videolib.Playback.Open_Memory (Session, Mine.Data.all, Status,
-                                        Options => (Filters => Mine.Filters, others => <>), Bounds => Mine.Bounds,
+                                        Options => Choices, Bounds => Mine.Bounds,
                                         Time => Time'Unchecked_Access);
       end if;
       Free (Mine.Data);
