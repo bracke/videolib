@@ -4,12 +4,12 @@ Native Ada 2022 library for reading, inspecting, demultiplexing and decoding vid
 counterpart of [imagelib](https://github.com/bracke/imagelib): read-only, bounded, with explicit statuses
 and diagnostics, and no foreign code at all — no C, no bindings, no platform decoders, no subprocesses.
 
-**Status: 0.1.0-dev (milestones M0–M18, M22–M26 and M31–M33 of
+**Status: 0.1.0-dev (milestones M0–M18, M22–M27 and M31–M33 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video; AVI with raw video,
-Motion JPEG, AVC (H.264), MPEG-1, MPEG-2, MPEG-4 Part 2 (Xvid, DivX), H.263 and Microsoft MPEG-4 (DivX 3); GIF animations; Matroska with raw video, Motion JPEG, VP8, VP9, FFV1 and AVI's other codecs; WebM and IVF
-with VP8 and VP9; MP4 with Motion JPEG, VP8, VP9, AVC, MPEG-1, MPEG-2, MPEG-4 Part 2 and H.263 (also 3GP); QuickTime with raw RGB and AVI's other codecs; MPEG transport and
+Motion JPEG, FFV1, AVC (H.264), MPEG-1, MPEG-2, MPEG-4 Part 2 (Xvid, DivX), H.263 and Microsoft MPEG-4 (DivX 3); GIF animations; Matroska with raw video, Motion JPEG, VP8, VP9, FFV1 and AVI's other codecs; WebM and IVF
+with VP8 and VP9; MP4 with Motion JPEG, FFV1, VP8, VP9, AVC, MPEG-1, MPEG-2, MPEG-4 Part 2 and H.263 (also 3GP); QuickTime with raw RGB and AVI's other codecs; MPEG transport and
 program streams (`.ts`, `.m2ts`, `.mpg`, `.vob`) and bare picture files with AVC, MPEG-1, MPEG-2 and MPEG-4 Part 2. Audio tracks
 (PCM, A-law, mu-law, ADPCM, FLAC, ALAC, TTA, WavPack, Vorbis, Opus, Speex, AMR, AAC (LC, Main, SSR, LTP, HE-AAC, HE-AAC v2 and xHE-AAC), AC-3, E-AC-3, DTS and DTS-HD (Master Audio, High Resolution, Express), Dolby TrueHD, MLP, MP3, MP2, MP1) are decoded too, and there are RGBA rendering, frame-exact seeking and stepping,
 thumbnails, headless playback, subtitles and fragmented MP4. Read the patent notes below before you ship AVC, AAC, AC-3 or DTS.
@@ -54,8 +54,8 @@ HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what 
 - Decodes progressive and interlaced AVC (H.264), 8 to 14 bits, gray, 4:2:0, 4:2:2, 4:4:4 or RGB, also lossless, of
   the Baseline, Main, Extended and High profiles up to High 4:4:4 from MP4, QuickTime, Matroska
   and AVI, bit-exact on 187 ITU-T conformance streams. Interlaced frames keep both fields; `Videolib.Filters` deinterlaces them, players and thumbnails by default.
-- Decodes FFV1 version 3 (RFC 9043) from Matroska: 8-bit YCbCr 4:2:0, 4:2:2, 4:4:4, gray and RGB, Golomb-Rice
-  and range coding with default or custom state tables, coded initial states, slices with CRCs and dependent
+- Decodes FFV1 (RFC 9043, versions 0, 1 and 3) from Matroska, AVI, MP4 and QuickTime: YCbCr, gray and RGB of 8 to
+  16 bits, with or without alpha, Golomb-Rice and range coding with default or custom state tables, coded initial states, slices with CRCs and dependent
   frames, lossless and exact on an offline oracle's files.
 - Plays video (`Videolib.Playback`) on a monotonic or caller clock, synchronously or with a worker task that
   decodes ahead: rates, pause, seek, steps, track switching, explicit looping and events (`examples/play_video`).

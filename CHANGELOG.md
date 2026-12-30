@@ -2,6 +2,16 @@
 
 ## 0.1.0-dev (unreleased)
 
+### FFV1 completed
+
+- FFV1 of versions 0 and 1, of 9 to 16 bits a sample, with an alpha plane and with any chroma subsampling decodes, and
+  FFV1 plays from AVI, MP4 and QuickTime files as from Matroska. Version 4 is refused until it is published as a standard.
+- New planar formats: `Gray_Alpha_8`, `Gray_Alpha_16`, `YUV411_8`, `YUV410_8`, `YUVA420_8` to `YUVA444_16`, `GBR_16`,
+  `GBRA_8` and `GBRA_16`, which are rendered, with their alpha, and filtered. Code with a `case` over `Pixel_Format`
+  without `others` has to name them; `Is_Alpha` and `Is_Chroma` tell what a plane holds.
+- In FFV1 pictures of some odd sizes cut into slices, the last chroma column or row is in no slice; it now repeats its
+  neighbour, where it was zero or left from an earlier picture.
+
 ### Graphics card
 
 - H.264 can be decoded and pictures rendered on the graphics card through the system's Vulkan library: `Card` in

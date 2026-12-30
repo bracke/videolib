@@ -288,6 +288,7 @@ package body Videolib.Testing.Test_Interop is
    Required : constant array (Positive range <>) of Binding :=
      [(Y4M, Raw_Video), (IVF, VP8), (IVF, VP9), (AVI, Raw_Video), (AVI, MJPEG), (GIF, GIF_Animation),
       (Matroska, VP8), (Matroska, VP9), (Matroska, FFV1), (Matroska, MJPEG), (WebM, VP8), (WebM, VP9),
+      (AVI, FFV1), (MP4, FFV1), (QuickTime, FFV1),
       (MP4, MJPEG), (QuickTime, MJPEG), (Matroska, MPEG1_Video), (Matroska, MPEG2_Video), (AVI, MPEG1_Video),
       (AVI, MPEG2_Video), (QuickTime, MPEG1_Video), (QuickTime, MPEG2_Video)];
 
@@ -358,7 +359,13 @@ package body Videolib.Testing.Test_Interop is
    function Independent (B : Binding) return Boolean is
      ((for some Item of Interop.Cases => Kind_Of (Item.Box) = B.Kind and then Codec_Of (Item.Kind) = B.Codec)
       or else (for some Item of Videolib_Fixtures.Audio_Interop.Cases => Audio_Binding (Item) = B)
-      or else (B = (Matroska, FFV1) and then Videolib_Fixtures.FFV1.Cases'Length > 0)
+      or else (B.Codec = FFV1
+               and then (for some Item of Videolib_Fixtures.FFV1.Cases =>
+                           B.Kind = (case Item.Inside is
+                                        when Videolib_Fixtures.FFV1.Matroska => Matroska,
+                                        when Videolib_Fixtures.FFV1.AVI => AVI,
+                                        when Videolib_Fixtures.FFV1.QuickTime => QuickTime,
+                                        when Videolib_Fixtures.FFV1.MP4 => MP4)))
       or else (B = (IVF, VP8) and then Videolib_Fixtures.External.VP8_Files'Length > 0)
       or else (B = (IVF, VP9) and then Videolib_Fixtures.External.VP9_Files'Length > 0)
       or else (B = (AVI, MS_MPEG4_V1) and then Videolib_Fixtures.External.Microsoft_Files'Length > 0));

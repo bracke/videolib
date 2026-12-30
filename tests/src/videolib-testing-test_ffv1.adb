@@ -110,34 +110,78 @@ package body Videolib.Testing.Test_FFV1 is
       raise Program_Error with "no oracle case " & Prefix;
    end Find;
 
-   function Expected_Format (Kind : Oracle.Layout) return Pixel_Format is
-     (case Kind is
-         when Oracle.YUV420 => YUV420_8,
-         when Oracle.YUV422 => YUV422_8,
-         when Oracle.YUV444 => YUV444_8,
-         when Oracle.Gray   => Gray_8,
-         when others        => GBR_8);
+   --  The format a layout is delivered in, by the rule of docs/SPECIFICATION.md: that of its subsampling, or the next
+   --  finer one there is.
+   function Expected_Format (Kind : Oracle.Shape) return Pixel_Format is
+      use type Oracle.Colour_Model;
+      Deep : constant Boolean := Kind.Bits > 8;
+   begin
+      case Kind.Model is
+         when Oracle.Luma_Only =>
+            return (if Kind.Alpha then (if Deep then Gray_Alpha_16 else Gray_Alpha_8)
+                    else (if Deep then Gray_16 else Gray_8));
+         when Oracle.RCT =>
+            return (if Kind.Alpha then (if Deep then GBRA_16 else GBRA_8) else (if Deep then GBR_16 else GBR_8));
+         when Oracle.YCbCr =>
+            if Kind.Alpha then
+               return (if Kind.Log2_H = 0 then (if Deep then YUVA444_16 else YUVA444_8)
+                       elsif Kind.Log2_V = 0 then (if Deep then YUVA422_16 else YUVA422_8)
+                       else (if Deep then YUVA420_16 else YUVA420_8));
+            elsif Kind.Log2_H >= 2 and then not Deep and then Kind.Log2_V /= 1 then
+               return (if Kind.Log2_V = 0 then YUV411_8 else YUV410_8);
+            elsif Kind.Log2_H = 0 then
+               return (if Kind.Log2_V = 0 then (if Deep then YUV444_16 else YUV444_8)
+                       else (if Deep then YUV440_16 else YUV440_8));
+            else
+               return (if Kind.Log2_V = 0 then (if Deep then YUV422_16 else YUV422_8)
+                       else (if Deep then YUV420_16 else YUV420_8));
+            end if;
+      end case;
+   end Expected_Format;
 
    --  Whether every sample of F equals the formula of frame Index; the first difference is reported.
-   function Exact (F : Frames.Frame; Item : Oracle.Case_Info; Index : Natural; Label : String) return Boolean is
+   function Exact
+     (F : Frames.Frame; Kind : Oracle.Shape; Width, Height : Positive; Index : Natural; Label : String;
+      Halved : Boolean := False) return Boolean
+   is
       Info : constant Frames.Frame_Info := Frames.Info (F);
+
+      --  With the picture halved into slices, RFC 9043 sections 4.7 and 4.8 leave the last chroma column or row
+      --  uncoded when the second half starts between two chroma samples; it then repeats the one before.
+      function Last_Coded (Size : Positive; Shift : Natural) return Natural is
+         Unit  : constant Positive := 2 ** Shift;
+         Start : constant Natural := (if Halved then Size / 2 else 0);
+      begin
+         return Start / Unit + (Size - Start + Unit - 1) / Unit - 1;
+      end Last_Coded;
    begin
-      if Info.Layout.Format /= Expected_Format (Item.Kind) or else Info.Visible_Width /= Item.Width
-        or else Info.Visible_Height /= Item.Height
+      if Info.Layout.Format /= Expected_Format (Kind) or else Info.Layout.Bit_Depth /= Kind.Bits
+        or else Info.Visible_Width /= Width or else Info.Visible_Height /= Height
       then
-         Check (False, Label & ": format or size " & Info.Layout.Format'Image);
+         Check (False, Label & ": format or size " & Info.Layout.Format'Image & Info.Layout.Bit_Depth'Image);
          return False;
       end if;
       for P in 1 .. Plane_Count (Info.Layout.Format) loop
          declare
-            Plane : constant Positive := Positive (P);
+            Plane  : constant Positive := Positive (P);
+            Chroma : constant Boolean := Is_Chroma (Info.Layout.Format, P);
+            --  How often a coded chroma sample is repeated.
+            Across : constant Positive :=
+              (if Chroma then 2 ** (Kind.Log2_H - Chroma_Shift_X (Info.Layout.Format)) else 1);
+            Down   : constant Positive :=
+              (if Chroma then 2 ** (Kind.Log2_V - Chroma_Shift_Y (Info.Layout.Format)) else 1);
+            Last_X : constant Natural := Last_Coded (Width, (if Chroma then Kind.Log2_H else 0));
+            Last_Y : constant Natural := Last_Coded (Height, (if Chroma then Kind.Log2_V else 0));
+
+            function Want (X, Y : Natural) return Natural is
+              (Oracle.Pixel (Kind, Plane, Natural'Min (Last_X, X / Across), Natural'Min (Last_Y, Y / Down), Index));
          begin
-            for Y in 0 .. Oracle.Plane_Height (Item.Kind, Plane, Item.Height) - 1 loop
-               for X in 0 .. Oracle.Plane_Width (Item.Kind, Plane, Item.Width) - 1 loop
-                  if Frames.Sample (F, P, X, Y) /= Oracle.Pixel (Item.Kind, Plane, X, Y, Index) then
+            for Y in 0 .. Info.Layout.Planes (P).Height - 1 loop
+               for X in 0 .. Info.Layout.Planes (P).Width - 1 loop
+                  if Frames.Sample (F, P, X, Y) /= Want (X, Y) then
                      Check (False, Label & ": plane" & Plane'Image & " sample (" & X'Image & "," & Y'Image
                             & ") is" & Natural'Image (Frames.Sample (F, P, X, Y)) & ", formula"
-                            & Natural'Image (Oracle.Pixel (Item.Kind, Plane, X, Y, Index)));
+                            & Natural'Image (Want (X, Y)));
                      return False;
                   end if;
                end loop;
@@ -146,6 +190,10 @@ package body Videolib.Testing.Test_FFV1 is
       end loop;
       return True;
    end Exact;
+
+   function Exact (F : Frames.Frame; Item : Oracle.Case_Info; Index : Natural; Label : String) return Boolean is
+     (Exact (F, Oracle.Shape_Of (Item.Kind), Item.Width, Item.Height, Index, Label,
+             Halved => Item.Slices = 4));
 
    function Frame_Time (F : Frames.Frame) return Tick is
       Result : Tick;
@@ -291,7 +339,7 @@ package body Videolib.Testing.Test_FFV1 is
       Dependent : Boolean := False;
    begin
       for Item of Oracle.Cases loop
-         if Oracle.Supported (Item.Kind) and then Item.Level = 3 then
+         if Item.Kind in Oracle.YUV420 .. Oracle.RGB and then Item.Level = 3 then
             declare
                Data  : Bytes_Access := Oracle_File (Item);
                Count : Natural;
@@ -524,122 +572,124 @@ package body Videolib.Testing.Test_FFV1 is
       end case;
    end Expected;
 
+   --  Seek to around every frame of a case in every mode, play it whole, and seek within the session.
+   procedure Seek_And_Play (Item : Oracle.Case_Info) is
+      use Videolib.Playback;
+      Data : Bytes_Access := Oracle_File (Item);
+      Tag  : constant String := Item.Name.all;
+   begin
+      if Data /= null then
+         --  Seeking in every mode to around every frame.
+         declare
+            R      : Readers.Reader;
+            D      : Decoders.Decoder;
+            N      : Seeking.Navigator;
+            F      : Frames.Frame;
+            Result : Readers.Seek_Result;
+            S      : Status_Code;
+         begin
+            Readers.Open_Memory (R, Data.all, Readers.Default_Options, Defaults, S);
+            Check_Status (S, Ok, Tag & ": open");
+            Check (Readers.Can_Seek (R), Tag & ": seekable");
+            Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S, Workers => 1);
+            Check_Status (S, Ok, Tag & ": configure");
+            for Mode in Readers.Seek_Mode loop
+               for I in 0 .. Item.Frames - 1 loop
+                  for Offset in -1 .. 1 loop
+                     declare
+                        Target : constant Tick := Tick'Max (0, Frame_Tick (I) + Tick (Offset) * Ms);
+                        Want   : constant Integer := Expected (Target, Mode, Item.Frames, Item.GOP);
+                        Label  : constant String := Tag & " " & Mode'Image & Target'Image;
+                     begin
+                        Seeking.Seek_Frame (N, R, D, Target, Mode, F, Result, S);
+                        if Want < 0 then
+                           Check_Status (S, End_Of_Stream, Label);
+                        else
+                           Check_Status (S, Ok, Label);
+                           if S = Ok then
+                              Check (Exact (F, Item, Want, Label), Label & ": frame" & Want'Image);
+                              Check (Frame_Time (F) = Frame_Tick (Want), Label & ": time");
+                              Check (Seeking.State (N) = Seeking.At_Frame, Label & ": positioned");
+                           end if;
+                        end if;
+                     end;
+                  end loop;
+               end loop;
+            end loop;
+            Decoders.Close (D);
+            Readers.Close (R);
+         end;
+
+         --  A full playback session, then session seeks, each presented frame exact.
+         for Mode in Execution_Mode loop
+            declare
+               S      : Session;
+               C      : aliased Manual_Clock;
+               F      : Frames.Frame;
+               E      : Event;
+               Status : Status_Code;
+               Seen   : Natural := 0;
+               Ended  : Boolean := False;
+               Label  : constant String := Tag & " " & Mode'Image;
+            begin
+               C.Set (1_000 * Ms);
+               Open_Memory (S, Data.all, Status, (Default_Options with delta Mode => Mode),
+                            Time => C'Unchecked_Access);
+               Check_Status (Status, Ok, Label & ": session open");
+               Play (S, Status);
+               Check_Status (Status, Ok, Label & ": play");
+               for Step in 1 .. 20_000 loop
+                  loop
+                     Next_Event (S, E, Status);
+                     exit when Status /= Ok;
+                  end loop;
+                  declare
+                     use type Ada.Real_Time.Time;
+                     Limit : constant Ada.Real_Time.Time := Ada.Real_Time.Clock + Ada.Real_Time.Seconds (30);
+                  begin
+                     while Has_Worker (S) and then Buffer_Depth (S) = 0 and then State (S) in Playing | Buffering
+                       and then Ada.Real_Time.Clock < Limit
+                     loop
+                        delay 0.000_2;
+                     end loop;
+                  end;
+                  Poll (S, F, Status);
+                  if Status = Ok then
+                     Check (Seen < Item.Frames and then Exact (F, Item, Seen, Label & ": presented"),
+                            Label & ": presented frame" & Seen'Image);
+                     Seen := Seen + 1;
+                  elsif Status = End_Of_Stream then
+                     Ended := True;
+                     exit;
+                  else
+                     C.Advance (Ms);
+                  end if;
+               end loop;
+               Check (Ended and then State (S) = Videolib.Playback.Ended, Label & ": played to the end");
+               Check (Seen = Item.Frames, Label & ": every frame presented:" & Seen'Image);
+               for I in reverse 0 .. Item.Frames - 1 loop
+                  Seek (S, Frame_Tick (I), Readers.Exact_At_Or_After, F, Status);
+                  Check_Status (Status, Ok, Label & ": session seek to frame" & I'Image);
+                  if Status = Ok then
+                     Check (Exact (F, Item, I, Label & ": session seek"), Label & ": session seek" & I'Image);
+                  end if;
+               end loop;
+               Close (S);
+            end;
+         end loop;
+         Free (Data);
+      end if;
+   end Seek_And_Play;
+
    procedure Seek_And_Playback (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
-      use Videolib.Playback;
    begin
       for Prefix of String_List'(new String'("ffv1_yuv420_rice_crc_slices4_gop4"),
                                  new String'("ffv1_yuv422_custom_crc_slices6_gop3"),
                                  new String'("ffv1_rgb_rice_crc_slices4_gop2"),
                                  new String'("ffv1_yuv420_custom_large_twopass_gop2"))
       loop
-         declare
-            Item : constant Oracle.Case_Info := Find (Prefix.all);
-            Data : Bytes_Access := Oracle_File (Item);
-            Tag  : constant String := Item.Name.all;
-         begin
-            if Data /= null then
-               --  Matroska seeking in every mode to around every frame.
-               declare
-                  R      : Readers.Reader;
-                  D      : Decoders.Decoder;
-                  N      : Seeking.Navigator;
-                  F      : Frames.Frame;
-                  Result : Readers.Seek_Result;
-                  S      : Status_Code;
-               begin
-                  Readers.Open_Memory (R, Data.all, Readers.Default_Options, Defaults, S);
-                  Check_Status (S, Ok, Tag & ": open");
-                  Check (Readers.Can_Seek (R), Tag & ": seekable");
-                  Decoders.Configure (D, Video_Track (R), Readers.Container (R), Defaults, S, Workers => 1);
-                  Check_Status (S, Ok, Tag & ": configure");
-                  for Mode in Readers.Seek_Mode loop
-                     for I in 0 .. Item.Frames - 1 loop
-                        for Offset in -1 .. 1 loop
-                           declare
-                              Target : constant Tick := Tick'Max (0, Frame_Tick (I) + Tick (Offset) * Ms);
-                              Want   : constant Integer := Expected (Target, Mode, Item.Frames, Item.GOP);
-                              Label  : constant String := Tag & " " & Mode'Image & Target'Image;
-                           begin
-                              Seeking.Seek_Frame (N, R, D, Target, Mode, F, Result, S);
-                              if Want < 0 then
-                                 Check_Status (S, End_Of_Stream, Label);
-                              else
-                                 Check_Status (S, Ok, Label);
-                                 if S = Ok then
-                                    Check (Exact (F, Item, Want, Label), Label & ": frame" & Want'Image);
-                                    Check (Frame_Time (F) = Frame_Tick (Want), Label & ": time");
-                                    Check (Seeking.State (N) = Seeking.At_Frame, Label & ": positioned");
-                                 end if;
-                              end if;
-                           end;
-                        end loop;
-                     end loop;
-                  end loop;
-                  Decoders.Close (D);
-                  Readers.Close (R);
-               end;
-
-               --  A full playback session, then session seeks, each presented frame exact.
-               for Mode in Execution_Mode loop
-                  declare
-                     S      : Session;
-                     C      : aliased Manual_Clock;
-                     F      : Frames.Frame;
-                     E      : Event;
-                     Status : Status_Code;
-                     Seen   : Natural := 0;
-                     Ended  : Boolean := False;
-                     Label  : constant String := Tag & " " & Mode'Image;
-                  begin
-                     C.Set (1_000 * Ms);
-                     Open_Memory (S, Data.all, Status, (Default_Options with delta Mode => Mode),
-                                  Time => C'Unchecked_Access);
-                     Check_Status (Status, Ok, Label & ": session open");
-                     Play (S, Status);
-                     Check_Status (Status, Ok, Label & ": play");
-                     for Step in 1 .. 20_000 loop
-                        loop
-                           Next_Event (S, E, Status);
-                           exit when Status /= Ok;
-                        end loop;
-                        declare
-                           use type Ada.Real_Time.Time;
-                           Limit : constant Ada.Real_Time.Time := Ada.Real_Time.Clock + Ada.Real_Time.Seconds (30);
-                        begin
-                           while Has_Worker (S) and then Buffer_Depth (S) = 0 and then State (S) in Playing | Buffering
-                             and then Ada.Real_Time.Clock < Limit
-                           loop
-                              delay 0.000_2;
-                           end loop;
-                        end;
-                        Poll (S, F, Status);
-                        if Status = Ok then
-                           Check (Seen < Item.Frames and then Exact (F, Item, Seen, Label & ": presented"),
-                                  Label & ": presented frame" & Seen'Image);
-                           Seen := Seen + 1;
-                        elsif Status = End_Of_Stream then
-                           Ended := True;
-                           exit;
-                        else
-                           C.Advance (Ms);
-                        end if;
-                     end loop;
-                     Check (Ended and then State (S) = Videolib.Playback.Ended, Label & ": played to the end");
-                     Check (Seen = Item.Frames, Label & ": every frame presented:" & Seen'Image);
-                     for I in reverse 0 .. Item.Frames - 1 loop
-                        Seek (S, Frame_Tick (I), Readers.Exact_At_Or_After, F, Status);
-                        Check_Status (Status, Ok, Label & ": session seek to frame" & I'Image);
-                        if Status = Ok then
-                           Check (Exact (F, Item, I, Label & ": session seek"), Label & ": session seek" & I'Image);
-                        end if;
-                     end loop;
-                     Close (S);
-                  end;
-               end loop;
-               Free (Data);
-            end if;
-         end;
+         Seek_And_Play (Find (Prefix.all));
       end loop;
    end Seek_And_Playback;
 
@@ -703,15 +753,20 @@ package body Videolib.Testing.Test_FFV1 is
       Expect ((Valid with delta Set_Count => 2, Num_H => 2, Num_V => 2, EC => 1, Intra => 1), Ok,
               "two table sets, four slices, CRCs and intra");
       Expect ((Valid with delta Bits => 0), Ok, "bits_per_raw_sample 0 (8)");
+      Expect ((Valid with delta Bits => 10), Ok, "10-bit");
+      Expect ((Valid with delta Bits => 16), Ok, "16-bit");
+      Expect ((Valid with delta Extra_Plane => True), Ok, "an alpha plane");
+      Expect ((Valid with delta Log2_H => 2, Log2_V => 0), Ok, "4:1:1");
 
       --  Unsupported versions, depths and layouts are explicit.
+      Expect ((Valid with delta Version => 0), Malformed, "version 0 with a configuration record");
+      Expect ((Valid with delta Version => 1), Malformed, "version 1 with a configuration record");
       Expect ((Valid with delta Version => 2), Unsupported_Profile, "version 2");
       Expect ((Valid with delta Version => 4), Unsupported_Profile, "version 4");
       Expect ((Valid with delta Micro_Version => 3), Unsupported_Profile, "micro_version 3");
-      Expect ((Valid with delta Bits => 10), Unsupported_Profile, "10-bit");
-      Expect ((Valid with delta Bits => 16), Unsupported_Profile, "16-bit");
-      Expect ((Valid with delta Extra_Plane => True), Unsupported_Profile, "a transparency plane");
-      Expect ((Valid with delta Log2_H => 2, Log2_V => 0), Unsupported_Profile, "4:1:1");
+      Expect ((Valid with delta Bits => 7), Unsupported_Profile, "7-bit");
+      Expect ((Valid with delta Bits => 17), Unsupported_Profile, "17-bit");
+      Expect ((Valid with delta Log2_H => 5), Unsupported_Profile, "a chroma sample for 32 columns");
       Expect ((Valid with delta Colorspace => 2), Unsupported_Profile, "colorspace_type 2");
 
       --  Invalid parameters are malformed.
@@ -730,31 +785,27 @@ package body Videolib.Testing.Test_FFV1 is
       begin
          Check_Status (Configure_With (Track, Container, Good (Good'First .. Good'Last - 3), Why), Integrity_Error,
                        "a truncated record");
-         Check_Status (Configure_With (Track, Container, Good (Good'First .. Good'First - 1), Why), Unsupported_Profile,
-                       "no record (version 0 or 1)");
          Check_Status
            (Configure_With (Track, Container, Good, Why, (Defaults with delta Max_Metadata_Field => 8)), Over_Limit,
             "a record beyond Max_Metadata_Field");
       end;
 
-      --  The oracle's refused files: 4:1:1, 10-bit, a transparency plane and version 1.
-      for Prefix of String_List'(new String'("ffv1_yuv411"), new String'("ffv1_yuv420p10"),
-                                 new String'("ffv1_yuva420"), new String'("ffv1_version1"))
-      loop
-         declare
-            Item  : constant Oracle.Case_Info := Find (Prefix.all);
-            File  : Bytes_Access := Oracle_File (Item);
-            Count : Natural;
-            Final : Status_Code;
-         begin
-            if File /= null then
-               Decode_All (File.all, Item, Count, Final, Why);
-               Check_Status (Final, Unsupported_Profile, Item.Name.all & " " & Ada.Strings.Unbounded.To_String (Why));
-               Check (Count = 0, Item.Name.all & ": no frame");
-               Free (File);
-            end if;
-         end;
-      end loop;
+      --  Without a record the frames have to be of version 0 or 1, whose key frames begin with the parameters.
+      declare
+         Bare : Videolib.Tracks.Track_Info := Track;
+         D    : Decoders.Decoder;
+         F    : Frames.Frame;
+         Got  : Boolean;
+         S    : Status_Code;
+      begin
+         Bare.Codec_Private.Clear;
+         Decoders.Configure (D, Bare, Container, Defaults, S, Workers => 1);
+         Check_Status (S, Ok, "no record");
+         Submit (D, Payloads (1), Infos (1), F, Got, S);
+         Check (S in Malformed | Unsupported_Profile and then not Got, "a version 3 frame without its record: "
+                & Status_Image (S));
+         Decoders.Close (D);
+      end;
       Free (Data);
    end Invalid_Parameters;
 
@@ -806,7 +857,7 @@ package body Videolib.Testing.Test_FFV1 is
       --  Mutated frames: every slice field, symbol and context index the damage reaches. Each failed packet
       --  is a reported failure, the decoder resets and goes on.
       for Item of Oracle.Cases loop
-         if Oracle.Supported (Item.Kind) and then Item.Level = 3 then
+         begin
             declare
                Data      : Bytes_Access := Oracle_File (Item);
                Track     : Videolib.Tracks.Track_Info;
@@ -847,8 +898,8 @@ package body Videolib.Testing.Test_FFV1 is
                            if S = Ok then
                               Frames_N := Frames_N + 1;
                            else
-                              Check (S in Malformed | Integrity_Error | Unsupported_Feature | Over_Limit,
-                                     Item.Name.all & ": corrupted frame: " & Status_Image (S));
+                              Check (S in Malformed | Integrity_Error | Unsupported_Feature | Unsupported_Profile
+                                       | Over_Limit, Item.Name.all & ": corrupted frame: " & Status_Image (S));
                               Check (Decoders.Diagnostics (D).Count > 0, Item.Name.all & ": a failure is reported");
                               Failures := Failures + 1;
                               Decoders.Reset (D, S);
@@ -861,7 +912,7 @@ package body Videolib.Testing.Test_FFV1 is
 
                   --  Mutated configuration records with a valid CRC: other table sets, context counts,
                   --  transition tables and slice rasters, against the real frames.
-                  for Round in 1 .. 30 loop
+                  for Round in 1 .. (if Track.Codec_Private.Is_Empty then 0 else 30) loop
                      declare
                         Original : Byte_Array (1 .. Byte_Offset (Track.Codec_Private.Length));
                         Pick     : Natural;
@@ -924,7 +975,7 @@ package body Videolib.Testing.Test_FFV1 is
                   Free (Data);
                end if;
             end;
-         end if;
+         end;
       end loop;
       Check (Frames_N > 0 and then Failures > 0, "corruption gave both frames and reported failures:"
              & Frames_N'Image & Failures'Image);
@@ -932,9 +983,186 @@ package body Videolib.Testing.Test_FFV1 is
       --  The capability covers the verified subset only.
       Check (Videolib.Capabilities.Is_Supported (Matroska, FFV1), "Matroska FFV1");
       Check (Videolib.Capabilities.Verified_Profile (Matroska, FFV1) /= "", "FFV1 subset described");
-      Check (not Videolib.Capabilities.Is_Supported (AVI, FFV1), "no AVI FFV1 claim");
-      Check (not Videolib.Capabilities.Is_Supported (MP4, FFV1), "no MP4 FFV1 claim");
    end Bounds_And_Fuzz;
+
+   ------------------------------------------------------------------------------------------------------------
+   --  M27
+
+   procedure Every_Layout (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Seen    : array (Oracle.Layout, 0 .. 3) of Boolean := [others => [others => False]];
+      Coders  : array (0 .. 3, Oracle.Coder) of Boolean := [others => [others => False]];
+      Payload : Payload_Vectors.Vector;
+      Infos   : Info_Vectors.Vector;
+   begin
+      for Item of Oracle.Cases loop
+         declare
+            Data      : Bytes_Access := Oracle_File (Item);
+            Track     : Videolib.Tracks.Track_Info;
+            Container : Container_Kind;
+            Count     : Natural;
+            Final     : Status_Code;
+            Why       : Ada.Strings.Unbounded.Unbounded_String;
+         begin
+            if Data /= null then
+               Packets_Of (Data.all, Track, Container, Payload, Infos);
+               Check (Track.Codec_Private.Is_Empty = (Item.Level < 3), Item.Name.all & ": a record from version 3 on");
+               Decode_All (Data.all, Item, Count, Final, Why);
+               Check_Status (Final, End_Of_Stream,
+                             Item.Name.all & ": decoded to the end " & Ada.Strings.Unbounded.To_String (Why));
+               Check (Count = Item.Frames, Item.Name.all & ": exact frames" & Count'Image & " of" & Item.Frames'Image);
+               if Final = End_Of_Stream and then Count = Item.Frames then
+                  Seen (Item.Kind, Item.Level) := True;
+                  Coders (Item.Level, Item.Entropy) := True;
+               end if;
+               Free (Data);
+            end if;
+         end;
+      end loop;
+      for Kind in Oracle.Layout loop
+         Check (Seen (Kind, 1) and then Seen (Kind, 3), Kind'Image & " verified in versions 1 and 3");
+         Check (Oracle.Shape_Of (Kind).Bits > 8 or else Seen (Kind, 0), Kind'Image & " verified in version 0");
+      end loop;
+      for Level in 0 .. 3 when Level /= 2 loop
+         Check ((for all C in Oracle.Coder => Coders (Level, C)), "every coder verified in version" & Level'Image);
+      end loop;
+   end Every_Layout;
+
+   procedure Unusual_Layouts (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use Oracle;
+      Shapes : constant array (Positive range <>) of Shape :=
+        [(Luma_Only, 10, 0, 0, True), (Luma_Only, 16, 0, 0, True), (Luma_Only, 11, 0, 0, False),
+         (YCbCr, 13, 1, 1, False), (YCbCr, 15, 1, 0, True), (YCbCr, 10, 2, 0, False), (YCbCr, 16, 2, 2, False),
+         (YCbCr, 8, 0, 1, True), (YCbCr, 8, 2, 0, True), (YCbCr, 8, 2, 1, False), (YCbCr, 8, 1, 2, False),
+         (YCbCr, 8, 3, 0, False), (YCbCr, 12, 0, 2, False), (YCbCr, 8, 4, 4, False), (YCbCr, 9, 0, 1, True),
+         (RCT, 11, 0, 0, False), (RCT, 15, 0, 0, False), (RCT, 15, 0, 0, True), (RCT, 16, 0, 0, True)];
+      W : constant := 21;
+      H : constant := 13;
+   begin
+      for Kind of Shapes loop
+         for Version in 0 .. 3 when Version /= 2 and then (Version > 0 or else Kind.Bits = 8) loop
+            declare
+               Track : Videolib.Tracks.Track_Info;
+               D     : Decoders.Decoder;
+               F     : Frames.Frame;
+               Got   : Boolean;
+               S     : Status_Code;
+               Label : constant String :=
+                 "version" & Version'Image & " " & Kind.Model'Image & Kind.Bits'Image & Kind.Log2_H'Image
+                 & Kind.Log2_V'Image & " " & Kind.Alpha'Image;
+            begin
+               Track.Id := 1;
+               Track.Kind := Videolib.Tracks.Video_Track;
+               Track.Codec := Videolib.FFV1;
+               Track.Video.Size_Known := True;
+               Track.Video.Coded_Width := W;
+               Track.Video.Coded_Height := H;
+               if Version = 3 then
+                  for B of Configuration_Record (Parameters_Of (Kind)) loop
+                     Track.Codec_Private.Append (B);
+                  end loop;
+               end if;
+               Decoders.Configure (D, Track, Matroska, Defaults, S, Workers => 1);
+               Check_Status (S, Ok, Label & ": configure " & Last_Detail (D));
+               for Index in 0 .. 1 loop
+                  Submit (D, Encoded_Frame (Kind, W, H, Index, Version), (Track => 1, others => <>), F, Got, S);
+                  Check_Status (S, Ok, Label & ": decode " & Last_Detail (D));
+                  Check (Got and then Exact (F, Kind, W, H, Index, Label), Label & ": exact");
+               end loop;
+               Decoders.Close (D);
+            end;
+         end loop;
+      end loop;
+
+      --  The parameters may change at any key frame of version 0 or 1.
+      declare
+         Track : Videolib.Tracks.Track_Info;
+         D     : Decoders.Decoder;
+         F     : Frames.Frame;
+         Got   : Boolean;
+         S     : Status_Code;
+      begin
+         Track.Id := 1;
+         Track.Kind := Videolib.Tracks.Video_Track;
+         Track.Codec := Videolib.FFV1;
+         Track.Video.Size_Known := True;
+         Track.Video.Coded_Width := W;
+         Track.Video.Coded_Height := H;
+         Decoders.Configure (D, Track, Matroska, Defaults, S, Workers => 1);
+         for Kind of Shapes when Kind.Bits > 8 loop
+            Submit (D, Encoded_Frame (Kind, W, H, 0, 1), (Track => 1, others => <>), F, Got, S);
+            Check_Status (S, Ok, "changed parameters " & Last_Detail (D));
+            Check (Got and then Exact (F, Kind, W, H, 0, "changed parameters"), "exact after changed parameters");
+         end loop;
+         Decoders.Close (D);
+      end;
+   end Unusual_Layouts;
+
+   procedure Bindings (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Seen : array (Oracle.Container, Boolean) of Boolean := [others => [others => False]];
+   begin
+      for Item of Oracle.Cases when Item.Frames >= 6 and then Item.Inside in Oracle.AVI .. Oracle.MP4 loop
+         declare
+            Data      : Bytes_Access := Oracle_File (Item);
+            Track     : Videolib.Tracks.Track_Info;
+            Container : Container_Kind;
+            Payloads  : Payload_Vectors.Vector;
+            Infos     : Info_Vectors.Vector;
+         begin
+            if Data /= null then
+               Packets_Of (Data.all, Track, Container, Payloads, Infos);
+               Check (Container = (case Item.Inside is when Oracle.AVI => AVI, when Oracle.QuickTime => QuickTime,
+                                                      when Oracle.MP4 => MP4, when Oracle.Matroska => Matroska),
+                      Item.Name.all & ": container " & Container'Image);
+               Check (Track.Codec = Videolib.FFV1 and then Track.Support = Ok, Item.Name.all & ": claimed");
+               Check (Videolib.Capabilities.Is_Supported (Container, Videolib.FFV1), Item.Name.all & ": advertised");
+               Seen (Item.Inside, Item.Level = 3) := True;
+               Free (Data);
+               Seek_And_Play (Item);
+            end if;
+         end;
+      end loop;
+      Check ((for all C in Oracle.AVI .. Oracle.MP4 => Seen (C, True) and then Seen (C, False)),
+             "AVI, QuickTime and MP4 with and without a configuration record");
+   end Bindings;
+
+   procedure Damaged_Old_Frames (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Kind  : constant Oracle.Shape := (Oracle.YCbCr, 10, 1, 0, True);
+      Track : Videolib.Tracks.Track_Info;
+      D     : Decoders.Decoder;
+      F     : Frames.Frame;
+      Got   : Boolean;
+      S     : Status_Code;
+      Good  : constant Byte_Array := Oracle.Encoded_Frame (Kind, 21, 13, 0, 1);
+
+      procedure Refused (Data : Byte_Array; What : String) is
+      begin
+         Submit (D, Data, (Track => 1, others => <>), F, Got, S);
+         Check (S in Malformed | Unsupported_Profile and then not Got, What & ": " & Status_Image (S));
+         Check (Decoders.Diagnostics (D).Count > 0, What & ": reported");
+         Decoders.Reset (D, S);
+      end Refused;
+   begin
+      Track.Id := 1;
+      Track.Kind := Videolib.Tracks.Video_Track;
+      Track.Codec := Videolib.FFV1;
+      Track.Video.Size_Known := True;
+      Track.Video.Coded_Width := 21;
+      Track.Video.Coded_Height := 13;
+      Decoders.Configure (D, Track, Matroska, Defaults, S, Workers => 1);
+      Check_Status (S, Ok, "configure");
+      Refused (Good (1 .. 4), "parameters cut off");
+      Refused ([1 .. 40 => 0], "a non-key frame first");
+      Refused ([1 .. 40 => 16#FF#], "no parameters");
+      Refused (Oracle.Encoded_Frame (Kind, 21, 13, 0, 3), "a version 3 frame without its record");
+      --  A failed key frame leaves nothing to continue; the next key frame decodes.
+      Submit (D, Good, (Track => 1, others => <>), F, Got, S);
+      Check (Got and then Exact (F, Kind, 21, 13, 0, "after the failures"), "decoding resumes at a key frame");
+      Decoders.Close (D);
+   end Damaged_Old_Frames;
 
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
@@ -948,6 +1176,12 @@ package body Videolib.Testing.Test_FFV1 is
                         "M11-03 invalid parameters, unsupported versions and depths are explicit");
       Register_Routine (T, Bounds_And_Fuzz'Access,
                         "M11-04 work bounds, fuzzed slices and records, capability for the verified subset");
+      Register_Routine (T, Every_Layout'Access,
+                        "M27-01 versions 0, 1 and 3 at every depth and subsampling, with and without alpha, exact");
+      Register_Routine (T, Unusual_Layouts'Access,
+                        "M27-01 layouts FFmpeg has no format for, and parameters that change");
+      Register_Routine (T, Bindings'Access, "M27-02 AVI, QuickTime and MP4: seeks and playback, exact");
+      Register_Routine (T, Damaged_Old_Frames'Access, "M27-02 damaged frames of versions without slices");
    end Register_Tests;
 
 end Videolib.Testing.Test_FFV1;

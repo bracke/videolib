@@ -2,9 +2,10 @@ with Interfaces;
 with Videolib.Pixel_Formats;
 with Videolib.Internal.Worker_Pools;
 
---  FFV1 version 3 (RFC 9043): 8-bit YCbCr 4:2:0, 4:2:2 and 4:4:4, gray and RGB without an extra plane, Golomb-Rice
---  and both range coder modes, slices with their footers and CRCs. The configuration record comes from the
---  container's codec private data; frame width and height from the track.
+--  FFV1 versions 0, 1 and 3 (RFC 9043): YCbCr of any chroma subsampling, gray and RGB, of 8 to 16 bits, with or
+--  without alpha, Golomb-Rice and both range coder modes, slices with their footers and CRCs. The parameters of
+--  version 3 come from the container's codec private data, those of versions 0 and 1 from every key frame; frame width
+--  and height come from the track.
 package Videolib.Internal.Codecs.FFV1 is
 
    type FFV1_Decoder is new Codec_Decoder with private;
@@ -64,8 +65,8 @@ private
    type VLC_Array is array (Natural range <>) of VLC_State;
    type VLC_Access is access VLC_Array;
 
-   --  Quantization table index slots: 0 for Y, 1 for Cb and Cr (section 3.6); the extra plane is unsupported.
-   type Slot is range 0 .. 1;
+   --  Quantization table index slots: 0 for Y, 1 for Cb and Cr, 2 for the extra plane (section 3.6).
+   type Slot is range 0 .. 2;
 
    type Slot_States is array (Slot) of State_Access;
    type Slot_VLC is array (Slot) of VLC_Access;
@@ -93,14 +94,19 @@ private
    type Initial_States is array (0 .. Max_Table_Sets - 1) of State_Access;
    type Transition is array (0 .. 255) of Unsigned_8;
 
-   --  The coded samples of one plane of the frame (up to 9 bits for the RCT planes).
+   --  The coded samples of one plane of the frame. Those of 16-bit RGB have 17 bits.
    type Sample_Array is array (Natural range <>) of Unsigned_16;
    type Sample_Access is access Sample_Array;
+   type Large_Sample_Array is array (Natural range <>) of Unsigned_32;
+   type Large_Sample_Access is access Large_Sample_Array;
 
-   type Plane_Index is range 1 .. 3;
+   --  Y, Cb, Cr and the extra plane.
+   type Plane_Index is range 1 .. 4;
 
+   --  Data holds the samples, or Large where they have 17 bits.
    type Plane_Store is record
       Data   : Sample_Access;
+      Large  : Large_Sample_Access;
       Width  : Natural := 0;
       Height : Natural := 0;
    end record;
@@ -112,6 +118,8 @@ private
       Account       : Memory_Budget.Account;
       Configured    : Boolean := False;
       Has_Key       : Boolean := False;
+      --  Whether the parameters are in the key frames: versions 0 and 1.
+      In_Frames     : Boolean := False;
       --  Parameters (section 4.2).
       Micro_Version : Natural := 0;
       Coder_Type    : Natural := 0;
@@ -122,6 +130,7 @@ private
       Chroma_Planes : Boolean := False;
       Log2_H        : Natural := 0;
       Log2_V        : Natural := 0;
+      Extra         : Boolean := False;
       Num_H         : Positive := 1;
       Num_V         : Positive := 1;
       Set_Count     : Positive := 1;
@@ -138,6 +147,9 @@ private
       Plane_Bytes   : Byte_Count := 0;
       Slices        : Slice_Context_Access;
       Format        : Videolib.Pixel_Formats.Pixel_Format := Videolib.Pixel_Formats.Gray_8;
+      --  How many samples of a row and of a column of Format a coded chroma sample stands for, as shifts.
+      Repeat_H      : Natural := 0;
+      Repeat_V      : Natural := 0;
       --  The decoder's helper tasks, or null for the serial reference path.
       Workers       : Worker_Pools.Pool_Access := null;
    end record;

@@ -223,6 +223,19 @@ package body Videolib.Rendering is
          end if;
       end New_Picture;
 
+      --  The alpha of an alpha plane at a position of the coded picture, in 0 .. 255 or, for a wide picture,
+      --  0 .. 65535.
+      function Alpha_Of (Data : Byte_Array; L : Plane_Layout; X, Y : Natural) return Natural is
+         Base    : constant Byte_Offset :=
+           Data'First + Byte_Offset (Byte_Count (Y) * L.Stride + Byte_Count (X * L.Element_Bytes));
+         Highest : constant Natural_64 := 2 ** Info.Layout.Bit_Depth - 1;
+         Value   : constant Natural_64 :=
+           (if L.Element_Bytes = 1 then Natural_64 (Data (Base))
+            else Natural_64'Min (Highest, Natural_64 (Data (Base)) + 256 * Natural_64 (Data (Base + 1))));
+      begin
+         return Natural ((Value * (if Wide then 65_535 else 255) + Highest / 2) / Highest);
+      end Alpha_Of;
+
       --  Convert the visible rectangle to Picture (VW x VH, stored orientation).
       procedure Convert;
 
@@ -432,11 +445,23 @@ package body Videolib.Rendering is
             Check;
          end Value_Planes;
 
+         --  Alpha over the 255 of the converted rows.
+         procedure Put_Alpha (Data : Byte_Array; L : Plane_Layout) is
+         begin
+            for Row in 0 .. VH - 1 loop
+               for Column in 0 .. VW - 1 loop
+                  Target
+                    (Target'First + Byte_Offset (Byte_Count (Row) * Target_Stride) + 4 * Byte_Offset (Column) + 3) :=
+                    Byte (Alpha_Of (Data, L, Info.Crop_Left + Column, Info.Crop_Top + Row));
+               end loop;
+            end loop;
+         end Put_Alpha;
+
          procedure Plane_1 (D1 : Byte_Array; L1 : Plane_Layout) is
             procedure Plane_2 (D2 : Byte_Array; L2 : Plane_Layout) is
                procedure Plane_3 (D3 : Byte_Array; L3 : Plane_Layout) is
                begin
-                  if Mapped or else Is_Deep (Format) then
+                  if Mapped or else Is_Deep (Format) or else SX > 1 then
                      Value_Planes (D1, D2, D3, L1, L2, L3);
                   else
                      Colour_Planes (D1, D2, D3, L1, L2, L3);
@@ -455,6 +480,9 @@ package body Videolib.Rendering is
       begin
          Sitings (Desc.Location, Across, Down);
          Videolib.Frames.Read_Plane (Item, 1, Plane_1'Access);
+         if Status = Ok and then Has_Alpha (Format) then
+            Videolib.Frames.Read_Plane (Item, 4, Put_Alpha'Access);
+         end if;
       end Convert_Direct;
 
       procedure Convert is
@@ -466,9 +494,10 @@ package body Videolib.Rendering is
          --  A chroma sample without colour, for gray pictures.
          Neutral  : constant Natural := 2 ** (Info.Layout.Bit_Depth - 1);
 
-         procedure With_Planes (P1, P2, P3 : Byte_Array; L1, L2, L3 : Plane_Layout);
+         --  PA is the alpha plane, where there is one.
+         procedure With_Planes (P1, P2, P3, PA : Byte_Array; L1, L2, L3, LA : Plane_Layout);
 
-         procedure With_Planes (P1, P2, P3 : Byte_Array; L1, L2, L3 : Plane_Layout) is
+         procedure With_Planes (P1, P2, P3, PA : Byte_Array; L1, L2, L3, LA : Plane_Layout) is
 
             --  A sample of a planar plane.
             function At_Plane (P : Byte_Array; L : Plane_Layout; X, Y : Natural) return Natural is
@@ -539,6 +568,9 @@ package body Videolib.Rendering is
             end Put;
 
             Opaque : constant Natural := (if Wide then 65_535 else 255);
+
+            function Alpha_At (X, Y : Natural) return Natural is
+              (if LA.Width = 0 then Opaque else Alpha_Of (PA, LA, X, Y));
          begin
             for Row in 0 .. VH - 1 loop
                Check;
@@ -553,12 +585,14 @@ package body Videolib.Rendering is
                         X : constant Natural := Info.Crop_Left + Column;
                      begin
                         case Format is
-                           when Gray_8 | Gray_16 =>
-                              Put (At_Plane (P1, L1, X, Y), Neutral, Neutral, Opaque);
-                           when YUV420_8 .. YUV444_16 =>
-                              Put (At_Plane (P1, L1, X, Y), Chroma (P2, L2, X, Y), Chroma (P3, L3, X, Y), Opaque);
-                           when GBR_8 =>
-                              Put (At_Plane (P1, L1, X, Y), At_Plane (P2, L2, X, Y), At_Plane (P3, L3, X, Y), Opaque);
+                           when Gray_8 .. Gray_Alpha_16 =>
+                              Put (At_Plane (P1, L1, X, Y), Neutral, Neutral, Alpha_At (X, Y));
+                           when YUV_Planar_Format =>
+                              Put (At_Plane (P1, L1, X, Y), Chroma (P2, L2, X, Y), Chroma (P3, L3, X, Y),
+                                   Alpha_At (X, Y));
+                           when GBR_8 .. GBRA_16 =>
+                              Put (At_Plane (P1, L1, X, Y), At_Plane (P2, L2, X, Y), At_Plane (P3, L3, X, Y),
+                                   Alpha_At (X, Y));
                            when YUYV_422 =>
                               declare
                                  Luma : constant Natural :=
@@ -617,15 +651,29 @@ package body Videolib.Rendering is
                procedure Plane_3 (D3 : Byte_Array; L3 : Plane_Layout);
 
                procedure Plane_3 (D3 : Byte_Array; L3 : Plane_Layout) is
+                  procedure Plane_4 (D4 : Byte_Array; L4 : Plane_Layout);
+
+                  procedure Plane_4 (D4 : Byte_Array; L4 : Plane_Layout) is
+                  begin
+                     With_Planes (D1, D2, D3, D4, L1, L2, L3, L4);
+                  end Plane_4;
                begin
-                  With_Planes (D1, D2, D3, L1, L2, L3);
+                  if Planes = 4 then
+                     Videolib.Frames.Read_Plane (Item, 4, Plane_4'Access);
+                  else
+                     With_Planes (D1, D2, D3, None, L1, L2, L3, (others => <>));
+                  end if;
                end Plane_3;
             begin
-               Videolib.Frames.Read_Plane (Item, 3, Plane_3'Access);
+               if Planes = 2 then
+                  With_Planes (D1, None, None, D2, L1, (others => <>), (others => <>), L2);
+               else
+                  Videolib.Frames.Read_Plane (Item, 3, Plane_3'Access);
+               end if;
             end Plane_2;
          begin
             if Planes = 1 then
-               With_Planes (D1, None, None, L1, (others => <>), (others => <>));
+               With_Planes (D1, None, None, None, L1, (others => <>), (others => <>), (others => <>));
             else
                Videolib.Frames.Read_Plane (Item, 2, Plane_2'Access);
             end if;
@@ -731,7 +779,7 @@ package body Videolib.Rendering is
       if Status /= Ok then
          return;
       end if;
-      if Direct and then (Format in YUV420_8 .. YUV444_16 or else (Format = Gray_8 and then not Mapped))
+      if Direct and then (Format in YUV_Planar_Format or else (Format = Gray_8 and then not Mapped))
         and then (not Options.Orient or else Info.Display = Videolib.Frames.Upright)
         and then FW = OW and then FH = OH and then OW = VW and then OH = VH
       then

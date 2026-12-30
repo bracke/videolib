@@ -31,7 +31,7 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M24 MPEG transport and program streams | complete | M24-01..M24-04. Transport streams of 188, 192 and 204 byte packets, program streams (VOB files included) and bare H.264, MPEG-1 and MPEG-2 pictures: tracks, pictures, sound, seeks and durations without an index, going on after lost data. Scrambled streams are refused. The DVD and Blu-ray folder structures (IFO, BDMV) are not read, only their stream files; picture subtitles followed in M31. TrueHD tracks play their AC-3 core where they have one |
 | M25 VP9 profiles 1 to 3, HDR | complete | M25-01..M25-03. libvpx's 11 streams of these profiles are exact. PQ and HLG of every codec are tone mapped by default (`Render_Options.HDR`), or rendered to 16 bits a channel without a curve (`Render_Deep`). HDR10+ and Dolby Vision metadata is ignored: such files show their base picture. |
 | M26 Deinterlacing and filters | complete | M26-01..M26-03. `Videolib.Filters`; players and thumbnails deinterlace by default. The pictures are defined by the documented formulas and not compared with another program's filters. |
-| M27 FFV1 completed | planned, after 0.1 | all versions, up to 16 bits, alpha |
+| M27 FFV1 completed | complete | Versions 0, 1 and 3, 8 to 16 bits, alpha, every chroma subsampling; in Matroska, AVI, MP4 and QuickTime. Version 4 is left out until it is published as a standard; version 2 was never finished. Alpha planes are delivered, filtered and rendered |
 | M28 Ogg, Theora, FLV | planned, after 0.1 |  |
 | M29 ASF and VC-1 | planned, after 0.1 | WMV 9; WMV 7/8 and WMA have no public specification |
 | M30 ProRes, DNxHD, MXF | planned, after 0.1 |  |
@@ -46,5 +46,5 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M39 Scalable and 3D H.264 | planned, after 0.1 |  |
 
 M14 and M23 to M39 were planned by owner decision 2026-12-28: what FFmpeg, GStreamer and libVLC offer that videolib
-lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. M23, M14, M24, M25, M26 and M31 are implemented, the others are not. The plan suggests this order: M23, M14,
-M27, M28, M29, M30, M34, M35, M36, M37, M38, M39.
+lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. M14, M23 to M27 and M31 to M33 are implemented,
+the others are not. They follow in the order M28, M29, M30, M34, M35, M36, M37, M38, M39.

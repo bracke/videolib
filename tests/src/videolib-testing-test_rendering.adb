@@ -1411,6 +1411,149 @@ package body Videolib.Testing.Test_Rendering is
       end loop;
    end Deep_Rendering;
 
+   ------------------------------------------------------------------------------------------------------------
+   --  M27-01: planar formats with alpha, deep RGB, and a chroma sample for four columns.
+
+   function Mixed (Plane, X, Y : Natural) return Natural is ((X * 53 + Y * 97 + Plane * 71 + X * Y * 13) mod 65_536);
+
+   procedure New_Planar_Formats (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      W : constant := 22;
+      H : constant := 14;
+
+      --  Render in the three ways and check that they agree; the 8-bit result.
+      function Rendered
+        (F : Videolib.Frames.Frame; Label : String; Options : Render_Options := Default_Options) return Imagelib.Image
+      is
+         Result : Imagelib.Image;
+         Report : Render_Report;
+         S      : Status_Code;
+         Direct : Byte_Array (1 .. W * H * 4) := [others => 7];
+      begin
+         Render (F, Result, Report, S, Options);
+         Check_Status (S, Ok, Label & ": render");
+         Render_To (F, Direct, W * 4, Report, S, Options);
+         Check_Status (S, Ok, Label & ": render to storage");
+         Check ((for all I in Direct'Range => Direct (I) = Result.Pixels.Element (Natural (I) - 1)),
+                Label & ": both ways to render agree");
+         return Result;
+      end Rendered;
+
+      --  The deep result's value C of a pixel.
+      function Deep_Value (F : Videolib.Frames.Frame; X, Y, C : Natural) return Natural is
+        (Videolib.Frames.Sample (F, 1, 8 * X + 2 * C, Y) + 256 * Videolib.Frames.Sample (F, 1, 8 * X + 2 * C + 1, Y));
+
+      type Pair is record
+         Alpha, Plain : Pixel_Format;
+         Depth        : Positive;
+      end record;
+      Pairs : constant array (Positive range <>) of Pair :=
+        [(Gray_Alpha_8, Gray_8, 8), (Gray_Alpha_16, Gray_16, 12), (YUVA420_8, YUV420_8, 8), (YUVA422_8, YUV422_8, 8),
+         (YUVA444_8, YUV444_8, 8), (YUVA420_16, YUV420_16, 10), (YUVA422_16, YUV422_16, 16),
+         (YUVA444_16, YUV444_16, 9), (GBRA_8, GBR_8, 8), (GBRA_16, GBR_16, 14)];
+   begin
+      --  With alpha the colours are those without, and alpha is the plane's value in the result's range.
+      for P of Pairs loop
+         declare
+            Top   : constant Positive := 2 ** P.Depth - 1;
+            Last  : constant Natural := Natural (Plane_Count (P.Alpha));
+            function Fill (Plane, X, Y : Natural) return Natural is (Mixed (Plane, X, Y) mod (Top + 1));
+            Label : constant String := Format_Image (P.Alpha);
+            One   : constant Videolib.Frames.Frame := Make_Frame (P.Alpha, W, H, Fill'Unrestricted_Access, P.Depth);
+            Two   : constant Videolib.Frames.Frame := Make_Frame (P.Plain, W, H, Fill'Unrestricted_Access, P.Depth);
+            Left  : constant Imagelib.Image := Rendered (One, Label);
+            Right : constant Imagelib.Image := Rendered (Two, Format_Image (P.Plain));
+            Deep_1, Deep_2 : Videolib.Frames.Frame;
+            Report : Render_Report;
+            S      : Status_Code;
+            Good   : Boolean := True;
+         begin
+            Render_Deep (One, Deep_1, Report, S);
+            Check_Status (S, Ok, Label & ": deep");
+            Render_Deep (Two, Deep_2, Report, S);
+            Check_Status (S, Ok, Label & ": deep without alpha");
+            for Y in 0 .. H - 1 loop
+               for X in 0 .. W - 1 loop
+                  for C in 0 .. 2 loop
+                     Good := Good
+                       and then Left.Pixels.Element (4 * (Y * W + X) + C) = Right.Pixels.Element (4 * (Y * W + X) + C)
+                       and then Deep_Value (Deep_1, X, Y, C) = Deep_Value (Deep_2, X, Y, C);
+                  end loop;
+                  declare
+                     A : constant Long_Float := Long_Float (Fill (Last, X, Y)) / Long_Float (Top);
+                  begin
+                     Good := Good
+                       and then Natural (Left.Pixels.Element (4 * (Y * W + X) + 3))
+                                = Natural (Long_Float'Floor (A * 255.0 + 0.5))
+                       and then Deep_Value (Deep_1, X, Y, 3) = Natural (Long_Float'Floor (A * 65_535.0 + 0.5))
+                       and then Right.Pixels.Element (4 * (Y * W + X) + 3) = 255;
+                  end;
+               end loop;
+            end loop;
+            Check (Good, Label & ": colours as without alpha, and the plane's alpha");
+         end;
+      end loop;
+
+      --  Deep green, blue and red: each colour in 0 .. 255, rounded with factors of 16 fraction bits.
+      for Depth in 9 .. 16 loop
+         declare
+            Top  : constant Positive := 2 ** Depth - 1;
+            function Fill (Plane, X, Y : Natural) return Natural is (Mixed (Plane, X, Y) mod (Top + 1));
+            RGB  : constant Imagelib.Image :=
+              Rendered (Make_Frame (GBR_16, W, H, Fill'Unrestricted_Access, Depth), "GBR_16" & Depth'Image);
+            Good : Boolean := True;
+         begin
+            for Y in 0 .. H - 1 loop
+               for X in 0 .. W - 1 loop
+                  for C in 0 .. 2 loop
+                     Good := Good
+                       and then abs (Long_Float (RGB.Pixels.Element (4 * (Y * W + X) + C))
+                                     - Long_Float (Fill ((case C is when 0 => 3, when 1 => 1, when others => 2), X, Y))
+                                       * 255.0 / Long_Float (Top)) < 0.54;
+                  end loop;
+               end loop;
+            end loop;
+            Check (Good, "GBR_16 of" & Depth'Image & " bits");
+         end;
+      end loop;
+
+      --  4:1:1 and 4:1:0: as a 4:4:4 picture whose chroma is interpolated here. Chroma lies on the first of four
+      --  columns; between rows it is centred.
+      for Format in Pixel_Format range YUV411_8 .. YUV410_8 loop
+         for Filter in Chroma_Filter loop
+            declare
+               function Fill (Plane, X, Y : Natural) return Natural is (Mixed (Plane, X, Y) mod 256);
+               CW : constant Positive := (W + 3) / 4;
+               CH : constant Positive := (if Format = YUV410_8 then (H + 3) / 4 else H);
+
+               function Interpolated (Plane, X, Y : Natural) return Natural is
+                  Column : constant Natural := X / 4;
+                  Beside : constant Natural := Natural'Min (Column + 1, CW - 1);
+                  Right  : constant Natural := (if Filter = Nearest_Chroma then 0 else X mod 4);
+                  Row    : constant Natural := (if Format = YUV410_8 then Y / 4 else Y);
+                  Other  : constant Natural :=
+                    (if Y mod 4 = 0 then Integer'Max (0, Row - 1) else Natural'Min (Row + 1, CH - 1));
+                  Part   : constant Natural :=
+                    (if Format = YUV410_8 and then Filter /= Nearest_Chroma and then Y mod 4 in 0 | 3 then 1 else 0);
+
+                  function Across (Line : Natural) return Natural is
+                    ((4 - Right) * Fill (Plane, Column, Line) + Right * Fill (Plane, Beside, Line));
+               begin
+                  return (if Plane = 1 then Fill (1, X, Y)
+                          else ((4 - Part) * Across (Row) + Part * Across (Other) + 8) / 16);
+               end Interpolated;
+
+               Options : constant Render_Options := (Default_Options with delta Chroma => Filter);
+               Label   : constant String := Format_Image (Format) & " " & Filter'Image;
+            begin
+               Check (Rendered (Make_Frame (Format, W, H, Fill'Unrestricted_Access), Label, Options).Pixels
+                      = Rendered (Make_Frame (YUV444_8, W, H, Interpolated'Unrestricted_Access), Label, Options).Pixels,
+                      Label & ": as interpolated 4:4:4");
+            end;
+         end loop;
+      end loop;
+   end New_Planar_Formats;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -1427,6 +1570,8 @@ package body Videolib.Testing.Test_Rendering is
       Register_Routine (T, Tone_Mapping'Access, "M25-02 PQ and HLG to sRGB within one of the formulas");
       Register_Routine (T, HDR_Policies'Access, "M25-02 every HDR frame is reported, on every number of tasks");
       Register_Routine (T, Deep_Rendering'Access, "M25-03 16-bit pictures: values, turned, scaled");
+      Register_Routine (T, New_Planar_Formats'Access,
+                        "M27-01 alpha planes, deep RGB, 4:1:1 and 4:1:0 are rendered as defined");
    end Register_Tests;
 
 end Videolib.Testing.Test_Rendering;

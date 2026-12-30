@@ -207,7 +207,7 @@ package body Videolib.Internal.Picture_Filters is
    overriding procedure Make (Item : Crop_Maker; Plane : Plane_Number; Row : Natural; Target : out Sample_Row);
    overriding procedure Make (Item : Crop_Maker; Plane : Plane_Number; Row : Natural; Target : out Sample_Row) is
       Kind : constant Pixel_Format := Format (Item.Source);
-      Part : constant Boolean := Plane > 1 and then Is_YCbCr (Kind);
+      Part : constant Boolean := Is_Chroma (Kind, Plane);
       From : constant Natural := Item.Left / 2 ** (if Part then Chroma_Shift_X (Kind) else 0) * Channels (Kind);
       Line : Sample_Row (0 .. Size_Of (Item.Source, Plane) - 1);
    begin
@@ -257,18 +257,23 @@ package body Videolib.Internal.Picture_Filters is
    end Sitings;
 
    --  How an axis of the result reads an axis of the source: sample I is at quarter-sample position
-   --  Start + 4 * I, or Start - 4 * I when Back.
+   --  Start + Step * I, or Start - Step * I when Back.
    type Axis_Map is record
       Back  : Boolean := False;
       Start : Integer := 0;
+      Step  : Positive := 4;
    end record;
 
    --  The map of a plane's axis with Size luma samples, subsampled by 2 ** Shift, sited at From in the source and
    --  To in the result.
    function Map_Of (Back : Boolean; Size : Positive; Shift : Natural; From, To : Siting) return Axis_Map is
-     (if Shift = 0 then (Back, (if Back then 4 * (Size - 1) else 0))
-      elsif Back then (True, 2 * (Size - 1) - To - From)
-      else (False, To - From));
+     (if Shift = 0 then (Back, (if Back then 4 * (Size - 1) else 0), 4)
+      elsif Back then (True, 2 * (Size - 1) - To - From, 4)
+      else (False, To - From, 4));
+
+   --  The map of an axis with a sample for every other one of luma to one with a sample for each.
+   function Doubled (Back : Boolean; Size : Positive; From : Siting) return Axis_Map is
+     (Back, (if Back then 2 * (Size - 1) else 0) - From, 2);
 
    type Turn_Maker is new Row_Maker with record
       Source       : View;
@@ -281,14 +286,14 @@ package body Videolib.Internal.Picture_Filters is
    overriding procedure Make (Item : Turn_Maker; Plane : Plane_Number; Row : Natural; Target : out Sample_Row) is
       Kind   : constant Pixel_Format := Format (Item.Source);
       Step   : constant Positive := Channels (Kind);
-      Chroma : constant Boolean := Plane > 1 and then Is_YCbCr (Kind);
+      Chroma : constant Boolean := Is_Chroma (Kind, Plane);
       Map_X  : constant Axis_Map := (if Chroma then Item.Chroma_X else Item.Luma_X);
       Map_Y  : constant Axis_Map := (if Chroma then Item.Chroma_Y else Item.Luma_Y);
       Wide   : constant Positive := Width (Item.Source, Plane);
       Count  : constant Positive := Target'Length / Step;
 
       function At_Quarter (Map : Axis_Map; Index : Natural) return Integer is
-        (if Map.Back then Map.Start - 4 * Index else Map.Start + 4 * Index);
+        (if Map.Back then Map.Start - Map.Step * Index else Map.Start + Map.Step * Index);
       function Whole (Quarters : Integer) return Integer is ((Quarters - Quarters mod 4) / 4);
       function Column (Index : Integer) return Natural is (Integer'Max (0, Integer'Min (Index, Wide - 1)));
 
@@ -378,7 +383,8 @@ package body Videolib.Internal.Picture_Filters is
             Transposed => Transposed,
             Luma_X     => Map_Of (Back_X, Wide, 0, 0, 0),
             Luma_Y     => Map_Of (Back_Y, High, 0, 0, 0),
-            Chroma_X   => Map_Of (Back_X, Wide, Shift_X, Across, New_X),
+            Chroma_X   => (if Transposed and then Shift_X /= Shift_Y and then Has_Alpha (Kind)
+                           then Doubled (Back_X, Wide, Across) else Map_Of (Back_X, Wide, Shift_X, Across, New_X)),
             Chroma_Y   => Map_Of (Back_Y, High, Shift_Y, Down, New_Y));
          Column : constant Siting := (if Transposed then New_Y else New_X);
          Line   : constant Siting := (if Transposed then New_X else New_Y);
@@ -396,7 +402,10 @@ package body Videolib.Internal.Picture_Filters is
             Info.Interlaced := False;
             Info.Top_First := True;
             if Shift_X /= Shift_Y then
-               Info.Layout.Format := YUV_Format (Shift_Y, Shift_X, Is_Deep (Kind));
+               --  There is no 4:4:0 format with alpha: turned 4:2:2 with alpha gets chroma for every sample.
+               Info.Layout.Format :=
+                 (if Has_Alpha (Kind) then (if Is_Deep (Kind) then YUVA444_16 else YUVA444_8)
+                  else YUV_Format (Shift_Y, Shift_X, Is_Deep (Kind)));
             end if;
          elsif Info.Interlaced and then Back_Y and then High mod 2 = 0 then
             Info.Top_First := not Info.Top_First;

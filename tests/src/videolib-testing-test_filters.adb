@@ -139,7 +139,18 @@ package body Videolib.Testing.Test_Filters is
    end record;
    Kinds : constant array (Positive range <>) of Sample_Format :=
      [(Gray_8, 8), (YUV420_8, 8), (YUV422_8, 8), (YUV440_8, 8), (YUV444_8, 8), (YUV420_16, 10), (YUV444_16, 16),
-      (GBR_8, 8), (RGB_24, 8), (BGRX_32, 8), (RGBA_32, 8), (RGBA_64, 16), (YUYV_422, 8)];
+      (GBR_8, 8), (RGB_24, 8), (BGRX_32, 8), (RGBA_32, 8), (RGBA_64, 16), (YUYV_422, 8), (Gray_Alpha_8, 8),
+      (Gray_Alpha_16, 12), (YUVA420_8, 8), (YUVA422_16, 10), (YUVA444_8, 8), (YUVA444_16, 12), (GBR_16, 12),
+      (GBRA_8, 8), (GBRA_16, 16)];
+
+   --  Whether a value of a frame is alpha, in a plane of its own or in a channel.
+   function Holds_Alpha (Format : Pixel_Format; Plane : Positive; Channel : Natural) return Boolean is
+     (if Format in Planar_Format then Has_Alpha (Format) and then Plane = Positive (Plane_Count (Format))
+      else Has_Alpha (Format) and then Channel = 3);
+
+   --  Whether a plane holds chroma.
+   function Holds_Chroma (Format : Pixel_Format; Plane : Positive) return Boolean is
+     (Is_YCbCr (Format) and then not Is_Gray (Format) and then Plane in 2 .. 3);
 
    --  One frame through one filter.
    function Through (Settings : Filter; F : Frames.Frame; Label : String) return Frames.Frame is
@@ -212,9 +223,9 @@ package body Videolib.Testing.Test_Filters is
               (Noise (Plane, X, Y, Channel) mod Top);
             Source : constant Frames.Frame := Painted (Kind.Format, W, H, Kind.Depth, Paint'Access);
             function SX (Plane : Positive) return Natural is
-              (if Plane > 1 and then Is_YCbCr (Kind.Format) then Chroma_Shift_X (Kind.Format) else 0);
+              (if Holds_Chroma (Kind.Format, Plane) then Chroma_Shift_X (Kind.Format) else 0);
             function SY (Plane : Positive) return Natural is
-              (if Plane > 1 and then Is_YCbCr (Kind.Format) then Chroma_Shift_Y (Kind.Format) else 0);
+              (if Holds_Chroma (Kind.Format, Plane) then Chroma_Shift_Y (Kind.Format) else 0);
 
             function Cropped (Plane : Positive; X, Y, Channel : Natural) return Long_Float is
               (Long_Float (Value (Source, Plane, X + 4 / 2 ** SX (Plane), Y + 6 / 2 ** SY (Plane), Channel)));
@@ -377,35 +388,40 @@ package body Videolib.Testing.Test_Filters is
               (Noise (Plane, X, Y, Channel) mod Top);
             Source : constant Frames.Frame := Painted (Kind.Format, 24, 10, Kind.Depth, Paint'Access);
 
-            function Is_Chroma (Plane : Positive) return Boolean is (Plane > 1 and then Is_YCbCr (Kind.Format));
-            function Kept (Channel : Natural) return Boolean is (Channel = 3);
+            function Is_Chroma (Plane : Positive) return Boolean is (Holds_Chroma (Kind.Format, Plane));
+            --  Neither alpha nor the unused bytes of BGRX_32 change.
+            function Kept (Plane : Positive; Channel : Natural) return Boolean is
+              (Channel = 3 or else Holds_Alpha (Kind.Format, Plane, Channel));
             function Whole (V : Long_Float) return Long_Float is (Long_Float'Floor (V + 0.5));
 
             function Bright (Plane : Positive; X, Y, Channel : Natural) return Long_Float is
                V : constant Long_Float := Long_Float (Value (Source, Plane, X, Y, Channel));
             begin
-               return (if Kept (Channel) or else Is_Chroma (Plane) then V
+               return (if Kept (Plane, Channel) or else Is_Chroma (Plane) then V
                        else Black + Whole ((V - Black) * 300.0 / 256.0 + Span * 20.0 / 256.0));
             end Bright;
 
             function Curved (Plane : Positive; X, Y, Channel : Natural) return Long_Float is
                V : constant Long_Float := Long_Float (Value (Source, Plane, X, Y, Channel));
             begin
-               return (if Kept (Channel) or else Is_Chroma (Plane) or else V <= Black or else V >= Black + Span then V
+               return (if Kept (Plane, Channel) or else Is_Chroma (Plane) or else V <= Black or else V >= Black + Span
+                       then V
                        else Black + Span * ((V - Black) / Span) ** (256.0 / 512.0));
             end Curved;
 
             --  Gray: chroma is neutral, colours become their pixel's BT.709 luma.
             function Colourless (Plane : Positive; X, Y, Channel : Natural) return Long_Float is
                function C (Number : Natural) return Long_Float is
-                 (if Kind.Format = GBR_8
+                 (if Kind.Format in GBR_8 .. GBRA_16
                   then Long_Float (Value (Source, (case Number is when 0 => 3, when 1 => 1, when others => 2), X, Y))
                   elsif Kind.Format = BGRX_32 then Long_Float (Value (Source, 1, X, Y, 2 - Number))
                   else Long_Float (Value (Source, 1, X, Y, Number)));
             begin
-               if Is_YCbCr (Kind.Format) then
+               if Holds_Alpha (Kind.Format, Plane, Channel) and then Plane > 1 then
+                  return Long_Float (Value (Source, Plane, X, Y));
+               elsif Is_YCbCr (Kind.Format) then
                   return (if Plane = 1 then Long_Float (Value (Source, 1, X, Y)) else 128.0 * Unit);
-               elsif Kept (Channel) then
+               elsif Kept (Plane, Channel) then
                   return Long_Float (Value (Source, 1, X, Y, 3));
                end if;
                return (54.0 * C (0) + 183.0 * C (1) + 19.0 * C (2)) / 256.0;
@@ -415,7 +431,7 @@ package body Videolib.Testing.Test_Filters is
                V    : constant Long_Float := Long_Float (Value (Source, Plane, X, Y, Channel));
                Zero : constant Long_Float := (if Is_Chroma (Plane) then 128.0 * Unit else Black);
             begin
-               return (if Kept (Channel) then V else Zero + (V - Zero) * 0.25);
+               return (if Kept (Plane, Channel) then V else Zero + (V - Zero) * 0.25);
             end Dimmed;
 
             Timed : Frames.Frame_Info := Frames.Info (Source);
@@ -570,8 +586,8 @@ package body Videolib.Testing.Test_Filters is
                   function Sharper (Plane : Positive; X, Y, Channel : Natural) return Long_Float is
                      Own : constant Long_Float := Long_Float (Value (Source, Plane, X, Y, Channel));
                   begin
-                     return (if (Has_Alpha (Kind.Format) and then Channel = 3)
-                               or else (Plane > 1 and then Is_YCbCr (Kind.Format)) then Own
+                     return (if Holds_Alpha (Kind.Format, Plane, Channel)
+                               or else Holds_Chroma (Kind.Format, Plane) then Own
                              else Own + (Own - Blurred (Plane, X, Y, Channel)) * 0.75);
                   end Sharper;
 
@@ -601,6 +617,111 @@ package body Videolib.Testing.Test_Filters is
          end if;
       end loop;
    end Neighbourhoods;
+
+   ------------------------------------------------------------------------------------------------------------
+   --  M27-01: pictures with alpha planes and with a chroma sample for four columns.
+
+   function Alike (Left, Right : Frames.Frame) return Boolean is
+      A : constant Frames.Frame_Info := Frames.Info (Left);
+      B : constant Frames.Frame_Info := Frames.Info (Right);
+   begin
+      return A.Layout.Format = B.Layout.Format and then A.Layout.Width = B.Layout.Width
+        and then A.Layout.Height = B.Layout.Height
+        and then (for all P in 1 .. Plane_Count (A.Layout.Format) =>
+                    (for all Y in 0 .. A.Layout.Planes (P).Height - 1 =>
+                       (for all X in 0 .. A.Layout.Planes (P).Width - 1 =>
+                          Frames.Sample (Left, P, X, Y) = Frames.Sample (Right, P, X, Y))));
+   end Alike;
+
+   procedure Alpha_And_Few_Chroma (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+
+      function Paint (Plane : Positive; X, Y, Channel : Natural) return Natural is
+        (Noise (Plane, X, Y, Channel) mod 256);
+      function Channel_Paint (Plane : Positive; X, Y, Channel : Natural) return Natural is
+        (Paint ((case Channel is when 0 => 3, when 1 => 1, when 2 => 2, when others => 4), X, Y, Plane - 1));
+
+      Planes_4 : constant Frames.Frame := Painted (GBRA_8, 24, 18, 8, Paint'Access);
+      Packed   : constant Frames.Frame := Painted (RGBA_32, 24, 18, 8, Channel_Paint'Access);
+
+      function Logo
+        (Plane : Positive with Unreferenced; X, Y, Channel : Natural) return Natural is
+        (if Channel = 3 then (X * 37 + Y * 11) mod 256 else (X * 50 + Y * 30 + Channel * 90) mod 256);
+      Picture : constant Frames.Frame := Painted (RGBA_32, 9, 7, 8, Logo'Access);
+
+      --  Every filter that makes one frame of one.
+      Settings : constant Filter_List :=
+        [(Kind => Crop, Left => 4, Top => 4, Width => 13, Height => 9, others => <>),
+         (Scale, 0, 0, 31, 11, Bicubic), (Rotate, Quarter), (Rotate, Half), (Mirror, Left_Right),
+         (Adjust, 20, 300, 200, 300), (Blur, 24, 0), (Sharpen, 24, 192), (Denoise, 60),
+         (Overlay, Picture, 5, 3, 200)];
+   begin
+      --  The same picture with its colours in planes and in pixels gives the same results.
+      for Item of Settings loop
+         declare
+            Left  : constant Frames.Frame := Through (Item, Planes_4, "GBRA_8 " & Item.Kind'Image);
+            Right : constant Frames.Frame := Through (Item, Packed, "RGBA_32 " & Item.Kind'Image);
+
+            function Want (Plane : Positive; X, Y, Channel : Natural) return Long_Float is
+              (Long_Float (Value (Right, 1, X, Y, (case Plane is when 1 => 1 + Channel, when 2 => 2, when 3 => 0,
+                                                                 when others => 3))));
+         begin
+            Compare (Left, "GBRA_8 as RGBA_32: " & Item.Kind'Image, 0, Want'Access);
+         end;
+      end loop;
+
+      --  4:1:1 and 4:1:0 are filtered as 4:2:2 and 4:2:0 with every chroma sample repeated.
+      for Format in Pixel_Format range YUV411_8 .. YUV410_8 loop
+         declare
+            Few  : constant Frames.Frame := Painted (Format, 26, 18, 8, Paint'Access);
+            Down : constant Positive := (if Format = YUV410_8 then 2 else 1);
+
+            function Repeated (Plane : Positive; X, Y, Channel : Natural) return Natural is
+              (if Plane = 1 then Paint (1, X, Y, Channel) else Paint (Plane, X / 2, Y / Down, Channel));
+            More : constant Frames.Frame :=
+              Painted ((if Format = YUV411_8 then YUV422_8 else YUV420_8), 26, 18, 8, Repeated'Access);
+         begin
+            for Item of Settings loop
+               Check (Alike (Through (Item, Few, Format_Image (Format)), Through (Item, More, "repeated")),
+                      Format_Image (Format) & " as its repeated samples: " & Item.Kind'Image);
+            end loop;
+         end;
+      end loop;
+
+      --  Turned 4:2:2 with alpha has chroma for every sample: smooth chroma stays where it was.
+      declare
+         function Ramp (Plane : Positive; X, Y : Natural; Channel : Natural with Unreferenced) return Natural is
+           (if Plane in 2 .. 3 then 400 + 2 * X * 16 + 8 * Y else (X * 31 + Y * 7) mod 1_024);
+         Source : constant Frames.Frame := Painted (YUVA422_16, 24, 18, 10, Ramp'Access);
+         Result : constant Frames.Frame := Through ((Rotate, Quarter), Source, "YUVA422_16 turned");
+
+         function Want (Plane : Positive; X, Y : Natural; Channel : Natural with Unreferenced) return Long_Float is
+           (if Plane in 2 .. 3 then Long_Float (400 + Natural'Min (Y, 22) * 16 + 8 * (17 - X))
+            else Long_Float (Value (Source, Plane, Y, 17 - X)));
+      begin
+         Check (Frames.Info (Result).Layout.Format = YUVA444_16, "turned 4:2:2 with alpha becomes 4:4:4 with alpha");
+         Compare (Result, "YUVA422_16 turned", 0, Want'Access);
+      end;
+
+      --  An overlay on 4:2:0 with alpha: the frame counts for its alpha times what the overlay leaves.
+      declare
+         function Flat (Plane : Positive; X, Y, Channel : Natural with Unreferenced) return Natural is
+           (case Plane is when 1 => 50, when 2 => 100, when 3 => 150, when others => 51);
+         function White
+           (Plane : Positive with Unreferenced; X, Y : Natural with Unreferenced; Channel : Natural) return Natural is
+           (if Channel = 3 then 102 else 255);
+         R : constant Frames.Frame :=
+           Through ((Overlay, Painted (RGBA_32, 4, 4, 8, White'Access), 2, 2, 256),
+                    Painted (YUVA420_8, 12, 8, 8, Flat'Access), "overlay on 4:2:0 with alpha");
+         --  Cover 0.4, under it 0.6 * 0.2 = 0.12, together 0.52.
+      begin
+         Check (Value (R, 4, 3, 3) = 133 and then Value (R, 4, 0, 0) = 51, "alpha under an overlay"
+                & Value (R, 4, 3, 3)'Image);
+         Check (Value (R, 1, 3, 3) = Natural (Long_Float'Floor ((50.0 * 0.12 + 235.0 * 0.4) / 0.52 + 0.5))
+                and then Value (R, 2, 1, 1) = Natural (Long_Float'Floor ((100.0 * 0.12 + 128.0 * 0.4) / 0.52 + 0.5)),
+                "colours under an overlay" & Value (R, 1, 3, 3)'Image & Value (R, 2, 1, 1)'Image);
+      end;
+   end Alpha_And_Few_Chroma;
 
    ------------------------------------------------------------------------------------------------------------
    --  M26-02: fields.
@@ -1106,6 +1227,7 @@ package body Videolib.Testing.Test_Filters is
       Register_Routine (T, Tones'Access, "M26-01 adjust and fade equal their formulas");
       Register_Routine (T, Overlays'Access, "M26-01 overlays mix by alpha in the frame's colours");
       Register_Routine (T, Neighbourhoods'Access, "M26-01 scale, blur, sharpen and denoise equal their sums");
+      Register_Routine (T, Alpha_And_Few_Chroma'Access, "M27-01 filters keep to alpha planes, 4:1:1 and 4:1:0");
       Register_Routine (T, Moving_Fields'Access, "M26-02 no combing is left of moving pictures");
       Register_Routine (T, Still_Fields'Access, "M26-02 still and progressive pictures stay unchanged");
       Register_Routine (T, Film'Access, "M26-02 film is restored from 2:3 pulldown");

@@ -5,16 +5,18 @@ package body Videolib.Pixel_Formats is
    function Plane_Count (Format : Pixel_Format) return Plane_Number is
      (case Format is
          when Gray_8 | Gray_16 => 1,
-         when YUV420_8 .. YUV444_16 | GBR_8 => 3,
+         when Gray_Alpha_8 | Gray_Alpha_16 => 2,
+         when YUV420_8 .. YUV410_8 | GBR_8 | GBR_16 => 3,
+         when YUVA420_8 .. YUVA444_16 | GBRA_8 | GBRA_16 => 4,
          when Packed_Format => 1);
 
    function Is_YCbCr (Format : Pixel_Format) return Boolean is
-     (Format in Gray_8 | Gray_16 | YUV420_8 .. YUV444_16 | YUYV_422);
+     (Format in Gray_8 .. YUVA444_16 | YUYV_422);
 
    function Element_Bytes (Format : Pixel_Format) return Positive is
      (case Format is
-         when Gray_8 | YUV420_8 .. YUV444_8 | GBR_8 => 1,
-         when Gray_16 | YUV420_16 .. YUV444_16 => 2,
+         when Gray_8 | Gray_Alpha_8 | YUV420_8 .. YUV444_8 | YUV411_8 .. YUVA444_8 | GBR_8 | GBRA_8 => 1,
+         when Gray_16 | Gray_Alpha_16 | YUV420_16 .. YUV444_16 | YUVA420_16 .. YUVA444_16 | GBR_16 | GBRA_16 => 2,
          when RGB_24 | BGR_24 => 3,
          when RGBX_32 | BGRX_32 | RGBA_32 | BGRA_32 => 4,
          when RGBA_64 => 8,
@@ -22,12 +24,15 @@ package body Videolib.Pixel_Formats is
 
    function Chroma_Shift_X (Format : Pixel_Format) return Natural is
      (case Format is
-         when YUV420_8 | YUV422_8 | YUV420_16 | YUV422_16 | YUYV_422 => 1,
+         when YUV420_8 | YUV422_8 | YUV420_16 | YUV422_16 | YUYV_422 | YUVA420_8 | YUVA422_8 | YUVA420_16
+            | YUVA422_16 => 1,
+         when YUV411_8 | YUV410_8 => 2,
          when others => 0);
 
    function Chroma_Shift_Y (Format : Pixel_Format) return Natural is
      (case Format is
-         when YUV420_8 | YUV440_8 | YUV420_16 | YUV440_16 => 1,
+         when YUV420_8 | YUV440_8 | YUV420_16 | YUV440_16 | YUVA420_8 | YUVA420_16 => 1,
+         when YUV410_8 => 2,
          when others => 0);
 
    function YUV_Format (Shift_X, Shift_Y : Natural; Deep : Boolean) return Pixel_Format is
@@ -75,7 +80,7 @@ package body Videolib.Pixel_Formats is
       Layout.Height := Height;
       for P in 1 .. Plane_Count (Format) loop
          declare
-            Is_Chroma : constant Boolean := P > 1 and then Is_YCbCr (Format);
+            Is_Chroma : constant Boolean := Videolib.Pixel_Formats.Is_Chroma (Format, P);
             Shift_X   : constant Natural := (if Is_Chroma then Chroma_Shift_X (Format) else 0);
             Shift_Y   : constant Natural := (if Is_Chroma then Chroma_Shift_Y (Format) else 0);
             --  Ceiling division without overflow at Natural'Last.

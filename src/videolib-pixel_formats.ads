@@ -17,6 +17,8 @@ is
    --  A native frame format.
    --  @enum Gray_8 One plane of 8-bit luma.
    --  @enum Gray_16 One plane of 16-bit little-endian luma (Bit_Depth significant bits).
+   --  @enum Gray_Alpha_8 Planes luma and straight alpha; 8-bit.
+   --  @enum Gray_Alpha_16 As Gray_Alpha_8 with 16-bit little-endian samples.
    --  @enum YUV420_8 Planes Y, Cb, Cr; chroma halved in both directions; 8-bit.
    --  @enum YUV422_8 Planes Y, Cb, Cr; chroma halved horizontally; 8-bit.
    --  @enum YUV440_8 Planes Y, Cb, Cr; chroma halved vertically only; 8-bit.
@@ -25,7 +27,18 @@ is
    --  @enum YUV422_16 As YUV422_8 with 16-bit little-endian samples.
    --  @enum YUV440_16 As YUV440_8 with 16-bit little-endian samples.
    --  @enum YUV444_16 As YUV444_8 with 16-bit little-endian samples.
+   --  @enum YUV411_8 Planes Y, Cb, Cr; a chroma sample for four columns; 8-bit.
+   --  @enum YUV410_8 Planes Y, Cb, Cr; a chroma sample for four columns and four rows; 8-bit.
+   --  @enum YUVA420_8 As YUV420_8 with a fourth plane of straight alpha at full resolution.
+   --  @enum YUVA422_8 As YUV422_8 with a fourth plane of straight alpha.
+   --  @enum YUVA444_8 As YUV444_8 with a fourth plane of straight alpha.
+   --  @enum YUVA420_16 As YUVA420_8 with 16-bit little-endian samples.
+   --  @enum YUVA422_16 As YUVA422_8 with 16-bit little-endian samples.
+   --  @enum YUVA444_16 As YUVA444_8 with 16-bit little-endian samples.
    --  @enum GBR_8 Planes G, B, R at full resolution; 8-bit (planar RGB).
+   --  @enum GBR_16 As GBR_8 with 16-bit little-endian samples.
+   --  @enum GBRA_8 As GBR_8 with a fourth plane of straight alpha.
+   --  @enum GBRA_16 As GBRA_8 with 16-bit little-endian samples.
    --  @enum RGB_24 Packed R, G, B bytes.
    --  @enum BGR_24 Packed B, G, R bytes.
    --  @enum RGBX_32 Packed R, G, B and one padding byte (opaque).
@@ -35,14 +48,19 @@ is
    --  @enum RGBA_64 Packed R, G, B, A of 16 bits each, little-endian, with straight alpha.
    --  @enum YUYV_422 Packed Y0 Cb Y1 Cr (YUY2); even width.
    type Pixel_Format is
-     (Gray_8, Gray_16,
+     (Gray_8, Gray_16, Gray_Alpha_8, Gray_Alpha_16,
       YUV420_8, YUV422_8, YUV440_8, YUV444_8, YUV420_16, YUV422_16, YUV440_16, YUV444_16,
-      GBR_8,
+      YUV411_8, YUV410_8,
+      YUVA420_8, YUVA422_8, YUVA444_8, YUVA420_16, YUVA422_16, YUVA444_16,
+      GBR_8, GBR_16, GBRA_8, GBRA_16,
       RGB_24, BGR_24, RGBX_32, BGRX_32, RGBA_32, BGRA_32, RGBA_64,
       YUYV_422);
 
    --  Formats with separate component planes.
-   subtype Planar_Format is Pixel_Format range Gray_8 .. GBR_8;
+   subtype Planar_Format is Pixel_Format range Gray_8 .. GBRA_16;
+
+   --  Planar luma and chroma, some with alpha.
+   subtype YUV_Planar_Format is Pixel_Format range YUV420_8 .. YUVA444_16;
 
    --  Packed formats.
    subtype Packed_Format is Pixel_Format range RGB_24 .. YUYV_422;
@@ -52,7 +70,7 @@ is
 
    --  The number of planes a format has.
    --  @param Format The format.
-   --  @return 1 for gray and packed formats, 3 for YUV and GBR planar formats.
+   --  @return 1 for gray and packed formats, 3 for YUV and GBR planar formats, one more for each of them with alpha.
    function Plane_Count (Format : Pixel_Format) return Plane_Number;
 
    --  Whether a format stores luma and chroma (YCbCr).
@@ -62,13 +80,30 @@ is
 
    --  Whether a format is gray only.
    --  @param Format The format.
-   --  @return True for Gray_8 and Gray_16.
-   function Is_Gray (Format : Pixel_Format) return Boolean is (Format in Gray_8 | Gray_16);
+   --  @return True for the Gray formats, with alpha or without.
+   function Is_Gray (Format : Pixel_Format) return Boolean is (Format in Gray_8 .. Gray_Alpha_16);
 
    --  Whether a format carries alpha.
    --  @param Format The format.
-   --  @return True for RGBA_32, BGRA_32 and RGBA_64.
-   function Has_Alpha (Format : Pixel_Format) return Boolean is (Format in RGBA_32 | BGRA_32 | RGBA_64);
+   --  @return True for RGBA_32, BGRA_32, RGBA_64 and the planar formats with an alpha plane.
+   function Has_Alpha (Format : Pixel_Format) return Boolean is
+     (Format in RGBA_32 | BGRA_32 | RGBA_64 | Gray_Alpha_8 | Gray_Alpha_16 | YUVA420_8 .. YUVA444_16
+        | GBRA_8 | GBRA_16);
+
+   --  Whether a plane holds the alpha of a planar format. Alpha is straight: the colours are not multiplied by it. It
+   --  has the size of the luma plane and always uses the full range of its depth.
+   --  @param Format The format.
+   --  @param Plane The plane.
+   --  @return True for the last plane of a planar format with alpha.
+   function Is_Alpha (Format : Pixel_Format; Plane : Plane_Number) return Boolean is
+     (Format in Planar_Format and then Has_Alpha (Format) and then Plane = Plane_Count (Format));
+
+   --  Whether a plane holds chroma.
+   --  @param Format The format.
+   --  @param Plane The plane.
+   --  @return True for planes 2 and 3 of the planar YUV formats.
+   function Is_Chroma (Format : Pixel_Format; Plane : Plane_Number) return Boolean is
+     (Format in YUV_Planar_Format and then Plane in 2 .. 3);
 
    --  Bytes per sample of a planar format, or per pixel of a packed one.
    --  @param Format The format.
@@ -79,16 +114,17 @@ is
    --  @param Format The format.
    --  @return True for the _16 formats and RGBA_64.
    function Is_Deep (Format : Pixel_Format) return Boolean is
-     (Format in Gray_16 | YUV420_16 | YUV422_16 | YUV440_16 | YUV444_16 | RGBA_64);
+     (Format in Gray_16 | Gray_Alpha_16 | YUV420_16 .. YUV444_16 | YUVA420_16 .. YUVA444_16 | GBR_16 | GBRA_16
+        | RGBA_64);
 
    --  Horizontal chroma subsampling: chroma width is Ceiling (Width / 2 ** Shift).
    --  @param Format The format.
-   --  @return 1 for 4:2:0 and 4:2:2, 0 otherwise.
+   --  @return 1 for 4:2:0 and 4:2:2, 2 for 4:1:1 and 4:1:0, 0 otherwise.
    function Chroma_Shift_X (Format : Pixel_Format) return Natural;
 
    --  Vertical chroma subsampling.
    --  @param Format The format.
-   --  @return 1 for 4:2:0 and 4:4:0, 0 otherwise.
+   --  @return 1 for 4:2:0 and 4:4:0, 2 for 4:1:0, 0 otherwise.
    function Chroma_Shift_Y (Format : Pixel_Format) return Natural;
 
    --  The 8-bit planar YUV format with given subsampling shifts, or the 16-bit one when Deep.

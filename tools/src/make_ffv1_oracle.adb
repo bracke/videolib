@@ -72,7 +72,14 @@ procedure Make_FFV1_Oracle is
             Add ("-pass"); Add (Image (Pass)); Add ("-passlogfile"); Add (Log);
          end if;
          Add ("-fflags"); Add ("+bitexact"); Add ("-flags:v"); Add ("+bitexact");
-         Add ("-f"); Add ("matroska"); Add (if Item.Two_Pass and then Pass = 1 then First_Pass else Output);
+         case Item.Inside is
+            when FFV1.Matroska  => Add ("-f"); Add ("matroska");
+            when FFV1.AVI       => Add ("-f"); Add ("avi");
+            when FFV1.QuickTime => Add ("-f"); Add ("mov");
+            --  FFmpeg's MP4 writer has no tag for FFV1; its QuickTime writer takes the brand.
+            when FFV1.MP4       => Add ("-f"); Add ("mov"); Add ("-brand"); Add ("mp42");
+         end case;
+         Add (if Item.Two_Pass and then Pass = 1 then First_Pass else Output);
          if Processes.Run_Status ("encode " & Item.Name.all, Target, Processes.Locate_Command ("ffmpeg"), Args) /= 0
          then
             Ada.Text_IO.Put_Line ("make_ffv1_oracle: FFmpeg could not encode " & Item.Name.all);

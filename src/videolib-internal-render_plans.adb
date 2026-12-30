@@ -16,6 +16,25 @@ package body Videolib.Internal.Render_Plans is
    begin
       if Shift = 0 then
          return (I0 => P, I1 => P, W0 => 4, W1 => 0);
+      elsif Shift = 2 then
+         declare
+            Own  : constant Natural := P / 4;
+            --  How many quarters of a chroma sample the position lies behind sample Own; between them a centred
+            --  position is rounded away from the sample's own place.
+            Past : constant Integer :=
+              (case Where is
+                  when Cosited_First  => P mod 4,
+                  when Centred        => (case P mod 4 is when 0 => -1, when 1 => 0, when 2 => 0, when others => 1),
+                  when Cosited_Second => P mod 4 - 3);
+         begin
+            if Filter = Nearest_Chroma or else Past = 0 then
+               return (I0 => Own, I1 => Own, W0 => 4, W1 => 0);
+            elsif Past > 0 then
+               return (I0 => Own, I1 => Natural'Min (Own + 1, Last), W0 => 4 - Past, W1 => Past);
+            else
+               return (I0 => (if Own = 0 then 0 else Own - 1), I1 => Own, W0 => -Past, W1 => 4 + Past);
+            end if;
+         end;
       elsif Filter = Nearest_Chroma then
          return (I0 => K, I1 => K, W0 => 4, W1 => 0);
       end if;

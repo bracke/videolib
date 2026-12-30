@@ -1389,6 +1389,9 @@ package body Videolib.Internal.Containers.MP4 is
               and then Track.Codec_Private.Is_Empty
             then
                Set_Private (Track, Data, First, Last);
+            elsif Kind = "glbl" and then Format = "FFV1" and then Track.Codec_Private.Is_Empty then
+               --  RFC 9043 section 4.3.3.2.
+               Set_Private (Track, Data, First, Last);
             elsif Kind = Format and then Kind in MS_ADPCM | IMA_ADPCM and then Track.Codec_Private.Is_Empty then
                --  The WAVEFORMATEX, in the box named like the sample entry.
                Set_Private (Track, Data, First, Last);
@@ -1615,7 +1618,7 @@ package body Videolib.Internal.Containers.MP4 is
                   --  In capitals, as in AVI files, it may be either.
                   Track.Codec := MPEG1_Video;
                elsif Videolib.Internal.Video_Tags.Codec_Of (Format)
-                 in MPEG1_Video | MPEG2_Video | MPEG4_Part2 | H263 | Sorenson_H263 | MS_MPEG4_V1 .. MS_MPEG4_V3
+                 in MPEG1_Video | MPEG2_Video | MPEG4_Part2 | H263 | Sorenson_H263 | MS_MPEG4_V1 .. MS_MPEG4_V3 | FFV1
                then
                   Track.Codec := Videolib.Internal.Video_Tags.Codec_Of (Format);
                elsif Format = "raw " then

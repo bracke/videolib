@@ -247,14 +247,11 @@ package body Videolib.Internal.Picture_Kernels is
    end record;
    overriding procedure Make (Item : Column_Maker; Plane : Plane_Number; Row : Natural; Target : out Sample_Row);
 
-   function Is_Chroma (Kind : Pixel_Format; Plane : Plane_Number) return Boolean is
-     (Plane > 1 and then Is_YCbCr (Kind));
-
    overriding procedure Make (Item : Column_Maker; Plane : Plane_Number; Row : Natural; Target : out Sample_Row) is
       subtype Line is Sample_Row (0 .. Target'Length - 1);
       Kind : constant Pixel_Format := Format (Item.Source);
    begin
-      if Item.Sharp and then Is_Chroma (Kind, Plane) then
+      if Item.Sharp and then (Is_Chroma (Kind, Plane) or else Is_Alpha (Kind, Plane)) then
          Load (Item.Source, Plane, Row, Target);
          return;
       end if;
@@ -315,7 +312,7 @@ package body Videolib.Internal.Picture_Kernels is
          begin
             Load (Item.Source, Plane, Row, Own);
             for X in Line'Range loop
-               if Has_Alpha (Kind) and then X mod Step = 3 then
+               if Step = 4 and then Has_Alpha (Kind) and then X mod Step = 3 then
                   Target (Target'First + X) := Own (X);
                else
                   declare
@@ -347,7 +344,7 @@ package body Videolib.Internal.Picture_Kernels is
    begin
       Result := Videolib.Frames.Null_Frame;
       for P in 1 .. Plane_Count (Kind) loop
-         if not (Sharp and then Is_Chroma (Kind, P)) then
+         if not (Sharp and then (Is_Chroma (Kind, P) or else Is_Alpha (Kind, P))) then
             Weigh_Rows (Source, P, Across (if Is_Chroma (Kind, P) then 2 else 1), Passes (P), Space, Status);
             if Status /= Ok then
                return;

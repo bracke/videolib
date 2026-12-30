@@ -58,7 +58,8 @@ package body Videolib.Internal.Picture_Tones is
            (case Channel is when 0 => Blue, when 1 => Green, when 2 => Red,
                             when others => (if Has_Alpha (Kind) then Alpha else Unused)),
          when others =>
-           (if Colours then (case Plane is when 1 => Green, when 2 => Blue, when others => Red)
+           (if Is_Alpha (Kind, Plane) then Alpha
+            elsif Colours then (case Plane is when 1 => Green, when 2 => Blue, when others => Red)
             else (case Plane is when 1 => Luma, when 2 => Blue_Difference, when others => Red_Difference)));
 
    --  Value / 256, to nearest, halves up.
@@ -95,7 +96,9 @@ package body Videolib.Internal.Picture_Tones is
       end Coloured;
    begin
       Load (Item.Source, Plane, Row, Target);
-      if not Item.Codes.Colours then
+      if Is_Alpha (Kind, Plane) then
+         return;
+      elsif not Item.Codes.Colours then
          if Plane = 1 then
             for V of Target loop
                V := Curved (V);
@@ -243,13 +246,36 @@ package body Videolib.Internal.Picture_Tones is
    overriding procedure Make (Item : Overlay_Maker; Plane : Plane_Number; Row : Natural; Target : out Sample_Row) is
       Kind    : constant Pixel_Format := Format (Item.Source);
       Step    : constant Positive := Channels (Kind);
-      Chroma  : constant Boolean := Plane > 1 and then Is_YCbCr (Kind);
+      Chroma  : constant Boolean := Is_Chroma (Kind, Plane);
       Cells_X : constant Positive := 2 ** (if Chroma then Chroma_Shift_X (Kind) else 0);
       Cells_Y : constant Positive := 2 ** (if Chroma then Chroma_Shift_Y (Kind) else 0);
       Wide    : constant Positive := Width (Item.Picture, 1);
       High    : constant Positive := Height (Item.Picture, 1);
       Lines   : array (0 .. Cells_Y - 1) of Sample_Row (0 .. 4 * Wide - 1);
       Used    : array (0 .. Cells_Y - 1) of Boolean := [others => False];
+      --  The rows of an alpha plane that this row covers.
+      Planar  : constant Boolean := Kind in Planar_Format and then Has_Alpha (Kind);
+      Across  : constant Positive := (if Planar then Width (Item.Source, 1) else 1);
+      Alphas  : array (0 .. (if Planar then Cells_Y - 1 else 0)) of Sample_Row (0 .. Across - 1) :=
+        [others => [others => 0]];
+
+      --  The frame's own alpha for the value at position I of Target, from 0 to 1.
+      function Own_Alpha (I : Natural) return Long_Float is
+         Sum, Count : Sample := 0;
+      begin
+         if not Has_Alpha (Kind) then
+            return 1.0;
+         elsif not Planar then
+            return Long_Float (Target (Target'First + I * Step + 3)) / Item.Highest;
+         end if;
+         for L in Alphas'Range loop
+            for X in I * Cells_X .. Natural'Min (I * Cells_X + Cells_X, Across) - 1 loop
+               Sum := Sum + Alphas (L) (X);
+               Count := Count + 1;
+            end loop;
+         end loop;
+         return Long_Float (Sum) / Long_Float (Count) / Item.Highest;
+      end Own_Alpha;
    begin
       Load (Item.Source, Plane, Row, Target);
       for L in Lines'Range loop
@@ -260,6 +286,11 @@ package body Videolib.Internal.Picture_Tones is
       end loop;
       if not (for some U of Used => U) then
          return;
+      end if;
+      if Planar then
+         for L in Alphas'Range loop
+            Load (Item.Source, Plane_Count (Kind), Row * Cells_Y + L, Alphas (L));
+         end loop;
       end if;
       for I in 0 .. Target'Length / Step - 1 loop
          declare
@@ -288,7 +319,7 @@ package body Videolib.Internal.Picture_Tones is
                   First : constant Natural := Target'First + I * Step;
                   --  With alpha of its own the frame counts for what the overlay leaves of it.
                   Under : constant Long_Float :=
-                    (1.0 - Cover) * (if Has_Alpha (Kind) then Long_Float (Target (First + 3)) / Item.Highest else 1.0);
+                    (1.0 - Cover) * Own_Alpha (I);
                   Whole : constant Long_Float := Cover + Under;
                begin
                   for C in 0 .. Step - 1 loop

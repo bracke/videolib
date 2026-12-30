@@ -35,6 +35,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | ivf | vp9 | profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; 8 or 16-bit samples cropped to the frame size, one picture per packet |
 | avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| avi | ffv1 | RFC 9043 versions 0, 1 and 3 (micro_version 4 and later), 8 to 16 bits: YCbCr of any chroma subsampling, gray and RGB (JPEG 2000 RCT), with or without alpha, as planar formats of 8 or 16 bits; Golomb-Rice and both range coder transition tables, coded initial states, slices with or without CRCs, key and dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' in Matroska |
 | avi | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | avi | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | avi | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
@@ -57,7 +58,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | gif | gif_animation | GIF87a and GIF89a via giflib: global and local palettes, interlace, transparency, disposal 0 to 3, composed to straight RGBA_32 with centisecond timing and repetition metadata |
 | matroska | raw_video | V_UNCOMPRESSED with ColourSpace I420, IYUV, YV12, YUY2, Y800 or GREY |
 | matroska | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
-| matroska | ffv1 | RFC 9043 version 3 (micro_version 4 and later), 8-bit: YCbCr 4:2:0, 4:2:2, 4:4:4 and gray as YUV420_8, YUV422_8, YUV444_8 and Gray_8, RGB (JPEG 2000 RCT) as GBR_8; Golomb-Rice and both range coder transition tables, coded initial states, slices with or without CRCs, key and dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' |
+| matroska | ffv1 | RFC 9043 versions 0, 1 and 3 (micro_version 4 and later), 8 to 16 bits: YCbCr of any chroma subsampling, gray and RGB (JPEG 2000 RCT), with or without alpha, as planar formats of 8 or 16 bits; Golomb-Rice and both range coder transition tables, coded initial states, slices with or without CRCs, key and dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' in Matroska |
 | matroska | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | matroska | vp9 | profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; 8 or 16-bit samples cropped to the frame size, one picture per packet |
 | matroska | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
@@ -93,6 +94,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | webm | opus | RFC 6716 SILK, CELT and hybrid via audiolib, mapping families 0, 1 and 255 (RFC 7845); A_OPUS with CodecDelay and DiscardPadding applied |
 | webm | vorbis | Vorbis I via audiolib: floor 0 and 1, every residue type, 1 to 8 channels; A_VORBIS with Xiph laced headers |
 | mp4 | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| mp4 | ffv1 | RFC 9043 versions 0, 1 and 3 (micro_version 4 and later), 8 to 16 bits: YCbCr of any chroma subsampling, gray and RGB (JPEG 2000 RCT), with or without alpha, as planar formats of 8 or 16 bits; Golomb-Rice and both range coder transition tables, coded initial states, slices with or without CRCs, key and dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' in Matroska |
 | mp4 | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
 | mp4 | vp9 | profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; 8 or 16-bit samples cropped to the frame size, one picture per packet |
 | mp4 | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
@@ -114,6 +116,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | mp4 | amr_wb | AMR-WB via audiolib: every bit rate, comfort noise, one channel; sawb |
 | quicktime | raw_video | 'raw ' 24-bit RGB, rows padded to an even length |
 | quicktime | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
+| quicktime | ffv1 | RFC 9043 versions 0, 1 and 3 (micro_version 4 and later), 8 to 16 bits: YCbCr of any chroma subsampling, gray and RGB (JPEG 2000 RCT), with or without alpha, as planar formats of 8 or 16 bits; Golomb-Rice and both range coder transition tables, coded initial states, slices with or without CRCs, key and dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' in Matroska |
 | quicktime | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | quicktime | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | quicktime | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
@@ -495,20 +498,25 @@ through `Videolib.Packets.Create`.
   invalid streams end with a status (fetched at test time, docs/TESTING.md); playback and exact seeking in all
   three containers match the same digests.
 
-### FFV1 version 3 (M11)
+### FFV1 (M11, M27)
 
-- FFV1 (RFC 9043) version 3 in Matroska, micro_version 4 and later, 8-bit samples: YCbCr 4:2:0, 4:2:2, 4:4:4
-  and gray (`colorspace_type` 0) and RGB through the JPEG 2000 RCT (`colorspace_type` 1); Golomb-Rice
+- FFV1 (RFC 9043) versions 0, 1 and 3 (micro_version 4 and later) in Matroska, AVI, MP4 and QuickTime, 8 to 16 bits a
+  sample: YCbCr of any chroma subsampling up to one sample for 16 columns or rows, and gray (`colorspace_type` 0), and
+  RGB through the JPEG 2000 RCT (`colorspace_type` 1), each with or without an alpha plane; Golomb-Rice
   (`coder_type` 0) and the range coder with the default (1) or a coded (2) state transition table; small and
   large context models, any number of quantization table sets, coded initial states; the slice raster with
   per-slice CRCs and `error_status` when `ec` is set; key frames and the dependent frames that continue their
-  context state. The configuration record comes from `V_FFV1` CodecPrivate or after the BITMAPINFOHEADER of
-  `V_MS/VFW/FOURCC` 'FFV1'.
-- Output: `YUV420_8`, `YUV422_8`, `YUV444_8`, `Gray_8` or `GBR_8`, exact (FFV1 is lossless); colour from the
-  container, which FFV1 does not signal. A slice starting between two chroma samples (an odd luma position in a
-  subsampled direction) codes the chroma column or row its neighbour codes too (docs/SPECIFICATION.md).
-- Refused, `Unsupported_Profile`: versions 0 to 2 and 4, micro_version below 4, sample depths other than 8,
-  transparency planes, subsampling other than 4:2:0, 4:2:2 and 4:4:4, `colorspace_type` above 1. `Malformed`
+  context state. The configuration record of version 3 comes from `V_FFV1` CodecPrivate, after the BITMAPINFOHEADER of
+  AVI and of `V_MS/VFW/FOURCC` 'FFV1', or from the `glbl` box of MP4 and QuickTime; versions 0 and 1 have their
+  parameters in the key frames.
+- Output: planar formats, exact (FFV1 is lossless): `Gray_8`, `YUV420_8`, `YUV422_8`, `YUV440_8`, `YUV444_8`, `YUV411_8`,
+  `YUV410_8`, `GBR_8`, those with alpha (`Gray_Alpha_8`, `YUVA420_8`, `YUVA422_8`, `YUVA444_8`, `GBRA_8`), and their
+  16-bit forms above 8 bits. A subsampling without a format of its own comes in the next finer one with repeated chroma
+  samples (docs/SPECIFICATION.md). Colour comes from the container, as FFV1 does not signal it. A slice starting between
+  two chroma samples (an odd luma position in a subsampled direction) codes the chroma column or row its neighbour codes
+  too; one that no slice codes repeats its neighbour.
+- Refused, `Unsupported_Profile`: version 2, which was never finished, and version 4, which is not published as a
+  standard yet; micro_version below 4; fewer than 8 or more than 16 bits a sample; `colorspace_type` above 1. `Malformed`
   (`Codec_Bad_Configuration`): `coder_type` above 2, RGB with chroma subsampling, no or more than eight table
   sets, table runs past 128 entries, more than 32768 contexts, `ec` or `intra` above 1, more slices than
   pixels. A record CRC mismatch is `Integrity_Error`. In frames: a slice CRC mismatch is `Integrity_Error`
@@ -541,7 +549,7 @@ through `Videolib.Packets.Create`.
 
 - Fragmented MP4: see the MP4 section above.
 - Every required binding of IMPLEMENTATION_PLAN.md §3.2 is verified and has an independent sample: the libvpx test vectors (IVF VP8 and VP9, fetched at
-  test time), the FFV1 offline oracle (Matroska FFV1) and 20 interoperability samples written offline by
+  test time), the FFV1 offline oracle (FFV1 in Matroska, AVI, MP4 and QuickTime) and 20 interoperability samples written offline by
   FFmpeg 6.1.1 from this project's frames (tests/fixtures/interop/): raw video in YUV4MPEG2 (4:2:0, mono),
   AVI (BGR 24-bit, YUY2), Matroska and QuickTime (RGB 24-bit); MJPEG in AVI, Matroska, MP4 (`mp4v` with the
   JPEG object type) and QuickTime; GIF; VP8 in Matroska and WebM; lossless VP9 in Matroska, WebM and MP4; AVC in

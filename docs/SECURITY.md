@@ -77,7 +77,7 @@ Upstream decoders allocate their own working storage, which videolib bounds and 
   4:2:2 video, and twice as much above 8 bits) of
   samples and its motion data per macroblock; the macroblock state, the parameter sets and the unescaped NAL unit are
   reserved too. All of it is released when the decoder is closed.
-- FFV1: the configured decoder reserves 2 bytes per sample of its planes and 64 bytes per slice raster cell,
+- FFV1: the configured decoder reserves 2 bytes per sample of its planes (4 for 16-bit RGB) and 64 bytes per slice raster cell,
   plus 32 bytes per context of coded initial states, within `Max_Side`, `Max_Frame_Pixels` and a configuration
   record within `Max_Metadata_Field`; each key frame reserves per slice 32 bytes (range coder) or 16 bytes
   (Golomb-Rice) per context of its two table sets, at most 32768 contexts each, released at the next key

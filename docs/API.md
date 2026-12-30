@@ -67,7 +67,8 @@ pictures side by side, so up to `Workers - 1` frames come only with later packet
 `Videolib.Frames.Info` gives the layout (`Videolib.Pixel_Formats.Frame_Layout`: format, depth, planes with
 width, height, row bytes, stride and offset), visible size, sample aspect, colour description, timestamps,
 generation and sequence. `Read_Plane` passes a read-only view of one plane; `Copy_Plane` copies into caller
-storage with a caller stride; `Sample` reads one sample (16-bit formats little-endian). `Interlaced` says
+storage with a caller stride; `Sample` reads one sample (16-bit formats little-endian). A format with planar alpha
+(`Pixel_Formats.Has_Alpha`) has it, straight, in its last plane: `Is_Alpha` and `Is_Chroma` tell what a plane holds. `Interlaced` says
 the picture holds two interleaved fields, as signalled, and `Top_First` which of them is the earlier one;
 `Videolib.Filters` deinterlaces.
 

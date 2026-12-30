@@ -16,7 +16,16 @@ package body Videolib.Internal.Filter_Rows is
      ((Storage => Frame_Bridge.Storage (Item), Info => Videolib.Frames.Info (Item)));
 
    function Format (Item : View) return Pixel_Format is
-     (if Item.Info.Layout.Format = YUYV_422 then YUV422_8 else Item.Info.Layout.Format);
+     (case Item.Info.Layout.Format is
+         when YUYV_422 | YUV411_8 => YUV422_8,
+         when YUV410_8            => YUV420_8,
+         when others              => Item.Info.Layout.Format);
+
+   --  How many samples of a row, and of a column, a stored chroma sample stands for in the format read.
+   function Repeat_X (Item : View; Plane : Plane_Number) return Positive is
+     (if Item.Info.Layout.Format in YUV411_8 | YUV410_8 and then Plane in 2 .. 3 then 2 else 1);
+   function Repeat_Y (Item : View; Plane : Plane_Number) return Positive is
+     (if Item.Info.Layout.Format = YUV410_8 and then Plane in 2 .. 3 then 2 else 1);
 
    function Channels (Format : Pixel_Format) return Positive is
      (case Format is
@@ -26,9 +35,9 @@ package body Videolib.Internal.Filter_Rows is
          when Planar_Format => 1);
 
    function Shift_X (Format : Pixel_Format; Plane : Plane_Number) return Natural is
-     (if Plane > 1 and then Is_YCbCr (Format) then Chroma_Shift_X (Format) else 0);
+     (if Is_Chroma (Format, Plane) then Chroma_Shift_X (Format) else 0);
    function Shift_Y (Format : Pixel_Format; Plane : Plane_Number) return Natural is
-     (if Plane > 1 and then Is_YCbCr (Format) then Chroma_Shift_Y (Format) else 0);
+     (if Is_Chroma (Format, Plane) then Chroma_Shift_Y (Format) else 0);
 
    function Halved (Size : Positive; Shift : Natural) return Positive is ((Size - 1) / 2 ** Shift + 1);
 
@@ -42,7 +51,8 @@ package body Videolib.Internal.Filter_Rows is
       Packed : constant Boolean := Item.Info.Layout.Format = YUYV_422;
       P      : constant Plane_Layout := Item.Info.Layout.Planes (if Packed then 1 else Plane);
       Inside : constant Natural := Integer'Max (0, Integer'Min (Row, Height (Item, Plane) - 1));
-      Y      : constant Natural := Item.Info.Crop_Top / 2 ** Shift_Y (Kind, Plane) + Inside;
+      Y      : constant Natural :=
+        (Item.Info.Crop_Top / 2 ** Shift_Y (Kind, Plane) + Inside) / Repeat_Y (Item, Plane);
       X      : constant Natural := Item.Info.Crop_Left / 2 ** Shift_X (Kind, Plane);
       Start  : constant Byte_Offset := 1 + Byte_Offset (P.Offset + Byte_Count (Y) * P.Stride);
       Data   : Byte_Array renames Item.Storage.Data.all;
@@ -70,9 +80,15 @@ package body Videolib.Internal.Filter_Rows is
          declare
             First : constant Byte_Offset := Start + Byte_Offset (X) * Byte_Offset (P.Element_Bytes);
          begin
-            for I in Into'Range loop
-               Into (I) := Sample (Data (First + Byte_Offset (I - Into'First)));
-            end loop;
+            if Repeat_X (Item, Plane) = 1 then
+               for I in Into'Range loop
+                  Into (I) := Sample (Data (First + Byte_Offset (I - Into'First)));
+               end loop;
+            else
+               for I in Into'Range loop
+                  Into (I) := Sample (Data (Start + Byte_Offset ((X + I - Into'First) / Repeat_X (Item, Plane))));
+               end loop;
+            end if;
          end;
       end if;
    end Load;
@@ -82,10 +98,11 @@ package body Videolib.Internal.Filter_Rows is
       Packed : constant Boolean := Item.Info.Layout.Format = YUYV_422;
       P      : constant Plane_Layout := Item.Info.Layout.Planes (if Packed then 1 else Plane);
       Y      : constant Natural :=
-        Item.Info.Crop_Top / 2 ** Shift_Y (Kind, Plane) + Integer'Max (0, Integer'Min (Row, Height (Item, Plane) - 1));
+        (Item.Info.Crop_Top / 2 ** Shift_Y (Kind, Plane)
+         + Integer'Max (0, Integer'Min (Row, Height (Item, Plane) - 1))) / Repeat_Y (Item, Plane);
       X      : constant Natural :=
-        Item.Info.Crop_Left / 2 ** Shift_X (Kind, Plane)
-        + Integer'Max (0, Integer'Min (Column, Width (Item, Plane) - 1));
+        (Item.Info.Crop_Left / 2 ** Shift_X (Kind, Plane)
+         + Integer'Max (0, Integer'Min (Column, Width (Item, Plane) - 1))) / Repeat_X (Item, Plane);
       Start  : constant Byte_Offset := 1 + Byte_Offset (P.Offset + Byte_Count (Y) * P.Stride);
       Data   : Byte_Array renames Item.Storage.Data.all;
    begin

@@ -25,6 +25,7 @@ package body Videolib.Capabilities is
       (IVF, VP8, Verified), (WebM, VP8, Verified), (Matroska, VP8, Verified), (IVF, VP9, Verified),
       (WebM, VP9, Verified), (Matroska, VP9, Verified), (MP4, MJPEG, Verified), (MP4, VP8, Verified),
       (MP4, VP9, Verified), (QuickTime, Raw_Video, Verified), (QuickTime, MJPEG, Verified), (Matroska, FFV1, Verified),
+      (AVI, FFV1, Verified), (MP4, FFV1, Verified), (QuickTime, FFV1, Verified),
       (Matroska, PCM_Audio, Verified), (Matroska, FLAC, Verified), (Matroska, Opus, Verified),
       (WebM, Opus, Verified), (WebM, Vorbis, Verified), (AVI, PCM_Audio, Verified), (MP4, PCM_Audio, Verified),
       (MP4, FLAC, Verified), (QuickTime, PCM_Audio, Verified),
@@ -128,10 +129,11 @@ package body Videolib.Capabilities is
               & " transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size"
               & " changes; 8 or 16-bit samples cropped to the frame size, one picture per packet",
             when FFV1 =>
-              "RFC 9043 version 3 (micro_version 4 and later), 8-bit: YCbCr 4:2:0, 4:2:2, 4:4:4 and gray as"
-              & " YUV420_8, YUV422_8, YUV444_8 and Gray_8, RGB (JPEG 2000 RCT) as GBR_8; Golomb-Rice and both"
+              "RFC 9043 versions 0, 1 and 3 (micro_version 4 and later), 8 to 16 bits: YCbCr of any chroma"
+              & " subsampling, gray and RGB (JPEG 2000 RCT), with or without alpha, as planar formats of 8 or 16 bits;"
+              & " Golomb-Rice and both"
               & " range coder transition tables, coded initial states, slices with or without CRCs, key and"
-              & " dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1'",
+              & " dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' in Matroska",
             when AVC =>
               "Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive"
               & " and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded"

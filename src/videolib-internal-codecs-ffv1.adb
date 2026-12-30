@@ -24,11 +24,14 @@ package body Videolib.Internal.Codecs.FFV1 is
    --  Bounds on what a configuration may ask for (RFC 9043 sections 4.1.2 and 4.2.13).
    Max_Context_Count : constant := 32_768;
    Max_Symbol_Exponent : constant := 31;
+   --  The largest log2 of a chroma subsampling: one sample for 16.
+   Max_Chroma_Shift    : constant := 4;
 
    procedure Free_States is new Ada.Unchecked_Deallocation (State_Array, State_Access);
    procedure Free_VLC is new Ada.Unchecked_Deallocation (VLC_Array, VLC_Access);
    procedure Free_Slices is new Ada.Unchecked_Deallocation (Slice_Context_Array, Slice_Context_Access);
    procedure Free_Samples is new Ada.Unchecked_Deallocation (Sample_Array, Sample_Access);
+   procedure Free_Samples is new Ada.Unchecked_Deallocation (Large_Sample_Array, Large_Sample_Access);
 
    procedure Fail
      (Env    : in out Environment;
@@ -312,36 +315,86 @@ package body Videolib.Internal.Codecs.FFV1 is
       end if;
    end Release_Slices;
 
-   procedure Release_Storage (Codec : in out FFV1_Decoder) is
+   --  Free the planes and the states of the slices.
+   procedure Release_Planes (Codec : in out FFV1_Decoder) is
    begin
       Release_Slices (Codec);
       Free_Slices (Codec.Slices);
       for P of Codec.Planes loop
          Free_Samples (P.Data);
-         P := (Data => null, Width => 0, Height => 0);
+         Free_Samples (P.Large);
+         P := (others => <>);
       end loop;
+      if Codec.Plane_Bytes > 0 then
+         Memory_Budget.Release (Codec.Account, Codec.Plane_Bytes);
+      end if;
+      Codec.Plane_Bytes := 0;
+   end Release_Planes;
+
+   procedure Release_Storage (Codec : in out FFV1_Decoder) is
+   begin
+      Release_Planes (Codec);
       for I of Codec.Initial loop
          Free_States (I);
       end loop;
-      if Codec.Plane_Bytes + Codec.Initial_Bytes > 0 then
-         Memory_Budget.Release (Codec.Account, Codec.Plane_Bytes + Codec.Initial_Bytes);
+      if Codec.Initial_Bytes > 0 then
+         Memory_Budget.Release (Codec.Account, Codec.Initial_Bytes);
       end if;
-      Codec.Plane_Bytes := 0;
       Codec.Initial_Bytes := 0;
       Codec.Configured := False;
       Codec.Has_Key := False;
    end Release_Storage;
 
    ---------------------------------------------------------------------------------------------------------------
-   --  Configuration record (sections 4.1 to 4.3).
+   --  Parameters (sections 4.1 to 4.3).
 
-   procedure Read_Configuration
-     (Codec  : in out FFV1_Decoder;
-      Env    : in out Environment;
-      Data   : Buffers.Byte_Array_Access;
-      Status : out Status_Code)
+   --  The pixel format the samples are delivered in: the one of the same subsampling, or else the next finer one, in
+   --  which chroma samples are repeated.
+   procedure Choose_Format (Codec : in out FFV1_Decoder) is
+      Deep : constant Boolean := Codec.Bits > 8;
+      H, V : Natural := 0;
+   begin
+      Codec.Repeat_H := 0;
+      Codec.Repeat_V := 0;
+      if Codec.RGB then
+         Codec.Format :=
+           (if Codec.Extra then (if Deep then GBRA_16 else GBRA_8) else (if Deep then GBR_16 else GBR_8));
+         return;
+      elsif not Codec.Chroma_Planes then
+         Codec.Format :=
+           (if Codec.Extra then (if Deep then Gray_Alpha_16 else Gray_Alpha_8) else (if Deep then Gray_16 else Gray_8));
+         return;
+      elsif not Codec.Extra and then not Deep and then Codec.Log2_H >= 2 and then Codec.Log2_V /= 1 then
+         H := 2;
+         V := (if Codec.Log2_V >= 2 then 2 else 0);
+         Codec.Format := (if V = 2 then YUV410_8 else YUV411_8);
+      else
+         H := Natural'Min (Codec.Log2_H, 1);
+         V := Natural'Min (Codec.Log2_V, 1);
+         if Codec.Extra then
+            --  No format with alpha has chroma for every column of every other row.
+            V := Natural'Min (V, H);
+            Codec.Format :=
+              (if H = 0 then (if Deep then YUVA444_16 else YUVA444_8)
+               elsif V = 0 then (if Deep then YUVA422_16 else YUVA422_8)
+               else (if Deep then YUVA420_16 else YUVA420_8));
+         else
+            Codec.Format := YUV_Format (H, V, Deep);
+         end if;
+      end if;
+      Codec.Repeat_H := Codec.Log2_H - H;
+      Codec.Repeat_V := Codec.Log2_V - V;
+   end Choose_Format;
+
+   --  Read Parameters with C: those of a configuration record, or with In_Frame those of a key frame.
+   procedure Read_Parameters
+     (Codec    : in out FFV1_Decoder;
+      Env      : in out Environment;
+      C        : in out Range_Coder;
+      In_Frame : Boolean;
+      Status   : out Status_Code)
    is
-      C     : Range_Coder;
+      Place : constant String := (if In_Frame then "parameters" else "configuration record");
       State : State_Array (0 .. Context_Size - 1) := [others => 128];
 
       function U return Integer is (Get_Symbol (C, State, 0, False, Default_Transition, Default_Zero));
@@ -351,26 +404,24 @@ package body Videolib.Internal.Codecs.FFV1 is
       Version, Colorspace, Value : Integer;
    begin
       Status := Ok;
-      if Data'Length < 5 then
-         Fail (Env, Status, Codec_Bad_Configuration, "configuration record shorter than its CRC");
-         return;
-      elsif CRC (Data.all) /= 0 then
-         Fail (Env, Status, Codec_Checksum_Mismatch, "configuration record CRC mismatch", Integrity_Error);
-         return;
-      end if;
-      Start (C, Data, Data'First, Data'Last - 4);
-
       Version := U;
       if C.Failed then
-         Fail (Env, Status, Codec_Bad_Configuration, "configuration record unreadable");
+         Fail (Env, Status, Codec_Bad_Configuration, Place & " unreadable");
          return;
-      elsif Version /= 3 then
-         Fail (Env, Status, Codec_Unsupported_Tool, "version" & Version'Image & " (only version 3)",
+      elsif Version not in 0 | 1 | 3 then
+         Fail (Env, Status, Codec_Unsupported_Tool, "version" & Version'Image & " (only versions 0, 1 and 3)",
                Unsupported_Profile);
          return;
+      elsif In_Frame /= (Version <= 1) then
+         --  Section 4.2.1.
+         Fail (Env, Status, Codec_Bad_Configuration,
+               "version" & Version'Image & (if In_Frame then " without" else " with") & " a configuration record");
+         return;
       end if;
-      Codec.Micro_Version := Natural'Max (0, U);
-      if Codec.Micro_Version < 4 then
+      if Version >= 3 then
+         Codec.Micro_Version := Natural'Max (0, U);
+      end if;
+      if Version >= 3 and then Codec.Micro_Version < 4 then
          Fail (Env, Status, Codec_Unsupported_Tool,
                "micro_version" & Codec.Micro_Version'Image & " is a development variant", Unsupported_Profile);
          return;
@@ -389,7 +440,7 @@ package body Videolib.Internal.Codecs.FFV1 is
       end if;
       Codec.Zero_State := Zero_Of (Codec.One_State);
       Colorspace := U;
-      Value := U;
+      Value := (if Version = 0 then 8 else U);
       Codec.Bits := (if Value = 0 then 8 else Integer'Max (1, Value));
       Codec.Chroma_Planes := B;
       Codec.Log2_H := Natural'Max (0, U);
@@ -397,11 +448,18 @@ package body Videolib.Internal.Codecs.FFV1 is
       declare
          Extra : constant Boolean := B;
       begin
-         Codec.Num_H := Natural'Max (0, U) + 1;
-         Codec.Num_V := Natural'Max (0, U) + 1;
-         Value := U;
+         Codec.Extra := Extra;
+         if Version >= 3 then
+            Codec.Num_H := Natural'Max (0, Integer'Min (U, Env.Bounds.Max_Side)) + 1;
+            Codec.Num_V := Natural'Max (0, Integer'Min (U, Env.Bounds.Max_Side)) + 1;
+            Value := U;
+         else
+            Codec.Num_H := 1;
+            Codec.Num_V := 1;
+            Value := 1;
+         end if;
          if C.Failed then
-            Fail (Env, Status, Codec_Bad_Configuration, "configuration record unreadable");
+            Fail (Env, Status, Codec_Bad_Configuration, Place & " unreadable");
             return;
          elsif Colorspace not in 0 .. 1 then
             Fail (Env, Status, Codec_Unsupported_Tool, "colorspace_type" & Colorspace'Image, Unsupported_Profile);
@@ -409,12 +467,9 @@ package body Videolib.Internal.Codecs.FFV1 is
          elsif Value not in 1 .. Max_Table_Sets then
             Fail (Env, Status, Codec_Bad_Configuration, "quant_table_set_count" & Value'Image);
             return;
-         elsif Codec.Bits /= 8 then
-            Fail (Env, Status, Codec_Unsupported_Tool, Codec.Bits'Image & "-bit samples (only 8-bit)",
+         elsif Codec.Bits not in 8 .. 16 then
+            Fail (Env, Status, Codec_Unsupported_Tool, Codec.Bits'Image & "-bit samples (only 8 to 16 bits)",
                   Unsupported_Profile);
-            return;
-         elsif Extra then
-            Fail (Env, Status, Codec_Unsupported_Tool, "an extra (transparency) plane", Unsupported_Profile);
             return;
          end if;
       end;
@@ -426,21 +481,17 @@ package body Videolib.Internal.Codecs.FFV1 is
             Fail (Env, Status, Codec_Bad_Configuration, "RGB with chroma subsampling or without chroma planes");
             return;
          end if;
-         Codec.Format := GBR_8;
       elsif not Codec.Chroma_Planes then
-         Codec.Format := Gray_8;
-      elsif Codec.Log2_H = 1 and then Codec.Log2_V = 1 then
-         Codec.Format := YUV420_8;
-      elsif Codec.Log2_H = 1 and then Codec.Log2_V = 0 then
-         Codec.Format := YUV422_8;
-      elsif Codec.Log2_H = 0 and then Codec.Log2_V = 0 then
-         Codec.Format := YUV444_8;
-      else
+         --  The shifts describe no plane.
+         Codec.Log2_H := 0;
+         Codec.Log2_V := 0;
+      elsif Codec.Log2_H > Max_Chroma_Shift or else Codec.Log2_V > Max_Chroma_Shift then
          Fail (Env, Status, Codec_Unsupported_Tool,
                "chroma subsampling 1/" & Natural'Image (2 ** Natural'Min (Codec.Log2_H, 8)) & " x 1/"
                & Natural'Image (2 ** Natural'Min (Codec.Log2_V, 8)), Unsupported_Profile);
          return;
       end if;
+      Choose_Format (Codec);
 
       --  Quantization table sets (section 4.1); each set has its own states.
       for I in 0 .. Codec.Set_Count - 1 loop
@@ -488,6 +539,15 @@ package body Videolib.Internal.Codecs.FFV1 is
             end if;
          end;
       end loop;
+
+      if Version < 3 then
+         Codec.EC := False;
+         Codec.Intra := False;
+         if C.Failed then
+            Fail (Env, Status, Codec_Bad_Configuration, Place & " unreadable");
+         end if;
+         return;
+      end if;
 
       --  Initial states (section 4.2.15), each coded with k as its context.
       declare
@@ -538,11 +598,78 @@ package body Videolib.Internal.Codecs.FFV1 is
       end if;
       Codec.Intra := Value = 1;
       if C.Failed then
-         Fail (Env, Status, Codec_Bad_Configuration, "configuration record unreadable");
+         Fail (Env, Status, Codec_Bad_Configuration, Place & " unreadable");
          return;
       end if;
       --  Anything after is reserved_for_future_use and ignored (section 4.3.1).
+   end Read_Parameters;
+
+   procedure Read_Configuration
+     (Codec  : in out FFV1_Decoder;
+      Env    : in out Environment;
+      Data   : Buffers.Byte_Array_Access;
+      Status : out Status_Code)
+   is
+      C : Range_Coder;
+   begin
+      if Data'Length < 5 then
+         Fail (Env, Status, Codec_Bad_Configuration, "configuration record shorter than its CRC");
+         return;
+      elsif CRC (Data.all) /= 0 then
+         Fail (Env, Status, Codec_Checksum_Mismatch, "configuration record CRC mismatch", Integrity_Error);
+         return;
+      end if;
+      Start (C, Data, Data'First, Data'Last - 4);
+      Read_Parameters (Codec, Env, C, In_Frame => False, Status => Status);
    end Read_Configuration;
+
+   --  Allocate the planes of the frame and the slice raster.
+   procedure Prepare_Planes (Codec : in out FFV1_Decoder; Env : in out Environment; Status : out Status_Code) is
+      Large  : constant Boolean := Codec.RGB and then Codec.Bits = 16;
+      CW     : constant Positive := (Codec.Width + 2 ** Codec.Log2_H - 1) / 2 ** Codec.Log2_H;
+      CH     : constant Positive := (Codec.Height + 2 ** Codec.Log2_V - 1) / 2 ** Codec.Log2_V;
+      Luma   : constant Byte_Count := Byte_Count (Codec.Width) * Byte_Count (Codec.Height);
+      Chroma : constant Byte_Count := Byte_Count (CW) * Byte_Count (CH);
+      Raster : constant Natural_64 := Natural_64 (Codec.Num_H) * Natural_64 (Codec.Num_V);
+      Bytes  : constant Byte_Count :=
+        (if Large then 4 else 2)
+        * (Luma * (if Codec.Extra then 2 else 1) + (if Codec.Chroma_Planes then 2 * Chroma else 0))
+        + Byte_Count (Raster) * 128;
+
+      procedure Make (P : Plane_Index; W, H : Positive) is
+         Count : constant Positive := W * H;
+      begin
+         if Large then
+            Codec.Planes (P) := (null, new Large_Sample_Array'(0 .. Count - 1 => 0), W, H);
+         else
+            Codec.Planes (P) := (new Sample_Array'(0 .. Count - 1 => 0), null, W, H);
+         end if;
+      end Make;
+   begin
+      Release_Planes (Codec);
+      if Codec.Num_H > Codec.Width or else Codec.Num_V > Codec.Height then
+         Fail (Env, Status, Codec_Bad_Configuration, "more slices than pixels");
+         return;
+      end if;
+      Memory_Budget.Reserve (Codec.Account, Bytes, Status);
+      if Status /= Ok then
+         return;
+      end if;
+      Codec.Plane_Bytes := Bytes;
+      Make (1, Codec.Width, Codec.Height);
+      if Codec.Chroma_Planes then
+         Make (2, CW, CH);
+         Make (3, CW, CH);
+      end if;
+      if Codec.Extra then
+         Make (4, Codec.Width, Codec.Height);
+      end if;
+      Codec.Slices := new Slice_Context_Array (0 .. Natural (Raster) - 1);
+   exception
+      when Storage_Error =>
+         Release_Planes (Codec);
+         Status := Out_Of_Memory;
+   end Prepare_Planes;
 
    overriding procedure Configure
      (Codec  : in out FFV1_Decoder;
@@ -567,16 +694,19 @@ package body Videolib.Internal.Codecs.FFV1 is
       then
          Fail (Env, Status, Generic_Limit, "frame size beyond Max_Side or Max_Frame_Pixels", Over_Limit);
          return;
-      elsif Natural (Track.Codec_Private.Length) = 0 then
-         Fail (Env, Status, Codec_Bad_Configuration,
-               "no configuration record (versions 0 and 1 are not supported)", Unsupported_Profile);
-         return;
       elsif Byte_Count (Track.Codec_Private.Length) > Env.Bounds.Max_Metadata_Field then
          Fail (Env, Status, Codec_Bad_Configuration, "configuration record beyond Max_Metadata_Field", Over_Limit);
          return;
       end if;
       Codec.Width := Track.Video.Coded_Width;
       Codec.Height := Track.Video.Coded_Height;
+      Codec.In_Frames := Track.Codec_Private.Is_Empty;
+      if Codec.In_Frames then
+         --  Versions 0 and 1: every key frame begins with the parameters.
+         Codec.Configured := True;
+         Status := Ok;
+         return;
+      end if;
       declare
          Record_Bytes : constant Buffers.Byte_Array_Access :=
            new Byte_Array (1 .. Byte_Offset (Track.Codec_Private.Length));
@@ -593,44 +723,11 @@ package body Videolib.Internal.Codecs.FFV1 is
          Release_Storage (Codec);
          return;
       end if;
-      if Codec.Num_H > Codec.Width or else Codec.Num_V > Codec.Height then
-         Fail (Env, Status, Codec_Bad_Configuration, "more slices than pixels");
+      Prepare_Planes (Codec, Env, Status);
+      if Status /= Ok then
          Release_Storage (Codec);
          return;
       end if;
-
-      --  The planes of the frame and the slice raster.
-      declare
-         Count     : constant Positive := (if Codec.Chroma_Planes then 3 else 1);
-         CW        : constant Positive := (Codec.Width + 2 ** Codec.Log2_H - 1) / 2 ** Codec.Log2_H;
-         CH        : constant Positive := (Codec.Height + 2 ** Codec.Log2_V - 1) / 2 ** Codec.Log2_V;
-         Luma      : constant Byte_Count := Byte_Count (Codec.Width) * Byte_Count (Codec.Height);
-         Chroma    : constant Byte_Count := Byte_Count (CW) * Byte_Count (CH);
-         Raster    : constant Natural_64 := Natural_64 (Codec.Num_H) * Natural_64 (Codec.Num_V);
-         Bytes     : constant Byte_Count :=
-           2 * (Luma + (if Count = 3 then 2 * Chroma else 0)) + Byte_Count (Raster) * 64;
-      begin
-         Memory_Budget.Reserve (Codec.Account, Bytes, Status);
-         if Status /= Ok then
-            Release_Storage (Codec);
-            return;
-         end if;
-         Codec.Plane_Bytes := Bytes;
-         begin
-            Codec.Planes (1) := (new Sample_Array'(0 .. Natural (Luma) - 1 => 0), Codec.Width, Codec.Height);
-            if Count = 3 then
-               for P in Plane_Index range 2 .. 3 loop
-                  Codec.Planes (P) := (new Sample_Array'(0 .. Natural (Chroma) - 1 => 0), CW, CH);
-               end loop;
-            end if;
-            Codec.Slices := new Slice_Context_Array (0 .. Natural (Raster) - 1);
-         exception
-            when Storage_Error =>
-               Release_Storage (Codec);
-               Status := Out_Of_Memory;
-               return;
-         end;
-      end;
       Codec.Configured := True;
       Codec.Has_Key := False;
       Status := Ok;
@@ -749,6 +846,8 @@ package body Videolib.Internal.Codecs.FFV1 is
       return Ret;
    end Get_VLC_Symbol;
 
+   function Last_Slot (Codec : FFV1_Decoder) return Slot is (if Codec.Extra then 2 else 1);
+
    --  Allocate (or reset) the context state of a slice position for a key frame (sections 3.8.1.3, 3.8.2.5).
    procedure Initialise_Slice
      (Codec  : in out FFV1_Decoder;
@@ -759,8 +858,9 @@ package body Videolib.Internal.Codecs.FFV1 is
       Status : out Status_Code)
    is
       Needed : Byte_Count := 0;
+      Last   : constant Slot := Last_Slot (Codec);
    begin
-      for K in Slot loop
+      for K in 0 .. Last loop
          Needed := Needed + Byte_Count (Codec.Contexts (Tables (K)))
            * (if Codec.Coder_Type = 0 then 16 else Context_Size);
       end loop;
@@ -779,7 +879,7 @@ package body Videolib.Internal.Codecs.FFV1 is
       end if;
       S.Bytes := Needed;
       begin
-         for K in Slot loop
+         for K in 0 .. Last loop
             declare
                Count : constant Natural := Codec.Contexts (Tables (K));
             begin
@@ -804,6 +904,22 @@ package body Videolib.Internal.Codecs.FFV1 is
       Status := Ok;
    end Initialise_Slice;
 
+   --  Charge the work of a slice of PW x PH: every Line of its content is charged its width plus one work units (the
+   --  serial decoder's charge).
+   procedure Charge_Content
+     (Codec : FFV1_Decoder; Env : in out Environment; PW, PH : Natural; Status : out Status_Code)
+   is
+      HS    : constant Positive := 2 ** Codec.Log2_H;
+      VS    : constant Positive := 2 ** Codec.Log2_V;
+      Units : Natural_64 := Natural_64 (PH) * (Natural_64 (PW) + 1) * (if Codec.Extra then 2 else 1);
+   begin
+      if Codec.Chroma_Planes then
+         Units := Units + 2 * Natural_64 ((PH + VS - 1) / VS) * (Natural_64 ((PW + HS - 1) / HS) + 1);
+      end if;
+      Status := Ok;
+      Work_Budget.Charge (Env.Work, Units, Status);
+   end Charge_Content;
+
    --  Read the header of the slice Span whose range coder C is positioned at it (sections 4.5 and 4.6), check
    --  it, prepare its context states and charge the work of its content; Plan then holds what decoding the
    --  content needs (C positioned after the header).
@@ -822,8 +938,7 @@ package body Videolib.Internal.Codecs.FFV1 is
       function U return Integer is (Get_Symbol (C, Header, 0, False, Codec.One_State, Codec.Zero_State));
 
       SX, SY, SW, SH : Integer;
-      Tables         : Slot_Tables;
-      Golomb         : constant Boolean := Codec.Coder_Type = 0;
+      Tables         : Slot_Tables := [others => 0];
    begin
       Plan := (others => <>);
       Status := Ok;
@@ -831,7 +946,7 @@ package body Videolib.Internal.Codecs.FFV1 is
       SY := U;
       SW := U + 1;
       SH := U + 1;
-      for K in Slot loop
+      for K in 0 .. Last_Slot (Codec) loop
          declare
             V : constant Integer := U;
          begin
@@ -901,7 +1016,7 @@ package body Videolib.Internal.Codecs.FFV1 is
             return;
          end if;
 
-         if Golomb then
+         if Codec.Coder_Type = 0 then
             --  The range-coded header ends in sentinel mode (section 3.8.1.1.1).
             declare
                Sentinel : Unsigned_8 := 129;
@@ -924,22 +1039,75 @@ package body Videolib.Internal.Codecs.FFV1 is
          Plan.PH := PH;
          Plan.Tables := Tables;
          Plan.Coder := C;
-         --  Every Line of the content is charged its width plus one work units (the serial decoder's charge).
-         declare
-            Units : Natural_64 := 0;
-         begin
-            if Codec.RGB then
-               Units := Natural_64 (PH) * 3 * (Natural_64 (PW) + 1);
-            else
-               Units := Natural_64 (PH) * (Natural_64 (PW) + 1);
-               if Codec.Chroma_Planes then
-                  Units := Units + 2 * Natural_64 ((PH + VS - 1) / VS) * (Natural_64 ((PW + HS - 1) / HS) + 1);
-               end if;
-            end if;
-            Work_Budget.Charge (Env.Work, Units, Status);
-         end;
+         Charge_Content (Codec, Env, PW, PH, Status);
       end;
    end Read_Slice_Header;
+
+   --  Sections 4.7 and 4.8 round a slice's chroma position down and its chroma size up, each for itself. A last
+   --  slice that starts between two chroma samples may so end one short of the chroma plane: no slice codes the
+   --  plane's last column or row. Such a column or row repeats the one before it.
+   procedure Complete_Chroma (Codec : in out FFV1_Decoder; Plan : Slice_Plan) is
+      HS   : constant Positive := 2 ** Codec.Log2_H;
+      VS   : constant Positive := 2 ** Codec.Log2_V;
+      Wide : constant Positive := Codec.Planes (2).Width;
+      High : constant Positive := Codec.Planes (2).Height;
+      --  The first column and row after the slice.
+      X    : constant Positive := Plan.PX / HS + (Plan.PW + HS - 1) / HS;
+      Y    : constant Positive := Plan.PY / VS + (Plan.PH + VS - 1) / VS;
+      Side : constant Boolean := Plan.PX + Plan.PW = Codec.Width and then X < Wide;
+      Foot : constant Boolean := Plan.PY + Plan.PH = Codec.Height and then Y < High;
+   begin
+      for P in Plane_Index range 2 .. 3 loop
+         declare
+            Data : Sample_Array renames Codec.Planes (P).Data.all;
+         begin
+            if Side then
+               for Row in Plan.PY / VS .. Y - 1 loop
+                  Data (Row * Wide + X) := Data (Row * Wide + X - 1);
+               end loop;
+            end if;
+            if Foot then
+               for Col in Plan.PX / HS .. (if Side then X else X - 1) loop
+                  Data (Y * Wide + Col) := Data ((Y - 1) * Wide + Col);
+               end loop;
+            end if;
+         end;
+      end loop;
+   end Complete_Chroma;
+
+   --  Prepare the only slice of a frame of version 0 or 1, which has no header: it follows the key frame flag and the
+   --  parameters.
+   procedure Plan_Whole_Frame
+     (Codec  : in out FFV1_Decoder;
+      Env    : in out Environment;
+      C      : Range_Coder;
+      Span   : Slice_Span;
+      Key    : Boolean;
+      Plan   : out Slice_Plan;
+      Status : out Status_Code) is
+   begin
+      Plan := (others => <>);
+      Status := Ok;
+      if Key then
+         Initialise_Slice (Codec, Codec.Slices (0), [others => 0], 1, 1, Status);
+         if Status /= Ok then
+            return;
+         end if;
+      end if;
+      if Codec.Coder_Type = 0 then
+         --  The Golomb-Rice codes begin at the last byte the range coder has read.
+         Plan.Bit_Start := C.Start + Consumed (C) - 1;
+         if C.Failed or else Plan.Bit_Start > Span.Last + 1 then
+            Fail (Env, Status, Codec_Bad_Bitstream, "parameters beyond the frame");
+            return;
+         end if;
+      end if;
+      Plan.Span := Span;
+      Plan.PW := Codec.Width;
+      Plan.PH := Codec.Height;
+      Plan.Coder := C;
+      Charge_Content (Codec, Env, Codec.Width, Codec.Height, Status);
+   end Plan_Whole_Frame;
 
    --  Decode the content of the slice Plan (sections 4.7 and 4.8). It writes only the slice's area of the
    --  planes and its own context states, and records a failure in Result instead of reporting it.
@@ -979,10 +1147,19 @@ package body Videolib.Internal.Codecs.FFV1 is
          HS : constant Positive := 2 ** Codec.Log2_H;
          VS : constant Positive := 2 ** Codec.Log2_V;
          Run_Index : Natural := 0;
+         --  Whether 16-bit samples are predicted as if they were signed (section 3.3.1).
+         Signed    : constant Boolean := not Codec.RGB and then Codec.Bits = 16 and then not Golomb;
 
-         --  One Line (section 4.8) of plane P in the slice region (OX, OY, W).
-         procedure Decode_Line (P : Plane_Index; K : Slot; OX, OY, W : Natural; Y : Natural) is
-            Store     : Plane_Store renames Codec.Planes (P);
+         --  One Line (section 4.8) of a plane with samples Data, rows of Row_Size, in the slice region (OX, OY, W).
+         generic
+            type Element is mod <>;
+            type Elements is array (Natural range <>) of Element;
+         procedure Decode_Any_Line
+           (Data : in out Elements; Row_Size : Natural; K : Slot; OX, OY, W : Natural; Y : Natural);
+
+         procedure Decode_Any_Line
+           (Data : in out Elements; Row_Size : Natural; K : Slot; OX, OY, W : Natural; Y : Natural)
+         is
             Q         : Quant_Set renames Codec.Tables (S.Tables (K));
             Limit     : constant Natural := Codec.Contexts (S.Tables (K));
             --  Samples are taken modulo 2 ** Width_Bits.
@@ -991,16 +1168,16 @@ package body Videolib.Internal.Codecs.FFV1 is
             Run_Count : Integer := 0;
 
             --  Places of the line's first sample in this line and the two above it (used only where they exist).
-            Here    : constant Natural := (OY + Y) * Store.Width + OX;
-            Above   : constant Natural := (if Y >= 1 then Here - Store.Width else Here);
-            Above_2 : constant Natural := (if Y >= 2 then Above - Store.Width else Here);
+            Here    : constant Natural := (OY + Y) * Row_Size + OX;
+            Above   : constant Natural := (if Y >= 1 then Here - Row_Size else Here);
+            Above_2 : constant Natural := (if Y >= 2 then Above - Row_Size else Here);
 
             --  The sample X of the line above, and of the one above that, with the border of section 3.1: lines
             --  above the slice are 0, and the last sample is repeated on the right.
             function Top (X : Natural) return Integer is
-              (if Y = 0 then 0 else Integer (Store.Data (Above + Natural'Min (X, W - 1))));
+              (if Y = 0 then 0 else Integer (Data (Above + Natural'Min (X, W - 1))));
             function Top_2 (X : Natural) return Integer is
-              (if Y < 2 then 0 else Integer (Store.Data (Above_2 + X)));
+              (if Y < 2 then 0 else Integer (Data (Above_2 + X)));
 
             --  The neighbourhood of section 3.2 slides along the line: at X + 1 the left samples are the sample just
             --  decoded and the old L_1, the top-left and top samples are the old top and top-right samples, so only
@@ -1013,7 +1190,10 @@ package body Videolib.Internal.Codecs.FFV1 is
             TR  : Integer := Top (1);
             T_2 : Integer := Top_2 (0);
             --  The sample decoded last.
-            Last : Unsigned_16 := 0;
+            Last : Element := 0;
+
+            --  A 16-bit sample taken as signed.
+            function Turned (V : Integer) return Integer is (if V >= 32_768 then V - 65_536 else V);
          begin
             for X in 0 .. W - 1 loop
                if X > 0 then
@@ -1077,10 +1257,30 @@ package body Videolib.Internal.Codecs.FFV1 is
                   if Neg then
                      Diff := -Diff;
                   end if;
-                  Last := Unsigned_16 (Unsigned_32'Mod (Median (L_1, T_1, L_1 + T_1 - TL) + Diff) and Low_Bits);
-                  Store.Data (Here + X) := Last;
+                  declare
+                     Guess : constant Integer :=
+                       (if Signed
+                        then Median (Turned (L_1), Turned (T_1), Turned (L_1) + Turned (T_1) - Turned (TL))
+                        else Median (L_1, T_1, L_1 + T_1 - TL));
+                  begin
+                     Last := Element ((Unsigned_32'Mod (Guess) + Unsigned_32'Mod (Diff)) and Low_Bits);
+                  end;
+                  Data (Here + X) := Last;
                end;
             end loop;
+         end Decode_Any_Line;
+
+         procedure Decode_Line_16 is new Decode_Any_Line (Unsigned_16, Sample_Array);
+         procedure Decode_Line_32 is new Decode_Any_Line (Unsigned_32, Large_Sample_Array);
+
+         procedure Decode_Line (P : Plane_Index; K : Slot; OX, OY, W : Natural; Y : Natural) is
+            Store : Plane_Store renames Codec.Planes (P);
+         begin
+            if Store.Large = null then
+               Decode_Line_16 (Store.Data.all, Store.Width, K, OX, OY, W, Y);
+            else
+               Decode_Line_32 (Store.Large.all, Store.Width, K, OX, OY, W, Y);
+            end if;
          end Decode_Line;
 
          procedure Decode_Plane (P : Plane_Index; K : Slot; OX, OY, W, H : Natural) is
@@ -1110,12 +1310,15 @@ package body Videolib.Internal.Codecs.FFV1 is
                   end if;
                end;
             end if;
+            if Codec.Extra and then Status = Ok then
+               Decode_Plane (4, 2, PX, PY, PW, PH);
+            end if;
          else
             --  JPEG 2000 RCT: Lines interleaved by row, then plane (section 4.7).
             Run_Index := 0;
             for Y in 0 .. PH - 1 loop
-               for P in Plane_Index loop
-                  Decode_Line (P, (if P = 1 then 0 else 1), PX, PY, PW, Y);
+               for P in 1 .. (if Codec.Extra then Plane_Index'(4) else 3) loop
+                  Decode_Line (P, Slot (P / 2), PX, PY, PW, Y);
                   exit when Status /= Ok;
                end loop;
                exit when Status /= Ok;
@@ -1127,7 +1330,7 @@ package body Videolib.Internal.Codecs.FFV1 is
 
          if C.Failed or else R.Failed then
             Fail (Codec_Bad_Bitstream, "slice content beyond the slice");
-         elsif Golomb then
+         elsif Golomb and then not Codec.In_Frames then
             --  Padding to a byte boundary is zero, and the content ends at the footer (section 4.5).
             while not Bits.Byte_Aligned (R) loop
                if Bits.Read_Flag (R) then
@@ -1142,6 +1345,59 @@ package body Videolib.Internal.Codecs.FFV1 is
       end;
    end Decode_Slice_Content;
 
+
+   --  Decode a frame of version 0 or 1.
+   procedure Decode_Old_Frame
+     (Codec  : in out FFV1_Decoder;
+      Env    : in out Environment;
+      Data   : Buffers.Byte_Array_Access;
+      First  : Byte_Offset;
+      Last   : Byte_Offset;
+      Key    : out Boolean;
+      Status : out Status_Code)
+   is
+      C         : Range_Coder;
+      Key_State : Unsigned_8 := 128;
+      Plan      : Slice_Plan;
+      Result    : Slice_Result;
+   begin
+      Start (C, Data, First, Last);
+      Key := Get_Rac (C, Key_State, Default_Transition, Default_Zero);
+      if C.Failed then
+         Fail (Env, Status, Codec_Bad_Bitstream, "keyframe flag unreadable");
+         return;
+      elsif Key then
+         declare
+            type Shape is record
+               Extra, RGB, Chroma : Boolean;
+               Bits, H, V         : Natural;
+            end record;
+            function Current return Shape is
+              (Codec.Extra, Codec.RGB, Codec.Chroma_Planes, Codec.Bits, Codec.Log2_H, Codec.Log2_V);
+            Before : constant Shape := Current;
+         begin
+            Read_Parameters (Codec, Env, C, In_Frame => True, Status => Status);
+            if Status = Ok and then (Codec.Slices = null or else Before /= Current) then
+               Prepare_Planes (Codec, Env, Status);
+            end if;
+            if Status /= Ok then
+               --  What was read of the parameters doesn't describe the planes.
+               Release_Planes (Codec);
+               return;
+            end if;
+         end;
+      elsif not Codec.Has_Key then
+         Fail (Env, Status, Codec_Missing_Reference, "a non-key frame without the key frame before it");
+         return;
+      end if;
+      Plan_Whole_Frame (Codec, Env, C, (First, Last), Key, Plan, Status);
+      if Status = Ok then
+         Decode_Slice_Content (Codec, Data, Plan, Result);
+         if Result.Failed then
+            Fail (Env, Status, Result.Code, Result.Detail (1 .. Result.Length), Result.Status);
+         end if;
+      end if;
+   end Decode_Old_Frame;
 
    --  Locate the slices of a Frame from their footers and decode them (sections 4.4 and 4.9).
    procedure Decode_Frame
@@ -1282,6 +1538,11 @@ package body Videolib.Internal.Codecs.FFV1 is
             Status := Failure;
             return;
          end if;
+         if Codec.Chroma_Planes and then not Codec.RGB and then not Disjoint then
+            for Plan of Plans loop
+               Complete_Chroma (Codec, Plan);
+            end loop;
+         end if;
       end;
       if (for some S of Seen => not S) then
          Fail (Env, Status, Codec_Bad_Bitstream, "slices do not cover the slice raster");
@@ -1309,7 +1570,11 @@ package body Videolib.Internal.Codecs.FFV1 is
          Fail (Env, Status, Codec_Bad_Bitstream, "empty frame");
          return;
       end if;
-      Decode_Frame (Codec, Env, Payload.Data, First, Last, Key, Status);
+      if Codec.In_Frames then
+         Decode_Old_Frame (Codec, Env, Payload.Data, First, Last, Key, Status);
+      else
+         Decode_Frame (Codec, Env, Payload.Data, First, Last, Key, Status);
+      end if;
       if Status /= Ok then
          --  The context states may be partly updated: decoding resumes at the next key frame.
          Codec.Has_Key := False;
@@ -1321,7 +1586,7 @@ package body Videolib.Internal.Codecs.FFV1 is
          Output  : Frame_Layout;
          Storage : Buffers.Shared_Buffer;
       begin
-         Compute_Layout (Codec.Format, Codec.Width, Codec.Height, 8, Output_Alignment, Output, Status);
+         Compute_Layout (Codec.Format, Codec.Width, Codec.Height, Codec.Bits, Output_Alignment, Output, Status);
          if Status /= Ok then
             return;
          end if;
@@ -1332,12 +1597,65 @@ package body Videolib.Internal.Codecs.FFV1 is
          declare
             Target : Byte_Array renames Storage.Data.all;
 
+            Deep    : constant Boolean := Codec.Bits > 8;
+            Highest : constant Unsigned_32 := 2 ** Codec.Bits - 1;
+
             procedure Put (P : Plane_Number; Row, Col : Natural; V : Integer) is
-               O : constant Plane_Layout := Output.Planes (P);
+               O    : constant Plane_Layout := Output.Planes (P);
+               To   : constant Byte_Offset :=
+                 1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride + Byte_Count (Col * O.Element_Bytes));
+               Code : constant Unsigned_32 := Unsigned_32'Mod (V) and Highest;
             begin
-               Target (1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride + Byte_Count (Col))) :=
-                 Ada.Streams.Stream_Element (V mod 256);
+               Target (To) := Ada.Streams.Stream_Element (Code and 255);
+               if Deep then
+                  Target (To + 1) := Ada.Streams.Stream_Element (Shift_Right (Code, 8));
+               end if;
             end Put;
+
+            --  Copy a plane whose samples are those of the frame.
+            procedure Copy (From : Plane_Index; P : Plane_Number) is
+               Source : Plane_Store renames Codec.Planes (From);
+               O      : constant Plane_Layout := Output.Planes (P);
+               Across : constant Natural := (if Is_Chroma (Codec.Format, P) then Codec.Repeat_H else 0);
+               Down   : constant Natural := (if Is_Chroma (Codec.Format, P) then Codec.Repeat_V else 0);
+            begin
+               for Row in 0 .. O.Height - 1 loop
+                  declare
+                     To : constant Byte_Offset := 1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride);
+                     At_Row : constant Natural := Row / 2 ** Down * Source.Width;
+                  begin
+                     if Deep then
+                        for Col in 0 .. O.Width - 1 loop
+                           declare
+                              V : constant Unsigned_16 := Source.Data (At_Row + Col / 2 ** Across);
+                           begin
+                              Target (To + 2 * Byte_Offset (Col)) := Ada.Streams.Stream_Element (V and 255);
+                              Target (To + 2 * Byte_Offset (Col) + 1) :=
+                                Ada.Streams.Stream_Element (Shift_Right (V, 8));
+                           end;
+                        end loop;
+                     elsif Across = 0 then
+                        for Col in 0 .. O.Width - 1 loop
+                           Target (To + Byte_Offset (Col)) :=
+                             Ada.Streams.Stream_Element (Source.Data (At_Row + Col) and 255);
+                        end loop;
+                     else
+                        for Col in 0 .. O.Width - 1 loop
+                           Target (To + Byte_Offset (Col)) :=
+                             Ada.Streams.Stream_Element (Source.Data (At_Row + Col / 2 ** Across) and 255);
+                        end loop;
+                     end if;
+                  end;
+               end loop;
+            end Copy;
+
+            --  The coded value I of a plane.
+            function Coded (P : Plane_Index; I : Natural) return Integer is
+              (if Codec.Planes (P).Large = null then Integer (Codec.Planes (P).Data (I))
+               else Integer (Codec.Planes (P).Large (I)));
+
+            --  Figure 9: with 9 to 15 bits and no alpha, green and blue have changed places.
+            Changed : constant Boolean := Codec.Bits in 9 .. 15 and then not Codec.Extra;
          begin
             if Codec.RGB then
                --  Figure 7, with Cb and Cr offset by 1 << bits_per_raw_sample (section 3.7.2).
@@ -1345,36 +1663,28 @@ package body Videolib.Internal.Codecs.FFV1 is
                   for Col in 0 .. Codec.Width - 1 loop
                      declare
                         At_I : constant Natural := Row * Codec.Width + Col;
-                        Y    : constant Integer := Integer (Codec.Planes (1).Data (At_I));
-                        Cb   : constant Integer := Integer (Codec.Planes (2).Data (At_I)) - 2 ** Codec.Bits;
-                        Cr   : constant Integer := Integer (Codec.Planes (3).Data (At_I)) - 2 ** Codec.Bits;
-                        G    : constant Integer := Y - Half (Half (Cb + Cr));
+                        Cb   : constant Integer := Coded (2, At_I) - 2 ** Codec.Bits;
+                        Cr   : constant Integer := Coded (3, At_I) - 2 ** Codec.Bits;
+                        Base : constant Integer := Coded (1, At_I) - Half (Half (Cb + Cr));
                      begin
-                        Put (1, Row, Col, G);
-                        Put (2, Row, Col, Cb + G);
-                        Put (3, Row, Col, Cr + G);
+                        Put (1, Row, Col, (if Changed then Cb + Base else Base));
+                        Put (2, Row, Col, (if Changed then Base else Cb + Base));
+                        Put (3, Row, Col, Cr + Base);
+                        if Codec.Extra then
+                           Put (4, Row, Col, Coded (4, At_I));
+                        end if;
                      end;
                   end loop;
                end loop;
             else
-               for P in 1 .. Plane_Count (Codec.Format) loop
-                  declare
-                     Source : Plane_Store renames Codec.Planes (Plane_Index (P));
-                     O      : constant Plane_Layout := Output.Planes (P);
-                  begin
-                     for Row in 0 .. O.Height - 1 loop
-                        declare
-                           To   : constant Byte_Offset := 1 + Byte_Offset (O.Offset + Byte_Count (Row) * O.Stride);
-                           From : constant Natural := Row * Source.Width;
-                        begin
-                           for Col in 0 .. O.Width - 1 loop
-                              Target (To + Byte_Offset (Col)) :=
-                                Ada.Streams.Stream_Element (Integer (Source.Data (From + Col)) mod 256);
-                           end loop;
-                        end;
-                     end loop;
-                  end;
-               end loop;
+               Copy (1, 1);
+               if Codec.Chroma_Planes then
+                  Copy (2, 2);
+                  Copy (3, 3);
+               end if;
+               if Codec.Extra then
+                  Copy (4, Plane_Count (Codec.Format));
+               end if;
             end if;
          end;
          declare

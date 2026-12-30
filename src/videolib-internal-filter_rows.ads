@@ -28,7 +28,8 @@ package Videolib.Internal.Filter_Rows is
       Pool    : Worker_Pools.Pool_Access := null;
    end record;
 
-   --  The visible picture of a frame. YUYV_422 reads as YUV422_8.
+   --  The visible picture of a frame. YUYV_422 and YUV411_8 read as YUV422_8 and YUV410_8 as YUV420_8,
+   --  each chroma sample of the latter two standing for two in a row, and in a column.
    type View is private;
 
    function Open (Item : Videolib.Frames.Frame) return View
