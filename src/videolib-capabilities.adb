@@ -66,7 +66,8 @@ package body Videolib.Capabilities is
       (AVI, VP3, Verified), (Matroska, VP3, Verified),
       (QuickTime, VP3, Verified),
       (FLV, AVC, AVC_Level), (FLV, Sorenson_H263, Verified), (FLV, VP6, Verified), (FLV, Screen_Video, Verified),
-      (FLV, VP8, Verified), (FLV, VP9, Verified),
+      (FLV, VP8, Verified), (FLV, VP9, Verified), (AVI, VP8, Verified), (AVI, VP9, Verified),
+      (AVI, ProRes, Verified),
       (AVI, VP6, Verified), (Matroska, VP6, Verified), (AVI, Screen_Video, Verified),
       (Matroska, Screen_Video, Verified),
       (ASF, MPEG4_Part2, Verified), (ASF, MS_MPEG4_V2, Verified), (ASF, MS_MPEG4_V3, Verified),
@@ -107,7 +108,7 @@ package body Videolib.Capabilities is
      (case Item is
          when Packet_Reading | Packet_Seeking | Frame_Seeking | Thumbnails | RGBA_Rendering | Synchronous_Playback
             | Asynchronous_Playback | Subtitle_Cues | Styled_Subtitles | Picture_Subtitles | Subtitle_Drawing
-            | Audio_Packets | Audio_Decoding | Fragmented_MP4 | Parallel_Decoding => Verified,
+            | Audio_Packets | Audio_Decoding | Fragmented_MP4 | Parallel_Decoding | Writing | Encoding => Verified,
          when Card_Decoding | Card_Rendering | Card_Images => Card_Level);
 
    function Card_Support (Codec : Codec_Id) return Support_Level is

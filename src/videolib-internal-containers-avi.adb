@@ -205,9 +205,13 @@ package body Videolib.Internal.Containers.AVI is
       Added := True;
    end Add_Entry;
 
-   --  How many ticks a chunk of a stream lasts.
+   --  How many ticks a chunk of a stream lasts. An empty chunk repeats a picture; for sound it counts only where the
+   --  header gives no size of a block, as in files whose clock is finer than their packets are long.
    function Ticks_Of (S : Stream_State; Size : Byte_Count) return Tick is
-     (if S.Kind = Audio_Stream and then S.Sample_Size > 0 then Tick (Natural_64 (Size) / S.Sample_Size) else 1);
+     (if S.Kind /= Audio_Stream then 1
+      elsif S.Sample_Size > 0 then Tick (Natural_64 (Size) / S.Sample_Size)
+      elsif S.Block > 0 then Tick ((Natural_64 (Size) + S.Block - 1) / S.Block)
+      else 1);
 
    --  Advance a stream's tick counter, refusing an overflow.
    procedure Advance (Counter : in out Tick; By : Tick; Status : out Status_Code) is
@@ -535,6 +539,19 @@ package body Videolib.Internal.Containers.AVI is
                   end if;
                   S.Lead := Videolib.Internal.Audio_Lead.Lead_Of
                     (Track.Codec, Track.Audio.Sample_Rate, Mono => Track.Audio.Channels = 1, Cut => True);
+                  if Track.Codec in Audio_Codec and then Format'Length >= 14 then
+                     S.Block := U16 (Format, 13);
+                     if S.Block <= 4 then
+                        --  Not a size that a coded packet could have: the header tells none.
+                        S.Block := 0;
+                     elsif S.Block = S.Sample_Size
+                       and then ((Track.Codec = AAC and then S.Block in 1_024 | 4_096)
+                                 or else (Track.Codec = MP3 and then S.Block = 1_152))
+                     then
+                        --  Meant as the samples of a packet, not its bytes.
+                        S.Sample_Size := 0;
+                     end if;
+                  end if;
                   Track.Codec_Tag := To_Unbounded_String ("wFormatTag" & Natural_64'Image (Tag));
                   Track.Support := Ok;
                end;

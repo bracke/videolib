@@ -1,6 +1,6 @@
 # Agent instructions — videolib
 
-Native Ada 2022, read-only video library. The normative specification is `docs/IMPLEMENTATION_PLAN.md`
+Native Ada 2022 video library. Reading never writes; only `Videolib.Outputs`, `.Writers` and `.Copying` make files. The normative specification is `docs/IMPLEMENTATION_PLAN.md`
 (§ numbers below refer to it); `docs/SPECIFICATION.md` records the decisions taken while implementing it,
 and `docs/FORMAT_SUPPORT.md` what is verified today.
 

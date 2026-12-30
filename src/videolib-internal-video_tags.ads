@@ -15,4 +15,9 @@ package Videolib.Internal.Video_Tags is
    --  @return Its biCompression; empty when the structure is too short.
    function Tag_Of (Format : Videolib.Tracks.Byte_Vectors.Vector) return String;
 
+   --  The four letters that name a track's format, in capitals: where Matroska carries a Windows header, those in it.
+   --  @param Track The track.
+   --  @return The letters, or whatever else its container names the format by.
+   function Letters (Track : Videolib.Tracks.Track_Info) return String;
+
 end Videolib.Internal.Video_Tags;

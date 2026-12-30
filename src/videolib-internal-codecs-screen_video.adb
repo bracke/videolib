@@ -1,6 +1,4 @@
-with Ada.Characters.Handling;
 with Ada.Streams;
-with Ada.Strings.Unbounded;
 with Ada.Unchecked_Deallocation;
 with Videolib.Colour;
 with Videolib.Pixel_Formats;
@@ -9,6 +7,7 @@ with Videolib.Internal.Frame_Bridge;
 with Videolib.Internal.Packet_Bridge;
 with Zlib;
 
+with Videolib.Internal.Video_Tags;
 package body Videolib.Internal.Codecs.Screen_Video is
 
    use Interfaces;
@@ -92,8 +91,7 @@ package body Videolib.Internal.Codecs.Screen_Video is
       Env    : in out Environment;
       Status : out Status_Code)
    is
-      Tag : constant String :=
-        Ada.Characters.Handling.To_Upper (Ada.Strings.Unbounded.To_String (Track.Codec_Tag));
+      Tag : constant String := Video_Tags.Letters (Track);
    begin
       if Track.Codec /= Videolib.Screen_Video then
          Status := Invalid_Argument;

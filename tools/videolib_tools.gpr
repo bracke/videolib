@@ -9,7 +9,7 @@ project Videolib_Tools is
                  "fuzz_video.adb", "benchmark_video.adb", "check_coverage.adb", "fetch_vectors.adb",
                  "make_ffv1_oracle.adb", "make_interop_samples.adb", "make_net_samples.adb", "make_audio_samples.adb",
                  "make_avc_samples.adb", "make_coded_samples.adb", "make_subtitle_samples.adb",
-                 "make_benchmark_samples.adb", "make_shaders.adb");
+                 "make_benchmark_samples.adb", "make_shaders.adb", "confirm_encoders.adb");
    for Object_Dir use "obj";
    for Exec_Dir use "bin";
    for Create_Missing_Dirs use "True";

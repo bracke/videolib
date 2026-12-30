@@ -308,7 +308,10 @@ package body Videolib_Fixtures.AVI is
                Append (W.Current, (Data => S.Setup));
             else
                declare
-                  Align : constant Natural := S.Channels * ((S.Bits + 7) / 8);
+                  --  A stream of packets of any size has no size of a block.
+                  Align : constant Natural :=
+                    (if S.Sample_Size = 0 and then S.Format_Tag not in 1 | 3 | 6 | 7 | 16#FFFE# then 1
+                     else S.Channels * ((S.Bits + 7) / 8));
                begin
                   U16_LE (W.Current, S.Format_Tag);
                   U16_LE (W.Current, S.Channels);

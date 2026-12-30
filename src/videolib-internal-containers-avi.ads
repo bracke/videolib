@@ -48,6 +48,8 @@ package Videolib.Internal.Containers.AVI is
    --  @field Base The time base: dwScale / dwRate seconds per tick.
    --  @field Start dwStart.
    --  @field Sample_Size dwSampleSize.
+   --  @field Block The bytes that a tick of coded sound without a dwSampleSize holds at most (nBlockAlign); 0 when
+   --  every chunk is a tick.
    --  @field Has_Super Whether the stream has an OpenDML indx chunk.
    --  @field Super_Offset Where that chunk's payload starts.
    --  @field Super_Size That payload's size.
@@ -62,6 +64,7 @@ package Videolib.Internal.Containers.AVI is
       Base         : Videolib.Timestamps.Time_Base := Videolib.Timestamps.Seconds;
       Start        : Tick := 0;
       Sample_Size  : Natural_64 := 0;
+      Block        : Natural_64 := 0;
       Has_Super    : Boolean := False;
       Super_Offset : Byte_Count := 0;
       Super_Size   : Byte_Count := 0;

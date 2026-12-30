@@ -204,6 +204,23 @@ the reader, session or player is closed.
 plain MPEG video bytes, and `Videolib.Sound_Frames` reads the headers of AAC and MPEG audio frames, for feeds that get no more
 than bytes.
 
+## Writing files
+
+`Videolib.Copying.Copy_File` brings a file, or a part of it, into the container that the target's extension names.
+`Copying.Copy` does more: `Strand_Vectors` hold strands that run beside each other, each a list of pieces that follow each
+other, and `Copy_Options` the title, tags, chapters, attachments and subtitles, limits, a cancellation token and an observer
+that is told the progress. The `Copy_Report` says what became of each track and where each piece began.
+
+`Videolib.Writers.Writer` takes packets: `Open` on an open `Videolib.Outputs.Output`, `Add_Track`, `Write` for each packet with the
+track number that `Add_Track` gave, `Finish`. `Abandon`, or finalization before `Finish`, leaves the target as it was. An
+`Output` is a file, memory (`Contents` after `Commit`) or a program's `Output_Adapter`. See WRITING.md.
+
+## Encoding
+
+`Videolib.Encoders.Encoder` takes frames: `Configure` with the `Frame_Info` of the first, `Track` for `Writers.Add_Track`, `Submit`
+for each frame, `Receive` until `Need_Input`, and at the end `Drain` and `Receive` until `End_Of_Stream`. `Encoder_Settings` names
+the codec, quality, effort and what a codec may leave out. See ENCODING.md.
+
 ## Subtitles
 
 `Videolib.Subtitles` parses SRT and WebVTT text (`Parse`, `Parse_File`) and loads the text subtitle tracks of

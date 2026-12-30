@@ -1135,8 +1135,8 @@ package body Videolib.Testing.Test_VP8 is
       Check (Videolib.Capabilities.Is_Supported (IVF, VP8), "IVF VP8");
       Check (Videolib.Capabilities.Is_Supported (WebM, VP8), "WebM VP8");
       Check (Videolib.Capabilities.Is_Supported (Matroska, VP8), "Matroska VP8");
-      Check (not Videolib.Capabilities.Is_Supported (AVI, VP8), "no AVI VP8 claim");
-      Check (not Videolib.Capabilities.Is_Supported (AVI, VP9), "no AVI VP9 claim");
+      Check (Videolib.Capabilities.Is_Supported (AVI, VP8), "AVI VP8 is claimed");
+      Check (Videolib.Capabilities.Is_Supported (AVI, VP9), "AVI VP9 is claimed");
       Check (Videolib.Capabilities.Verified_Profile (IVF, VP8) /= "", "VP8 profile described");
    end Cancellation_And_Limits;
 

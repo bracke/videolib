@@ -9,6 +9,7 @@ with Videolib.Audio;
 with Videolib.Capabilities;
 with Videolib.Colour;
 with Videolib.Decoders;
+with Videolib.Encoders;
 with Videolib.Diagnostics;
 with Videolib.Formats;
 with Videolib.Frames;
@@ -84,6 +85,17 @@ begin
    Videolib.Decoders.Receive (Decoder, Frame, Status);
    Expect (Status = Ok and then Videolib.Frames.Info (Frame).Layout.Format = Videolib.Pixel_Formats.YUV444_8,
            "decode a frame");
+   declare
+      Coder : Videolib.Encoders.Encoder;
+      Again : Videolib.Packets.Packet;
+   begin
+      Videolib.Encoders.Configure
+        (Coder, Videolib.Frames.Info (Frame), (Codec => FFV1, others => <>), Videolib.Limits.Default_Limits, Status);
+      Expect (Status = Ok, "configure encoder");
+      Videolib.Encoders.Submit (Coder, Frame, Status);
+      Videolib.Encoders.Receive (Coder, Again, Status);
+      Expect (Status = Ok and then Videolib.Packets.Info (Again).Keyframe, "encode a picture");
+   end;
    Expect (Videolib.Frames.Sample (Frame, 2, 1, 1) = Header'Length + 8, "sample of plane 2");
    declare
       Image  : Imagelib.Image;

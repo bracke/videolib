@@ -130,6 +130,9 @@ package Videolib.Internal.Containers.MP4 is
    --  @field Offsets The chunk offset table (stco or co64).
    --  @field Signed_Ctts Whether version 0 composition offsets are signed (QuickTime).
    --  @field Base The media time base.
+   --  @field Sound_Start When the edit list begins a track of sound in the middle of its media after a pause; else 0.
+   --  @field Sound_End When the edit list ends a track of sound; 0 when it doesn't.
+   --  @field Sound_Slack How much more than that is not cut off, since the edit list counts in a coarser clock.
    --  @field Shift The edit list shift added to decode and composition times.
    --  @field Framing The payload framing.
    --  @field Next The position of the next sample to deliver.
@@ -169,6 +172,9 @@ package Videolib.Internal.Containers.MP4 is
       Offsets     : Table;
       Signed_Ctts : Boolean := False;
       Base        : Videolib.Timestamps.Time_Base := Videolib.Timestamps.Seconds;
+      Sound_Start : Tick := 0;
+      Sound_End   : Tick := 0;
+      Sound_Slack : Tick := 0;
       Shift       : Tick := 0;
       --  How much earlier than the landing a seek starts this track: one packet for AAC and AC-3, whose blocks
       --  overlap. For MPEG audio, Lead tells it exactly, and Lead_In is what a movie fragment uses.

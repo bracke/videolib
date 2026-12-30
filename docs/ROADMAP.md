@@ -39,12 +39,12 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M32 Remaining audio formats | complete | HE-AAC and HE-AAC v2 in every container that carries AAC, with independent samples (tests under M22-01 and M22-03); TTA, WavPack and Speex in Matroska and Speex in AVI; AMR and AMR-WB in 3GP, MP4, QuickTime, AVI and Matroska; DTS-ES, DTS 96/24, DTS-HD High Resolution and Master Audio and DTS Express in every container that carries DTS (M32-02, M32-03); Dolby TrueHD in Matroska, MP4, transport and program streams, and MLP in Matroska (M32-02, M32-03); xHE-AAC in MP4, QuickTime and Matroska (M32-01, M32-03); in audiolib also AIFF, AU, RF64 and Wave64 files. Channels in the order of a channel mask and mixes to stereo and mono (`Videolib.Audio.Set_Output`, `Session_Options.Audio_Output`), and the channel layouts of MP4 and QuickTime files (M32-03). Windows Media Audio belongs to M29 |
 | M33 Decoding on the graphics card | complete | Vulkan, off by default, a build option (`VIDEOLIB_VULKAN`): H.264 on the card, bit exact for the 154 conformance streams the Radeon 780M takes, the others on the processor; rendering, scaling and tone mapping in compute shaders; images for another device of a program. VP9 on the card is written but unverified, since no card with it was at hand ([GRAPHICS_CARD.md](GRAPHICS_CARD.md)); the owner allowed the exception to §1.1 on 2026-12-28 |
 | M34 Video over the network | complete | M34-01..M34-03. Files over HTTP and HTTPS, HTTP Live Streaming, MPEG-DASH and RTSP, recorded and live, in the packages `Videolib.Network.*` ([NETWORK.md](NETWORK.md) says what is left out). No DRM. |
-| M35 Writing files without encoding | planned, after 0.1 | part of videolib |
-| M36 Lossless and picture encoders | planned, after 0.1 | FFV1, Motion JPEG, GIF, FLAC |
+| M35 Writing files without encoding | complete | M35-01, M35-02. Matroska, WebM, MP4 (three layouts), QuickTime, AVI (OpenDML), transport streams, IVF and Y4M; copies, cuts, joins, added and removed tracks, subtitles, chapters and tags ([WRITING.md](WRITING.md) says what each container takes and what is left out). |
+| M36 Lossless and picture encoders | complete | M36-01, M36-02. Raw video, FFV1, Motion JPEG and GIF from every pixel format; PCM, FLAC and ALAC in audiolib (its M25) ([ENCODING.md](ENCODING.md)). |
 | M37 Lossy encoders and conversion | planned, after 0.1 | H.264, VP8, VP9, Opus, AAC |
 | M38 Encoding on the graphics card | planned, after 0.1 | Vulkan |
 | M39 Scalable and 3D H.264 | planned, after 0.1 |  |
 
 M14 and M23 to M39 were planned by owner decision 2026-12-28: what FFmpeg, GStreamer and libVLC offer that videolib
-lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. M14 and M23 to M34 are implemented,
-the others are not. They follow in the order M35, M36, M37, M38, M39.
+lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. M14 and M23 to M36 are implemented,
+the others are not. They follow in the order M37, M38, M39.

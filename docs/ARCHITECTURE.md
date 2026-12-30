@@ -79,6 +79,8 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Feeds` | the interface of whatever delivers packets instead of a file |
 | `Videolib.Elementary_Streams`, `Videolib.Sound_Frames` | pictures cut out of plain bytes; headers of sound frames |
 | `Videolib.Network.*` | files over HTTP, HLS, DASH and RTSP, and the rules for them (NETWORK.md) |
+| `Videolib.Outputs`, `Videolib.Writers`, `Videolib.Copying` | where written files go; packets into containers; copies, cuts and joins (WRITING.md) |
+| `Videolib.Encoders` | pictures into packets of raw video, FFV1, Motion JPEG and GIF (ENCODING.md) |
 | `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, sample kernels and filters |
 
 The AVC decoder is in `src/avc/`. The build option `VIDEOLIB_AVC=disabled` compiles `src/avc_off/` in its place
@@ -107,3 +109,12 @@ chooses the quality, `Segments` reads each segment with videolib's own demultipl
 pieces of files that are not cut. For RTSP, `RTSP_Connections` and `RTSP_Messages` talk to the server, `Descriptions` reads
 SDP, `RTP` puts packets in order and `Payloads` takes pictures and sound out of them. `Attics` keeps an engine whose task
 still waits for a silent server after its stream was closed.
+
+## Writing
+
+`Outputs` holds the bytes and the promise that a target is whole or untouched. `Writers` has one queue per track: it brings
+the packets of all tracks in the order of decoding. `Internal.Stream_Forms` turns headers and packets into one common form,
+whatever container they came from (H.264 with lengths or start codes, AAC with or without ADTS, and so on), and
+`Internal.Packet_Timing` works out times of decoding or presentation that the source did not tell. A `Muxing.Muxer` per container,
+in `Internal.Muxing.*`, writes the packets. `Copying` drives readers and a writer, moves the times of pieces so that they
+follow each other, and drops what is not shown.

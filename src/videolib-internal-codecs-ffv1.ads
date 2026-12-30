@@ -44,6 +44,33 @@ package Videolib.Internal.Codecs.FFV1 is
    --  @return The CRC remainder.
    function CRC (Data : Byte_Array) return Interfaces.Unsigned_32;
 
+   --  What a state of the range coder becomes after a bit (RFC 9043 section 3.8.1).
+   type Transition is array (0 .. 255) of Interfaces.Unsigned_8;
+
+   --  The table for 1 that streams use unless they bring their own.
+   Default_Transition : constant Transition :=
+     [0,  0,  0,  0,  0,  0,  0,  0, 20, 21, 22, 23, 24, 25, 26, 27,
+      28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 37, 38, 39, 40, 41, 42,
+      43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 56, 57,
+      58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73,
+      74, 75, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88,
+      89, 90, 91, 92, 93, 94, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
+      104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 114, 115, 116, 117, 118,
+      119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 133,
+      134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149,
+      150, 151, 152, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
+      165, 166, 167, 168, 169, 170, 171, 171, 172, 173, 174, 175, 176, 177, 178, 179,
+      180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 190, 191, 192, 194, 194,
+      195, 196, 197, 198, 199, 200, 201, 202, 202, 204, 205, 206, 207, 208, 209, 209,
+      210, 211, 212, 213, 215, 215, 216, 217, 218, 219, 220, 220, 222, 223, 224, 225,
+      226, 227, 227, 229, 229, 230, 231, 232, 234, 234, 235, 236, 237, 238, 239, 240,
+      241, 242, 243, 244, 245, 246, 247, 248, 248,  0,  0,  0,  0,  0,  0,  0];
+
+   --  The table for 0 that belongs to a table for 1.
+   --  @param One The table for 1.
+   --  @return The other.
+   function Zero_Of (One : Transition) return Transition;
+
 private
 
    use Interfaces;
@@ -92,7 +119,6 @@ private
    type Quant_Sets is array (0 .. Max_Table_Sets - 1) of Quant_Set;
    type Context_Counts is array (0 .. Max_Table_Sets - 1) of Natural;
    type Initial_States is array (0 .. Max_Table_Sets - 1) of State_Access;
-   type Transition is array (0 .. 255) of Unsigned_8;
 
    --  The coded samples of one plane of the frame. Those of 16-bit RGB have 17 bits.
    type Sample_Array is array (Natural range <>) of Unsigned_16;

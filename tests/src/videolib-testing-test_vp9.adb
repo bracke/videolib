@@ -1105,7 +1105,7 @@ package body Videolib.Testing.Test_VP9 is
       Check (Videolib.Capabilities.Is_Supported (IVF, VP9), "IVF VP9");
       Check (Videolib.Capabilities.Is_Supported (WebM, VP9), "WebM VP9");
       Check (Videolib.Capabilities.Is_Supported (Matroska, VP9), "Matroska VP9");
-      Check (not Videolib.Capabilities.Is_Supported (AVI, VP9), "no AVI VP9 claim");
+      Check (Videolib.Capabilities.Is_Supported (AVI, VP9), "AVI VP9 is claimed");
       Check (Videolib.Capabilities.Verified_Profile (WebM, VP9) /= "", "VP9 profile described");
    end Resource_Limits;
 

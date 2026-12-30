@@ -1,4 +1,5 @@
 with Ada.Characters.Handling;
+with Ada.Strings.Unbounded;
 
 package body Videolib.Internal.Video_Tags is
 
@@ -84,5 +85,12 @@ package body Videolib.Internal.Video_Tags is
          end loop;
       end return;
    end Tag_Of;
+
+   function Letters (Track : Videolib.Tracks.Track_Info) return String is
+      Tag : constant String := Ada.Strings.Unbounded.To_String (Track.Codec_Tag);
+   begin
+      return Ada.Characters.Handling.To_Upper
+        (if Tag = "V_MS/VFW/FOURCC" then Tag_Of (Track.Codec_Private) else Tag);
+   end Letters;
 
 end Videolib.Internal.Video_Tags;

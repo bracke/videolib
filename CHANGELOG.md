@@ -2,6 +2,22 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Encoding
+
+- New `Videolib.Encoders`: raw video, FFV1, Motion JPEG and GIF from frames of every pixel format; the example `encode_video`.
+- `Videolib.Writers` writes GIF files.
+- `Capabilities.Feature` has `Writing` and `Encoding`.
+
+### Writing files
+
+- New `Videolib.Copying`, `Videolib.Writers` and `Videolib.Outputs`: Matroska, WebM, MP4 (tables last, first or in fragments),
+  QuickTime, AVI, MPEG transport stream, IVF and Y4M files without encoding; copies between containers, cuts, joins, added and
+  removed tracks, subtitles, chapters, tags and attachments; the example `copy_video`.
+- Titles, tags and Nero chapters of MP4 and QuickTime files are read, and sound follows the beginning and end of the edit list to
+  the sample.
+- Matroska and WebM files whose pictures are turned or mirrored (`Projection`) are shown upright.
+- AVI files with VP8, VP9 and ProRes are supported, and sound in AVI is timed by its block size.
+
 ### Video over the network
 
 - `Videolib.Network` plays files over HTTP and HTTPS, HTTP Live Streaming, MPEG-DASH and RTSP cameras, recorded and live, with a

@@ -304,13 +304,14 @@ package body Videolib.Testing.Test_Interop is
    --  does it write TrueHD into program streams, as HD DVDs have it, VP6 into Matroska, or VP8 into Flash video.
    --  The packets of the fetched VC-1 streams are put into the containers they do not come in, and those of other
    --  samples into ASF files, by this project's own writers. So are MPEG-4 and VC-1 into MXF, and ProRes and VC-3 into
-   --  MP4 and AVI.
+   --  MP4 and AVI. Videolib.Copying puts VP8, VP9 and ProRes into AVI (M35-01).
    Generated_Only : constant array (Positive range <>) of Binding :=
      [(MP4, VP8), (Matroska, MP1), (MPEG_TS, MP1), (MPEG_PS, MP1), (MPEG_PS, AAC),
       (Matroska, MS_MPEG4_V1), (QuickTime, MS_MPEG4_V1), (MPEG_PS, TrueHD),
       (Matroska, VP6), (FLV, VP8),
       (Matroska, VC1), (MP4, VC1), (MPEG_TS, VC1), (MPEG_PS, VC1), (ASF, MJPEG), (ASF, AVC),
-      (MP4, ProRes), (MP4, VC3), (AVI, VC3), (MXF, MPEG4_Part2), (MXF, VC1)];
+      (MP4, ProRes), (MP4, VC3), (AVI, VC3), (AVI, VP8), (AVI, VP9),
+      (AVI, ProRes), (MXF, MPEG4_Part2), (MXF, VC1)];
 
    type Binding_Set is array (Container_Kind, Codec_Id) of Boolean;
 

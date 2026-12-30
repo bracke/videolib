@@ -2273,6 +2273,12 @@ package body Videolib.Internal.Containers.MP4 is
             end if;
          end if;
 
+         if Track.Kind = Videolib.Tracks.Audio_Track and then not Track.Audio.Rate_Known and then P.Scale >= 65_536 then
+            --  A sample entry of the first version has no room for the rate; the time scale is then the same.
+            Track.Audio.Rate_Known := True;
+            Track.Audio.Sample_Rate := P.Scale;
+         end if;
+
          if Track.Codec in AAC | AC3 | EAC3 | DTS | TrueHD | MP2 | MP3 | AMR_NB | AMR_WB and then P.Scale > 0 then
             declare
                --  The 16 bits of a sample entry leave out rates from 65536 Hz on; the time scale of such a track is its
@@ -2392,8 +2398,16 @@ package body Videolib.Internal.Containers.MP4 is
                   if Supported then
                      S.Shift := Shifted - Tick (Media_Start);
                      Track.Start := Videolib.Timestamps.At_Tick (Shifted);
+                     if Track.Kind = Videolib.Tracks.Audio_Track and then Media_Start > 0 then
+                        S.Sound_Start := Shifted;
+                     end if;
                      if Span > 0 then
                         Track.Duration := Videolib.Timestamps.At_Tick (Shifted + Edit_Span);
+                        if Track.Kind = Videolib.Tracks.Audio_Track then
+                           S.Sound_End := Shifted + Edit_Span;
+                           --  The clock of the movie may be coarse: the rest of its last tick may have been cut off.
+                           S.Sound_Slack := Tick (P.Scale / Natural_64'Max (Movie_Scale, 1));
+                        end if;
                      elsif P.Duration_Known and then P.Duration <= Time_Limit then
                         Track.Duration := Videolib.Timestamps.At_Tick (Tick (P.Duration) + S.Shift);
                      end if;
@@ -2544,6 +2558,155 @@ package body Videolib.Internal.Containers.MP4 is
          end if;
       end In_Cmov;
 
+      --  The movie's title, tags and chapters: iTunes' list, QuickTime's texts and Nero's chapters. Nothing in here can
+      --  keep a file from opening.
+      procedure In_Udta (B : Box; R : in out Status_Code) is
+         Copyright : constant Character := Character'Val (16#A9#);
+
+         function Name_Of (Kind : String) return String is
+           (if Kind = Copyright & "nam" then "title" elsif Kind = Copyright & "ART" then "artist"
+            elsif Kind = Copyright & "alb" then "album" elsif Kind = Copyright & "cmt" then "comment"
+            elsif Kind = Copyright & "day" then "date" elsif Kind = Copyright & "gen" then "genre"
+            elsif Kind = Copyright & "wrt" then "composer" elsif Kind = Copyright & "too" then "encoder"
+            elsif Kind = Copyright & "swr" then "encoder" elsif Kind = "aART" then "album_artist"
+            elsif Kind = "cprt" or else Kind = Copyright & "cpy" then "copyright"
+            elsif Kind = "desc" or else Kind = Copyright & "des" then "description"
+            elsif Kind = "ldes" then "synopsis" elsif Kind = "tvsh" then "show" else "");
+
+         type Byte_Access is access Byte_Array;
+         procedure Free is new Ada.Unchecked_Deallocation (Byte_Array, Byte_Access);
+         Data : Byte_Access;
+         Good : Boolean := True;
+
+         function Text (First, Last : Byte_Offset) return String is
+            Stop   : constant Byte_Offset :=
+              Byte_Offset'Min (Last, First + Byte_Offset (Env.Bounds.Max_Metadata_Field) - 1);
+            Result : String (1 .. Natural (Byte_Offset'Max (Stop - First + 1, 0)));
+         begin
+            for K in Result'Range loop
+               Result (K) := Character'Val (Data (First + Byte_Offset (K) - 1));
+            end loop;
+            return Clean_Text (Env, Result);
+         end Text;
+
+         procedure Add_Tag (Name, Value : String) is
+         begin
+            if Name /= "" and then Value /= "" then
+               Info.Tags.Append
+                 (Videolib.Metadata.Tag'(No_Track, To_Unbounded_String (Name), To_Unbounded_String (Value)));
+               if Name = "title" and then Length (Info.Title) = 0 then
+                  Info.Title := To_Unbounded_String (Value);
+               end if;
+            end if;
+         end Add_Tag;
+
+         --  Call Each for the boxes from First to Last.
+         procedure Walk
+           (First, Last : Byte_Offset; Each : not null access procedure (Kind : String; First, Last : Byte_Offset))
+         is
+            Pos  : Byte_Offset := First;
+            Size : Natural_64;
+         begin
+            while Good and then Last - Pos >= 7 loop
+               Size := BE (Data.all, Pos, 4);
+               if Size < 8 or else Size > Natural_64 (Last - Pos + 1) then
+                  --  QuickTime ends a list with four zero bytes.
+                  Good := Size = 0;
+                  return;
+               end if;
+               declare
+                  Kind : String (1 .. 4);
+               begin
+                  for K in Kind'Range loop
+                     Kind (K) := Character'Val (Data (Pos + 3 + Byte_Offset (K)));
+                  end loop;
+                  Each (Kind, Pos + 8, Pos + Byte_Offset (Size) - 1);
+               end;
+               Pos := Pos + Byte_Offset (Size);
+            end loop;
+         end Walk;
+
+         --  One fact of iTunes' list.
+         procedure In_List (Kind : String; First, Last : Byte_Offset) is
+            Name  : Unbounded_String := To_Unbounded_String (Name_Of (Kind));
+            Value : Unbounded_String;
+
+            procedure In_Fact (Kind : String; First, Last : Byte_Offset) is
+            begin
+               if Kind = "name" and then Last - First >= 4 then
+                  Name := To_Unbounded_String (Text (First + 4, Last));
+               elsif Kind = "data" and then Last - First >= 7 and then BE (Data.all, First, 4) = 1
+                 and then Length (Value) = 0
+               then
+                  Value := To_Unbounded_String (Text (First + 8, Last));
+               end if;
+            end In_Fact;
+         begin
+            Walk (First, Last, In_Fact'Access);
+            Add_Tag (To_String (Name), To_String (Value));
+         end In_List;
+
+         procedure In_Meta (Kind : String; First, Last : Byte_Offset) is
+         begin
+            if Kind = "ilst" then
+               Walk (First, Last, In_List'Access);
+            end if;
+         end In_Meta;
+
+         --  Nero's list: a start in units of 100 ns and a title for each chapter.
+         procedure Read_Chapters (First, Last : Byte_Offset) is
+            Pos  : Byte_Offset := First + (if Data (First) = 1 then 9 else 5);
+            Size : Byte_Offset;
+            Item : Videolib.Metadata.Chapter;
+         begin
+            if Info.Chapters.Is_Empty and then Pos - 1 <= Last then
+               for K in 1 .. Natural (Data (Pos - 1)) loop
+                  Good := Last - Pos >= 8 and then Data (Pos) = 0;
+                  exit when not Good;
+                  Size := Byte_Offset (Data (Pos + 8));
+                  Good := Last - Pos - 8 >= Size;
+                  exit when not Good;
+                  Item.Start := Videolib.Timestamps.At_Tick (Tick (BE (Data.all, Pos, 8)) * 100);
+                  Item.Title := To_Unbounded_String (Text (Pos + 9, Pos + 8 + Size));
+                  Info.Chapters.Append (Item);
+                  Pos := Pos + 9 + Size;
+               end loop;
+            end if;
+         end Read_Chapters;
+
+         procedure In_Data (Kind : String; First, Last : Byte_Offset) is
+         begin
+            if Kind = "meta" and then Last - First >= 11 then
+               --  ISO's box has a version and flags, QuickTime's has not.
+               Walk (First + (if BE (Data.all, First, 4) = 0 then 4 else 0), Last, In_Meta'Access);
+            elsif Kind = "chpl" and then Last - First >= 5 then
+               Read_Chapters (First, Last);
+            elsif Kind (Kind'First) = Copyright and then Last - First >= 4 then
+               Add_Tag (Name_Of (Kind),
+                        Text (First + 4, Byte_Offset'Min (Last, First + 3 + Byte_Offset (BE (Data.all, First, 2)))));
+            end if;
+         end In_Data;
+      begin
+         if Payload_Size (B) > Env.Bounds.Max_Metadata_Bytes then
+            Add (Env.Diagnostics, Metadata_Limit, Warning, "movie tags beyond Max_Metadata_Bytes ignored");
+            return;
+         elsif Payload_Size (B) < 8 then
+            return;
+         end if;
+         Data := new Byte_Array (0 .. Byte_Offset (Payload_Size (B)) - 1);
+         Read_Exact (Env, B.Data, Data.all, R);
+         if R = Ok then
+            Work_Budget.Charge (Env.Work, Data'Length, R);
+         end if;
+         if R = Ok then
+            Walk (Data'First, Data'Last, In_Data'Access);
+            if not Good then
+               Add (Env.Diagnostics, Mp4_Bad_Box, Warning, "damaged movie tags", Offset => Long_Long_Integer (B.Start));
+            end if;
+         end if;
+         Free (Data);
+      end In_Udta;
+
       procedure In_Moov (B : Box; R : in out Status_Code) is
       begin
          if B.Kind = "mvhd" then
@@ -2593,6 +2756,8 @@ package body Videolib.Internal.Containers.MP4 is
          elsif B.Kind = "mvex" then
             D.Fragmented := True;
             Children (Env, B, B.Data, 3, In_Mvex'Access, R);
+         elsif B.Kind = "udta" then
+            In_Udta (B, R);
          elsif B.Kind = "cmov" then
             if Packed.Kind = "cmov" then
                Fail (Mp4_Bad_Box, "a compressed movie header within another", Malformed, B.Start);
@@ -2893,6 +3058,18 @@ package body Videolib.Internal.Containers.MP4 is
    ---------------------------------------------------------------------------------------------------------
    --  Packets
 
+   --  Sound before the start of the edit is not heard. Before time 0 nothing is anyway.
+   procedure Skip_Start
+     (S : Track_State; Info : in out Videolib.Packets.Packet_Info; Status : out Status_Code) is
+   begin
+      Status := Ok;
+      if S.Sound_Start > 0 and then Info.PTS.Value < S.Sound_Start then
+         Videolib.Timestamps.Rescale
+           (Tick'Max (Info.PTS.Value - S.Sound_Start, -Info.Duration.Value), S.Base, Videolib.Timestamps.Nanoseconds,
+            Info.Discard_Padding, Status);
+      end if;
+   end Skip_Start;
+
    overriding procedure Next_Packet
      (D      : in out MP4_Demuxer;
       Env    : in out Environment;
@@ -2986,6 +3163,10 @@ package body Videolib.Internal.Containers.MP4 is
             Info.PTS := Videolib.Timestamps.At_Tick (E.Decode + E.CTS + S.Shift);
             Info.DTS := Videolib.Timestamps.At_Tick (E.Decode + S.Shift);
             Info.Duration := Videolib.Timestamps.At_Tick (Tick (E.Duration));
+            Skip_Start (S, Info, Status);
+            if Status /= Ok then
+               return;
+            end if;
             Info.Keyframe := E.Sync;
             Info.Random_Access := E.Sync;
             Info.Framing := S.Framing;
@@ -3044,6 +3225,19 @@ package body Videolib.Internal.Containers.MP4 is
          Info.PTS := Videolib.Timestamps.At_Tick (Presentation (S, C));
          Info.DTS := Videolib.Timestamps.At_Tick (C.Decode + S.Shift);
          Info.Duration := Videolib.Timestamps.At_Tick (Tick (C.Stts_Delta));
+         Skip_Start (S, Info, Status);
+         if Status /= Ok then
+            return;
+         end if;
+         if S.Sound_End > 0 and then Info.PTS.Value + Tick (C.Stts_Delta) > S.Sound_End + S.Sound_Slack then
+            --  What the edit list leaves out is not heard.
+            Videolib.Timestamps.Rescale
+              (Tick'Min (Info.PTS.Value + Tick (C.Stts_Delta) - S.Sound_End, Tick (C.Stts_Delta)), S.Base,
+               Videolib.Timestamps.Nanoseconds, Info.Discard_Padding, Status);
+            if Status /= Ok then
+               return;
+            end if;
+         end if;
          Info.Keyframe := Sync;
          Info.Random_Access := Sync;
          Info.Framing := S.Framing;

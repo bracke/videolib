@@ -2,6 +2,7 @@ with Ada.Strings.Unbounded;
 with Videolib.Internal.Video_Tags;
 with Videolib.Internal.Wave_Formats;
 with Videolib.Colour;
+with Videolib.Frames;
 with Videolib.Pixel_Formats;
 with Videolib.Internal.Audio_Lead;
 with Videolib.Internal.Ebml;
@@ -363,6 +364,23 @@ package body Videolib.Internal.Containers.Matroska is
       end;
    end Float_Of;
 
+   --  How a flat picture is turned: the pose turns it about the vertical axis first, which mirrors it, and then
+   --  counter-clockwise (RFC 9559, ProjectionPoseRoll). Upright for a pose that isn't one of ours.
+   function Turn_Of (Projection : U64; Yaw, Pitch, Roll : Long_Float) return Videolib.Frames.Orientation is
+      use Videolib.Frames;
+      Clockwise : constant Long_Float := (if Roll > 0.0 then 360.0 - Roll else -Roll);
+      Quarters  : Natural;
+   begin
+      if Projection /= 0 or else Pitch /= 0.0 or else abs Yaw not in 0.0 | 180.0 or else abs Roll > 360.0 then
+         return Upright;
+      end if;
+      Quarters := Natural (Clockwise / 90.0);
+      if abs (Clockwise - 90.0 * Long_Float (Quarters)) > 0.5 then
+         return Upright;
+      end if;
+      return Orientation'Val (Quarters mod 4 + (if Yaw = 0.0 then 0 else 4));
+   end Turn_Of;
+
    --  Essential strings (DocType, CodecID) are never cut: longer ones are refused instead.
    Essential_Length : constant := 128;
 
@@ -708,6 +726,8 @@ package body Videolib.Internal.Containers.Matroska is
       Content_Given   : Boolean := False;
       Mastering       : array (0 .. 9) of Long_Float := [others => 0.0];
       Mastering_Given : array (0 .. 9) of Boolean := [others => False];
+      Projection : U64 := 0;
+      Pose       : array (0 .. 2) of Long_Float := [others => 0.0];   --  yaw, pitch and roll in degrees
       Bits       : U64 := 0;
       Sampling   : Long_Float := 8_000.0;
       Channels   : U64 := 1;
@@ -772,8 +792,9 @@ package body Videolib.Internal.Containers.Matroska is
                      Track.Audio.Delay_Known := True;
                      Track.Audio.Codec_Delay := Tick (V);
                   end if;
-               when 16#E0# | 16#55B0# | 16#55D0# | 16#E1# | 16#6D80# | 16#6240# | 16#5034# =>
-                  --  Video, Colour, MasteringMetadata, Audio, ContentEncodings, ContentEncoding, ContentCompression.
+               when 16#E0# | 16#55B0# | 16#55D0# | 16#7670# | 16#E1# | 16#6D80# | 16#6240# | 16#5034# =>
+                  --  Video, Colour, MasteringMetadata, Projection, Audio, ContentEncodings, ContentEncoding,
+                  --  ContentCompression.
                   if C.Id = 16#E1# then
                      Is_Audio_Given := True;
                   elsif C.Id = 16#6240# then
@@ -846,6 +867,10 @@ package body Videolib.Internal.Containers.Matroska is
                   --  Red, green, blue and white as x and y, then the highest and the lowest luminance.
                   Float_Of (Env, C, Mastering (Natural (C.Id - 16#55D1#)), Status);
                   Mastering_Given (Natural (C.Id - 16#55D1#)) := Status = Ok;
+               when 16#7671# =>
+                  Unsigned_Of (Env, C, Projection, Status);
+               when 16#7673# .. 16#7675# =>
+                  Float_Of (Env, C, Pose (Natural (C.Id - 16#7673#)), Status);
                when 16#B5# =>
                   Float_Of (Env, C, Sampling, Status);
                when 16#9F# =>
@@ -1059,6 +1084,7 @@ package body Videolib.Internal.Containers.Matroska is
                            Minimum => Natural_64 (Mastering (9) * 10_000.0));
                      end;
                   end if;
+                  V.Display := Turn_Of (Projection, Pose (0), Pose (1), Pose (2));
                   if Siting_H in 1 | 2 and then Siting_V in 1 | 2 then
                      V.Colour.Location :=
                        (if Siting_H = 1 and then Siting_V = 2 then Videolib.Colour.Left_Location
@@ -1086,6 +1112,10 @@ package body Videolib.Internal.Containers.Matroska is
                            V.Raw_Swap_Chroma := S = "YV12";
                         elsif S in "YUY2" | "YUYV" then
                            V.Native_Format := Videolib.Pixel_Formats.YUYV_422;
+                        elsif S in "RGB" & Character'Val (24) | "BGR" & Character'Val (24) then
+                           V.Native_Format :=
+                             (if S (S'First) = 'R' then Videolib.Pixel_Formats.RGB_24
+                              else Videolib.Pixel_Formats.BGR_24);
                         elsif S in "Y800" | "GREY" | "Y8  " then
                            V.Native_Format := Videolib.Pixel_Formats.Gray_8;
                         else

@@ -5,7 +5,7 @@ project Videolib_Examples is
    for Languages use ("Ada");
    for Source_Dirs use ("src");
    for Main use ("inspect_video.adb", "render_frame.adb", "play_video.adb",
-                 "play_stream.adb");
+                 "play_stream.adb", "copy_video.adb", "encode_video.adb");
    for Object_Dir use "obj";
    for Exec_Dir use "bin";
    for Create_Missing_Dirs use "True";

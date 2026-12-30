@@ -168,6 +168,11 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `codec_dimension_change` | The coded size changed. |
 | `codec_format_changed` | The output format changed (Receive reports it). |
 | `codec_card_not_used` | The graphics card was asked for and is not used; the text says why. |
+| `encode_unsupported` | The codec cannot hold such pictures, or not without losing what the caller did not agree to lose (alpha); the encoder is not configured. |
+| `encode_not_like` | A picture given to an encoder differs from the one it was configured with in size, pixel format or colours; it is not taken. |
+| `encode_time` | A picture has no time and no frame rate was given, or its time is not after that of the picture before; it is not taken. |
+| `encode_left_out` | A GIF picture was left out: it would be shown for less than two hundredths of a second (warning). |
+| `encode_failed` | A picture could not be encoded. |
 | `codec_card_lost` | The graphics card failed; decoding goes on by the processor at the next starting point, or stops if the card is required. |
 | `time_overflow` | A timestamp does not fit after conversion. |
 | `time_conflict` | Container and codec timing disagree. |

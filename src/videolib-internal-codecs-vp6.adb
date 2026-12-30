@@ -1,6 +1,4 @@
-with Ada.Characters.Handling;
 with Ada.Streams;
-with Ada.Strings.Unbounded;
 with Interfaces;
 with Videolib.Colour;
 with Videolib.Pixel_Formats;
@@ -11,6 +9,7 @@ with Videolib.Internal.Frame_Bridge;
 with Videolib.Internal.Packet_Bridge;
 with Videolib.Internal.Row_Copies;
 
+with Videolib.Internal.Video_Tags;
 package body Videolib.Internal.Codecs.VP6 is
 
    use Theora_Headers;
@@ -32,8 +31,7 @@ package body Videolib.Internal.Codecs.VP6 is
       Env    : in out Environment;
       Status : out Status_Code)
    is
-      Tag : constant String :=
-        Ada.Characters.Handling.To_Upper (Ada.Strings.Unbounded.To_String (Track.Codec_Tag));
+      Tag : constant String := Video_Tags.Letters (Track);
    begin
       if Track.Codec /= Videolib.VP6 then
          Status := Invalid_Argument;

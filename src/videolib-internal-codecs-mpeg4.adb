@@ -1,5 +1,3 @@
-with Ada.Characters.Handling;
-with Ada.Strings.Unbounded;
 with Ada.Unchecked_Deallocation;
 with Videolib.Pixel_Formats;
 with Videolib.Internal.Buffers;
@@ -275,14 +273,6 @@ package body Videolib.Internal.Codecs.MPEG4 is
       return Report.Fault /= None or else Header.Coded;
    end Is_Coded;
 
-   --  The four letters that name the format, in capitals: where Matroska carries a Windows header, those in it.
-   function Letters (Track : Videolib.Tracks.Track_Info) return String is
-      Tag : constant String := Ada.Strings.Unbounded.To_String (Track.Codec_Tag);
-   begin
-      return Ada.Characters.Handling.To_Upper
-        (if Tag = "V_MS/VFW/FOURCC" then Video_Tags.Tag_Of (Track.Codec_Private) else Tag);
-   end Letters;
-
    ---------------------------------------------------------------------------------------------------------------
    --  H.263.
 
@@ -516,7 +506,7 @@ package body Videolib.Internal.Codecs.MPEG4 is
    is
       Errors     : constant Workarounds :=
         Known_Errors
-          (Codec.Marks, Letters (Codec.Track), Codec.Current);
+          (Codec.Marks, Video_Tags.Letters (Codec.Track), Codec.Current);
       Resolution : constant Integer_64 := Integer_64 (Codec.Current.Resolution);
       Header     : Plane_Header;
       Report     : Fault_Report;
@@ -837,8 +827,8 @@ package body Videolib.Internal.Codecs.MPEG4 is
          else MS_Pictures.Third);
       Codec.Form :=
         (if Track.Codec = Videolib.Sorenson_H263 then H263_Headers.Sorenson
-         elsif Letters (Track) = "I263" then H263_Headers.Intel
-         elsif Letters (Track) = "ZYGO" then H263_Headers.ZyGo
+         elsif Video_Tags.Letters (Track) = "I263" then H263_Headers.Intel
+         elsif Video_Tags.Letters (Track) = "ZYGO" then H263_Headers.ZyGo
          else H263_Headers.Standard);
       Reset (Codec, Env);
       Status := Ok;

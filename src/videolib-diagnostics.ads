@@ -148,6 +148,12 @@ is
    --  @enum Codec_Format_Changed The output format changed (Receive reports it).
    --  @enum Codec_Card_Not_Used The graphics card was asked for and does not decode the video; the reason is told.
    --  @enum Codec_Card_Lost The graphics card stopped working; decoding goes on at the next starting point.
+   --  @enum Encode_Unsupported The codec cannot hold such pictures, or not without losing what the caller did not
+   --  agree to lose.
+   --  @enum Encode_Not_Like A picture differs in kind from the one the encoder was configured with.
+   --  @enum Encode_Time A picture has no time, or one that is not after that of the picture before.
+   --  @enum Encode_Left_Out A picture was left out because the format cannot show it for so short a time (warning).
+   --  @enum Encode_Failed A picture could not be encoded.
    --  @enum Time_Overflow A timestamp does not fit after conversion.
    --  @enum Time_Conflict Container and codec timing disagree.
    --  @enum Seek_No_Sync_Point No sync point on the requested side of the target.
@@ -221,6 +227,8 @@ is
       Codec_Bad_Configuration, Codec_Bad_Bitstream, Codec_Missing_Reference, Codec_Unsupported_Tool,
       Codec_Checksum_Mismatch, Codec_Dimension_Change, Codec_Format_Changed,
       Codec_Card_Not_Used, Codec_Card_Lost,
+      --  Encoding.
+      Encode_Unsupported, Encode_Not_Like, Encode_Time, Encode_Left_Out, Encode_Failed,
       --  Time and seeking.
       Time_Overflow, Time_Conflict, Seek_No_Sync_Point, Seek_Index_Built, Seek_Position_Unknown,
       --  Colour and rendering.

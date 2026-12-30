@@ -496,7 +496,8 @@ package body Videolib.Audio is
 
       --  Discard_Padding, then everything before time 0.
       if Info.Discard_Padding < 0 then
-         Front := Natural (Wide'Min (Frames_In (-Info.Discard_Padding), Wide (Total)));
+         --  A decoder that lags gives frames of the packet before first.
+         Front := Natural (Wide'Min (Frames_In (-Info.Discard_Padding) + Wide (Item.Latency), Wide (Total)));
       elsif Info.Discard_Padding > 0 then
          --  The last frames of a packet are still in the decoder when it lags.
          Back := Natural

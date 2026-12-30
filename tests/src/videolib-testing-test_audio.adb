@@ -302,9 +302,12 @@ package body Videolib.Testing.Test_Audio is
       --  In Flash video it leaves out one delay more than there is.
       Late  : constant Natural := (if Item.Audio = Audio.Speex_Codec and then Item.Box = Audio.FLV_File then 80 else 0);
       --  FFmpeg 6.1.1 gives all of the last Vorbis packet of an Ogg file, whose last position says where it ends.
+      --  It gives all of the last packet in QuickTime and MP4 too, though the edit list may end the sound within it.
       Total : constant Natural :=
         (if (Item.Audio in Audio.HE_AAC_Encoding and then Given = Frame_Total (Got) + Audio.HE_AAC_Tail)
            or else (Item.Audio = Audio.Vorbis_Codec and then Item.Box = Audio.Ogg_File
+                    and then Frame_Total (Got) = Audio.Frame_Count (Item) and then Given > Frame_Total (Got))
+           or else (Item.Box in Audio.MP4_File | Audio.MOV_File
                     and then Frame_Total (Got) = Audio.Frame_Count (Item) and then Given > Frame_Total (Got))
          then Frame_Total (Got) else Given - Early);
    begin
@@ -801,7 +804,7 @@ package body Videolib.Testing.Test_Audio is
             Free (Data);
          end;
       end loop;
-      --  A file QuickTime wrote, with MP3 sound counted so.
+      --  A file QuickTime wrote, with MP3 sound counted so. Its edit list ends 491 samples before the last packet does.
       declare
          Name  : constant String := "fixtures/external/" & Videolib_Fixtures.External.Flash_Directory
            & "/kevina-crashes.mov";
@@ -813,7 +816,7 @@ package body Videolib.Testing.Test_Audio is
          Data := Load (Name);
          Decode_File (Data.all, Got, Track);
          Check (Ada.Strings.Unbounded.Length (Got.Failure) = 0 and then Track.Codec = MP3 and then Got.Packets = 272
-                and then Frame_Total (Got) = 313_344,
+                and then Frame_Total (Got) = 312_853,
                 "MP3 of QuickTime:" & Got.Packets'Image & " packets," & Frame_Total (Got)'Image & " frames "
                 & Ada.Strings.Unbounded.To_String (Got.Failure));
          Free (Data);

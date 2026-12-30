@@ -37,10 +37,13 @@ package Videolib.Capabilities is
    --  @enum Card_Decoding Decoding on the graphics card (Videolib.Cards); see Card_Support for the codecs.
    --  @enum Card_Rendering Converting and scaling pictures on the graphics card (Videolib.Card_Rendering).
    --  @enum Card_Images Images on the graphics card for other parts of a program (Videolib.Card_Rendering).
+   --  @enum Writing Files from packets (Videolib.Writers, Videolib.Copying; Writers.Can_Write tells the containers).
+   --  @enum Encoding Packets from pictures (Videolib.Encoders; Encoders.Can_Encode tells the codecs).
    type Feature is
      (Packet_Reading, Packet_Seeking, Frame_Seeking, Thumbnails, RGBA_Rendering, Synchronous_Playback,
       Asynchronous_Playback, Subtitle_Cues, Styled_Subtitles, Picture_Subtitles, Subtitle_Drawing, Audio_Packets,
-      Audio_Decoding, Fragmented_MP4, Parallel_Decoding, Card_Decoding, Card_Rendering, Card_Images);
+      Audio_Decoding, Fragmented_MP4, Parallel_Decoding, Card_Decoding, Card_Rendering, Card_Images,
+      Writing, Encoding);
 
    --  The support of a container's demultiplexer.
    --  @param Kind The container.

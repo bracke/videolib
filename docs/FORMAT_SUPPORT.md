@@ -39,6 +39,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | raw_video | BI_RGB 24 and 32-bit (bottom-up and top-down), YUY2, I420, YV12, Y800 |
 | avi | mjpeg | baseline, extended and progressive JPEG via jpeglib: gray and YCbCr 4:4:4, 4:2:2, 4:2:0 native (8 to 12-bit), other samplings as RGB; omitted DHT gets the Annex K tables (sequential only) |
 | avi | ffv1 | RFC 9043 versions 0, 1 and 3 (micro_version 4 and later), 8 to 16 bits: YCbCr of any chroma subsampling, gray and RGB (JPEG 2000 RCT), with or without alpha, as planar formats of 8 or 16 bits; Golomb-Rice and both range coder transition tables, coded initial states, slices with or without CRCs, key and dependent frames; V_FFV1 and V_MS/VFW/FOURCC 'FFV1' in Matroska |
+| avi | vp8 | RFC 6386 bitstream versions 0 to 3: key and inter frames, golden and altref refresh and copies, hidden frames, segmentation, loop filter deltas, 1 to 8 token partitions, dimension changes at key frames; YUV420_8 cropped to the frame size |
+| avi | vp9 | profiles 0 to 3 (8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:0, 4:4:4 and RGB): key, inter and intra-only frames, superframes, hidden frames and show_existing_frame, eight reference slots, compound and scaled prediction, all block and transform sizes, lossless, segmentation, loop filter, tiles, probability adaptation, frame size changes; 8 or 16-bit samples cropped to the frame size, one picture per packet |
 | avi | avc | Baseline, Main, Extended, High, High 10, High 4:2:2, High 4:4:4 and CAVLC 4:4:4 profiles: progressive and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices, slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices, long-term references, frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420, YUV422 and YUV444 of 8 or 16 bits, cropped as signalled |
 | avi | mpeg1_video | ISO/IEC 11172-2: I, P, B and D pictures, vectors in whole and half samples, slices over several rows; YUV420_8 |
 | avi | mpeg2_video | ITU-T H.262 Main and 4:2:2 profiles at every size, progressive and interlaced: I, P and B pictures as frames and as fields, frame, field, 16x8 and dual-prime prediction, both scans and code tables, loaded matrices; YUV420_8 and YUV422_8; the scalable profiles are refused |
@@ -54,6 +56,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | avi | wmv1 | Windows Media Video 7 ('WMV1'): I and P pictures; YUV420_8 |
 | avi | wmv2 | Windows Media Video 8 ('WMV2'): I and P pictures, both kinds of intra pictures, vectors in quarter samples, transforms of parts of blocks; YUV420_8 |
 | avi | vc1 | VC-1, which Windows Media Video 9 is ('WMV3', 'WVC1'): Simple, Main and Advanced profiles, progressive and interlaced frames and fields, I, P, B and BI pictures, slices; YUV420_8 |
+| avi | prores | 422 Proxy, LT, 422 and HQ ('apco', 'apcs', 'apcn', 'apch'): YUV422_16 with 10 bits; 4444 and 4444 XQ ('ap4h', 'ap4x'): YUV444_16 with 12 bits; progressive and interlaced; transparency of 8 and 16 bits, with 16 bits YUVA444_16 with 16 bits |
 | avi | vc3 | DNxHD and DNxHR ('AVdn', 'AVdh'): every compression ID of SMPTE ST 2019-1 (1235 to 1274), progressive, fields and macroblocks of both kinds, constant and variable size; 4:2:2 and 4:2:0 of 8, 10 and 12 bits, 4:4:4 and RGB of 10 and 12 bits, transparency |
 | avi | pcm_audio | WAVEFORMATEX PCM (unsigned 8-bit, signed 16 to 32-bit) and IEEE float, A-law and mu-law (ITU-T G.711), and WAVE_FORMAT_EXTENSIBLE with its channel mask, via audiolib |
 | avi | aac | AAC-LC, Main, SSR, LTP, HE-AAC and HE-AAC v2 via audiolib: 7.35 to 96 kHz, 1 to 8 channels, coupling channels; format tags 0x00FF (raw blocks), 0x1600 (ADTS) and their like |
@@ -275,6 +278,8 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | card_decoding | verified |
 | card_rendering | verified |
 | card_images | verified |
+| writing | verified |
+| encoding | verified |
 
 <!-- support:end -->
 

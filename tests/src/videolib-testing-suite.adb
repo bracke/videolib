@@ -17,6 +17,8 @@ with Videolib.Testing.Test_Ogg_Flash;
 with Videolib.Testing.Test_MXF;
 with Videolib.Testing.Test_Professional;
 with Videolib.Testing.Test_Windows;
+with Videolib.Testing.Test_Encoders;
+with Videolib.Testing.Test_Writing;
 with Videolib.Testing.Test_Styled;
 with Videolib.Testing.Test_Subtitles;
 with Videolib.Testing.Test_VP8;
@@ -86,6 +88,8 @@ package body Videolib.Testing.Suite is
       Add (Result, new Videolib.Testing.Test_Live_Streams.Test_Case);
       Add (Result, new Videolib.Testing.Test_RTSP.Test_Case);
       Add (Result, new Videolib.Testing.Test_Feeds.Test_Case);
+      Add (Result, new Videolib.Testing.Test_Writing.Test_Case);
+      Add (Result, new Videolib.Testing.Test_Encoders.Test_Case);
       return Result;
    end All_Tests;
 

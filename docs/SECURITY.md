@@ -199,3 +199,13 @@ itself is not encrypted. RTP over UDP is accepted only from the server of the co
 
 `Close` returns at once. A task that waits for a silent server ends within `Stall_Limit`; looking up a name cannot be
 interrupted.
+
+## Writing (M35)
+
+A file is made only where the caller says, under a name of its own beside the target that no other file has, and renamed when
+complete. `Copy_File` replaces a file only with `Replace => True`. Paths, names of attachments and tags of an input are never used
+as paths. Inputs are read within the same limits as for playing; packets waiting in memory have limits in `Writer_Options`,
+attachments in `Copy_Options.Max_Attachment`, and memory outputs in `Open_Memory`.
+
+Encoders work on frames that the program gives and take no bytes from outside. Their storage and the packets that wait are charged
+to `Max_Session_Memory`, their work to `Max_Work_Units`.

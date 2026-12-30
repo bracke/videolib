@@ -150,6 +150,14 @@ widens a requirement.
 | Times after a seek in streams without them | §M30 | MPEG-4 and VC-1 streams in MXF, and bare VC-1, do not say how many pictures are shown before a key picture. The search for the key picture notes when they begin. |
 | Network code | §M34; owner decision 2026-12-30 | Part of videolib, in `Videolib.Network.*`; no crate of its own. Nothing else in videolib calls it. |
 | Waiting for data | §M34 | `Need_Input` from a feed or live source is not a failure: sessions go on when more comes; a seek waits, and answers `Timed_Out` after a minute without anything new. |
+| Writing code | §M35; owner decision 2026-12-30 | Part of videolib: `Outputs`, `Writers`, `Copying`. Nothing that reads calls it. |
+| Where a cut begins | §M35 task 2 | At the last picture that decoding can start at, not at the time asked for: hiding the pictures between would need an edit list, which only MP4 and QuickTime have. |
+| Tracks a container cannot store | §M35 | Left out and reported when all tracks are copied; a failure when asked for by number. |
+| End of sound in MP4 | ISO/IEC 14496-12, edit lists; §M35 | The edit list's end is applied to the sample. One tick of the movie's clock is allowed for before anything is cut, since many files count in milliseconds there. |
+| FFV1 written | RFC 9043; §M36 | Version 3, micro version 4, slice CRCs, a key picture each time unless asked otherwise; coder type 2 with the table of section 3.8.1.6, or Golomb-Rice codes for 8 bits with `Fast`. |
+| Motion JPEG written | JFIF 1.02; §M36 | Colours are converted to full-range BT.601, which is all JFIF knows, instead of storing others that readers would misread. Chroma keeps its resolution, except that 4:1:0 becomes 4:2:0, since jpeglib has no chroma row for four rows; RGB becomes 4:4:4. |
+| GIF written | §M36 | Each picture has its own colours. The colours are chosen in videolib: giflib's own choice works with 5 bits a channel. |
+| Alpha in Motion JPEG | §M36 | Refused unless `Drop_Alpha`. |
 | Quality changes | §M34 task 3 | Only at the start of a segment and only where the new pictures go on exactly where the old ones end; the packet that begins them carries the new headers. |
 | VC-1 of an unknown rate in MPEG streams | §M29 | Pictures are decoded at even distances: the distance of the last two times of the stream, over the pictures between them. |
 | AVC starting points | H.264 §7.4.1.2.1; §M13 task 8 | Decoding starts at an IDR picture or, after a seek, at an intra picture; pictures that precede the latter in output order are dropped, since they refer to pictures before it. |
