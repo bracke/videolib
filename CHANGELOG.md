@@ -2,6 +2,18 @@
 
 ## 0.1.0-dev (unreleased)
 
+### 3D and scalable H.264
+
+- New `Videolib.Layers.Layer_Choice`, the parameter `Layers` of `Decoders.Configure`: all views of Multiview High and Stereo High
+  video, and the sizes, qualities and frame rates of scalable video. `Frames.Frame_Info` has `View`, `View_Id` and `View_Count`.
+- **Scalable H.264 now gives its highest layer** where it gave the base layer before; `Max_Dependency => 0, Max_Quality => 0`
+  gives the base layer.
+- Copies to MP4, QuickTime and Matroska keep the other views and layers and describe them (`mvcC`, `svcC`).
+- Bare H.264 streams that begin with supplemental information are recognised, and pictures that exist only in a higher layer
+  are cut out of streams as pictures of their own.
+- Copying H.264 is corrected: field-coded pictures from bare streams, streams that change a parameter set and later return to it,
+  pictures whose order restarts, and picture order count type 1, which was refused.
+
 ### Encoding
 
 - New `Videolib.Encoders`: H.264 (Baseline, Main and High), VP8, VP9, raw video, FFV1, Motion JPEG and GIF from frames of every pixel format; the example `encode_video`.

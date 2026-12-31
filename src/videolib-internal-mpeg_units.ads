@@ -1,5 +1,6 @@
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
+with Interfaces;
 with Videolib.Colour;
 with Videolib.Internal.AVC_Pictures;
 with Videolib.Internal.Buffers;
@@ -25,7 +26,8 @@ package Videolib.Internal.MPEG_Units is
    --  @enum MPEG_Video MPEG-1 or MPEG-2 pictures; both fields of a frame are one unit.
    --  @enum MPEG4_Video MPEG-4 Part 2 pictures.
    --  @enum VC1_Video VC-1 pictures; both fields of a frame are one unit.
-   --  @enum AVC_Video H.264 pictures; each field is a unit.
+   --  @enum AVC_Video H.264 pictures; both fields of a frame are one unit.
+   --  @enum AVC_Views What a stream of its own adds to H.264 pictures: other views or layers of them.
    --  @enum MPEG_Sound MPEG audio frames.
    --  @enum ADTS_Sound AAC frames with ADTS headers.
    --  @enum LATM_Sound AAC frames in LATM.
@@ -35,10 +37,10 @@ package Videolib.Internal.MPEG_Units is
    --  @enum Disc_PCM Samples as DVDs have them: 20 and 24 bits in groups of two samples.
    --  @enum Blu_Ray_PCM Samples as Blu-ray discs have them.
    type Stream_Form is
-     (Whole_Packets, MPEG_Video, MPEG4_Video, VC1_Video, AVC_Video, MPEG_Sound, ADTS_Sound, LATM_Sound, AC3_Sound,
-      DTS_Sound, MLP_Sound, Disc_PCM, Blu_Ray_PCM);
+     (Whole_Packets, MPEG_Video, MPEG4_Video, VC1_Video, AVC_Video, AVC_Views, MPEG_Sound, ADTS_Sound, LATM_Sound,
+      AC3_Sound, DTS_Sound, MLP_Sound, Disc_PCM, Blu_Ray_PCM);
 
-   subtype Video_Form is Stream_Form range MPEG_Video .. AVC_Video;
+   subtype Video_Form is Stream_Form range MPEG_Video .. AVC_Views;
    subtype Sound_Form is Stream_Form range MPEG_Sound .. Blu_Ray_PCM;
 
    --  What the units turned out to be.
@@ -234,6 +236,12 @@ private
    --  @field Sets Whether parameter sets or a recovery point came with it.
    --  @field Described Whether a sequence parameter set came with it.
    --  @field Prefix Where a prefix unit for the next slice lies, plus one.
+   --  @field Layer For AVC_Views: the view or layer that comes first.
+   --  @field Based For H.264: whether slices of the base layer or view came.
+   --  @field Rank For scalable video: the layer that came last.
+   --  @field Upper Its last slice.
+   --  @field Joined For H.264: whether the second field of the frame came as well.
+   --  @field Next_Sets Whether Sets holds for the picture after it, should that begin at Prefix.
    type Picture_State is record
       Started     : Boolean := False;
       First       : Place := 0;
@@ -248,8 +256,15 @@ private
       Described   : Boolean := False;
       Key         : Boolean := False;
       Prefix      : Place := 0;
-      Slice       : AVC_Pictures.Slice_Start;
+      Next_Sets   : Boolean := False;
+      Layer       : Interfaces.Unsigned_32 := 0;
+      Opening     : AVC_Pictures.Slice_Start;   --  the first slice of the unit
+      Slice       : AVC_Pictures.Slice_Start;   --  the last one
+      Based       : Boolean := False;
+      Rank        : Natural := 0;
+      Upper       : AVC_Pictures.Slice_Start;
       Second      : Boolean := False;
+      Joined      : Boolean := False;
    end record;
 
    type Set_Access is access AVC_Pictures.Set_Store;
@@ -282,6 +297,7 @@ private
       Pend_At   : Place := 0;
       Before    : AVC_Pictures.Slice_Start;   --  a slice of the picture before
       Paired    : Boolean := False;           --  that picture was itself a second field
+      Has_Views : Boolean := False;           --  the stream has several views or layers
       Sequence  : Codecs.MPEG2_Headers.Sequence;
       Windows   : Codecs.VC1_Headers.Sequence;
       Plain     : Buffers.Shared_Buffer;      --  a header of VC-1 without what keeps start codes apart

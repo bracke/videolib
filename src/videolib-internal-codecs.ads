@@ -1,6 +1,7 @@
 with Videolib.Cards;
 with Videolib.Diagnostics;
 with Videolib.Frames;
+with Videolib.Layers;
 with Videolib.Limits;
 with Videolib.Packets;
 with Videolib.Tracks;
@@ -30,6 +31,8 @@ package Videolib.Internal.Codecs is
       --  Whether to decode on the graphics card, and whether that is what happens.
       Card        : Videolib.Cards.Card_Use := Videolib.Cards.Off;
       On_Card     : Boolean := False;
+      --  What to decode of video with several views or layers.
+      Layers      : Videolib.Layers.Layer_Choice;
    end record;
 
    --  Receives decoded frames in presentation order.

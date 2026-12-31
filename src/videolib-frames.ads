@@ -64,6 +64,10 @@ package Videolib.Frames is
    --  @field Generation The decoder generation that produced it.
    --  @field Sequence The output sequence number within that generation, from 0.
    --  @field Keyframe Whether it was decoded from a random-access point.
+   --  @field View Which of several views it shows, in their decoding order: 0 for the base view and for all other
+   --  video. Decoders give several only when asked to (Videolib.Layers); those of the same time follow each other.
+   --  @field View_Id The number that the video gives this view.
+   --  @field View_Count How many views of this time there are.
    type Frame_Info is record
       Layout         : Videolib.Pixel_Formats.Frame_Layout;
       Crop_Left      : Natural := 0;
@@ -84,6 +88,9 @@ package Videolib.Frames is
       Generation     : Generation_Number := 0;
       Sequence       : Natural_64 := 0;
       Keyframe       : Boolean := False;
+      View           : Natural := 0;
+      View_Id        : Natural := 0;
+      View_Count     : Positive := 1;
    end record;
 
    --  A shared immutable frame, or the null frame.

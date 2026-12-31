@@ -43,8 +43,7 @@ named by a passing test or `check_all` lane and `check_all` passes; `check_all` 
 | M36 Lossless and picture encoders | complete | M36-01, M36-02. Raw video, FFV1, Motion JPEG and GIF from every pixel format; PCM, FLAC and ALAC in audiolib (its M25) ([ENCODING.md](ENCODING.md)). |
 | M37 Lossy encoders and conversion | complete | M37-01..M37-03. H.264, VP8 and VP9; AAC-LC, Vorbis and Opus in audiolib (its M26); `Videolib.Converting` for whole files with filters, cuts and copied tracks. What each encoder leaves out and how it compares with x264 and libvpx is in [ENCODING.md](ENCODING.md). |
 | M38 Encoding on the graphics card | complete | M38-01, M38-02. H.264 through Vulkan, off by default, from frames in memory or on the card; the processor takes over after a lost device. On the Radeon 780M tested, encoding while other programs use the video unit makes it fault, thought to be the driver or firmware; quality was compared on one clip only for that reason ([GRAPHICS_CARD.md](GRAPHICS_CARD.md)) |
-| M39 Scalable and 3D H.264 | planned, after 0.1 |  |
+| M39 Scalable and 3D H.264 | complete | M39-01..M39-03. All views of Multiview High and Stereo High video, and every layer of scalable video, in every container that holds H.264; the ITU's streams are exact. Playback shows the base view. What is left out is in [FORMAT_SUPPORT.md](FORMAT_SUPPORT.md) |
 
 M14 and M23 to M39 were planned by owner decision 2026-12-28: what FFmpeg, GStreamer and libVLC offer that videolib
-lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. M14 and M23 to M38 are implemented,
-M39 is not.
+lacks, as compared feature by feature that day, except HEVC and AV1, which stay M20 and M21. All of them are implemented.

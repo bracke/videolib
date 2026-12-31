@@ -1390,6 +1390,14 @@ package body Videolib.Internal.Containers.MP4 is
               and then Track.Codec_Private.Is_Empty
             then
                Set_Private (Track, Data, First, Last);
+            elsif Kind in "mvcC" | "svcC" and then Format in "avc1" | "avc3"
+              and then not Track.Codec_Private.Is_Empty
+            then
+               --  The setup of the other views or higher layers stands behind that of the base, with its box, as in
+               --  Matroska.
+               for I in First - 8 .. Last loop
+                  Track.Codec_Private.Append (Data (I));
+               end loop;
             elsif Kind = "glbl" and then Format = "FFV1" and then Track.Codec_Private.Is_Empty then
                --  RFC 9043 section 4.3.3.2.
                Set_Private (Track, Data, First, Last);

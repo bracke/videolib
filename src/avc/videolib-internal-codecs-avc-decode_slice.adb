@@ -7,6 +7,7 @@ procedure Decode_Slice
    Parts  : in out Partition_Set;
    Result : out Outcome)
 is
+   use type AVC_Layers.Transform_Kind;
    use AVC_Entropy;
    use Samples;
 
@@ -34,6 +35,12 @@ is
    subtype Chroma_Block is Natural range 0 .. 7;
 
    Engine    : Arithmetic_Decoder;
+
+   --  The coefficients that the slice has, in scanning order; of 8x8 blocks, four times as many.
+   Sent_Scan : constant Scan_Range :=
+     (if Work = Parsing then (Header.Layer.Scan_First, Header.Layer.Scan_Last) else Whole_Scan);
+   --  Whether it belongs to a layer above the lowest one.
+   Upper     : constant Boolean := Work = Parsing and then Header.Layer.Scalable;
 
    function Depth_Of (P : Plane_Index) return Positive is
      (if P = 0 then Codec.Active.Bit_Depth else Codec.Active.Chroma_Depth);
@@ -125,7 +132,8 @@ is
    --  macroblocks of the pairs of an adaptive frame, alternate.
    Adaptive   : constant Boolean := Header.Adaptive;
    Own_Parity : constant Parity := (if Header.Bottom then 1 else 0);
-   Serial     : Natural := (if Header.Adaptive then 2 else 1) * Header.First_MB;
+   First_Serial : constant Natural := (if Header.Adaptive then 2 else 1) * Header.First_MB;
+   Serial     : Natural := (if Work = Rebuilding then Codec.Layer.First else First_Serial);
    Address    : Natural := 0;
    Grouped    : constant Boolean := PPS.Groups.Count > 1;
    Decoded    : Natural := 0;
@@ -136,6 +144,12 @@ is
    MB_Parity  : Parity := Own_Parity;
    Luma_Stride   : Positive := Pic.Planes (0).Stride;
    Chroma_Stride : Positive := Pic.Planes (1).Stride;
+
+   --  mbAddr of the macroblock at a place.
+   function Serial_Of (Place : Natural) return Natural is
+     (if Adaptive then 2 * ((Place / (2 * Width)) * Width + Place mod Width) + (Place / Width) mod 2
+      elsif Header.Field then (Place / (2 * Width)) * Width + Place mod Width
+      else Place);
 
    function Scan_4x4 (Position : Natural) return Natural is
      (if MB_Field then AVC_Tables.Field_Scan_4x4 (Position) else AVC_Tables.Zig_Zag_4x4 (Position));
@@ -173,7 +187,15 @@ is
       end if;
    end Bad;
 
-   function In_Slice (Other : Integer) return Boolean is (Other >= 0 and then MBs (Other).Slice = Slice);
+   --  In a layer that is rebuilt, the macroblocks of other layers' slices count that a slice like this one would hold
+   --  (F.8.3.2).
+   function In_Slice (Other : Integer) return Boolean is
+     (Other >= 0
+      and then
+        (if Work = Rebuilding
+         then MBs (Other).Slice /= 0 and then Serial_Of (Other) >= First_Serial
+              and then (not Grouped or else Codec.Groups (Serial_Of (Other)) = Codec.Groups (Serial))
+         else MBs (Other).Slice = Slice));
 
    --  Find the macroblock and its neighbours from Serial and, in an adaptive frame, MB_Field.
    procedure Locate is
@@ -288,6 +310,51 @@ is
 
    function Bit (Value : Unsigned_64; Index : Natural) return Natural is
      (Natural (Shift_Right (Value, Index) and 1));
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  Layers above the lowest one (F.7.3.6): what the macroblock takes from the layer below.
+
+   --  Whether it lies where the layer below is (InCropWindow), base_mode_flag and residual_prediction_flag.
+   In_Window      : Boolean := False;
+   Inherits       : Boolean := False;
+   Keeps_Residual : Boolean := False;
+   --  The motion that the layer below gives it; intra when that has none.
+   Below          : Motion;
+   Mode_16x16     : Natural range 0 .. 3 := 0;
+   Scales         : AVC_Layers.Scale_Set;
+
+   --  A flag of the macroblock that is given for the slice or sent.
+   function Layer_Flag (Origin : Flag_Origin; Context : Context_Index) return Boolean is
+     (In_Window
+      and then (case Origin is
+                   when Off  => False,
+                   when On   => True,
+                   when Sent => (if Arithmetic then Decision (Engine, Context) = 1 else Read_Flag (Source))));
+
+   procedure Begin_Layer_Macroblock is
+      Area   : Layer_Placement renames Header.Layer.Placement;
+      Unit   : constant Positive := (if Header.Field then 32 else 16);
+      Double : constant Positive := (if Codec.Active.Frames_Only then 1 else 2);
+      Column : constant Natural := Address mod Width;
+      Row    : constant Natural :=
+        (if Adaptive then 2 * (Address / (2 * Width)) elsif Header.Field then Address / (2 * Width)
+         else Address / Width);
+   begin
+      Inherits := False;
+      Keeps_Residual := False;
+      In_Window := Upper and then not Header.Layer.Head.Independent
+        and then Column * 16 >= Area.Left and then Column * 16 + 16 <= Width * 16 - Area.Right
+        and then Row * Unit >= Area.Top * Double
+        and then (Row + (if Adaptive then 2 else 1)) * Unit
+                 <= Codec.Active.Height_MBs * 16 - Area.Bottom * Double;
+      if not In_Window then
+         Below := (others => <>);
+      elsif Codec.Layer.Resized then
+         Resampling.Take_Motion (Codec, Address, MB_Field, Header.Kind = B_Slice, Lists, Below);
+      else
+         Below := Motions (Address);
+      end if;
+   end Begin_Layer_Macroblock;
 
    ---------------------------------------------------------------------------------------------------------------
    --  Motion prediction (8.4.1). References and vectors of the macroblock and its neighbours, for both lists:
@@ -473,7 +540,7 @@ is
 
    procedure Prepare_Direct is
       Col_Entry : constant Reference_Picture := Entry_Of (View, 1, 0);
-      Col_Index : constant Picture_Count := Col_Entry.Index;
+      Col_Index : constant Slot_Count := Col_Entry.Index;
       Inference : constant Boolean := Codec.Active.Direct_8x8;
       Scale     : Vertical_Scale := One_To_One;
       --  The co-located macroblock for the upper and for the lower half of the current one.
@@ -559,7 +626,9 @@ is
             Reference : Reference_Pair;
             Vector    : array (List_Id) of Motion_Vector := [others => (0, 0)];
             Both_Zero : Boolean := False;
-            Still     : constant Boolean := Is_Marked (Col_Entry, Short_Term);
+            Still     : constant Boolean :=
+              Is_Marked (Col_Entry, Short_Term)
+              or else (Col_Entry.Index > Max_Pictures and then Codec.Views.With_Depth);
          begin
             for List in List_Id loop
                Reference (List) :=
@@ -847,7 +916,7 @@ is
    procedure Predict_Inter (Shape : Partition_Shape; Subs : Sub_Shapes) is
    begin
       Identify_References;
-      if Result.Kind /= Fine then
+      if Result.Kind /= Fine or else Work = Parsing then
          return;
       end if;
       case Shape is
@@ -888,6 +957,32 @@ is
       end case;
    end Predict_Inter;
 
+   --  The motion of a partition of W x W blocks with direct prediction in a layer above the lowest one (F.8.4.1.2).
+   procedure Assign_Upper_Direct (X, Y : Block_Index; W : Positive) is
+
+      function Lowest (A, B : Integer) return Integer is
+        (if A >= 0 and then B >= 0 then Integer'Min (A, B) else Integer'Max (A, B));
+
+      References : array (List_Id) of Integer;
+   begin
+      for List in List_Id loop
+         References (List) :=
+           Lowest (Refs (List, Y, X - 1), Lowest (Refs (List, Y - 1, X), Corner (List, X, Y, W).Reference));
+      end loop;
+      if References (0) < 0 and then References (1) < 0 then
+         References := [0, 0];
+      end if;
+      for List in List_Id loop
+         for Q in Quarter_Index loop
+            if W = 4 or else Q = (Y / 2) * 2 + X / 2 then
+               Motions (Address).References (List, Q) := Integer_8 (Integer'Max (No_Reference, References (List)));
+            end if;
+         end loop;
+         Assign (List, X, Y, W, W, Integer'Max (No_Reference, References (List)),
+                 (if References (List) < 0 then (0, 0) else Predicted (List, X, Y, W, References (List))));
+      end loop;
+   end Assign_Upper_Direct;
+
    --  Take the motion of 8x8 block Q in List from direct prediction.
    procedure Assign_Direct (List : List_Id; Q : Quarter_Index) is
       X : constant Block_Index := 2 * (Q mod 2);
@@ -908,6 +1003,11 @@ is
    begin
       Motions (Address) := (Intra => False, Field => MB_Field, others => <>);
       Load_Neighbours (1);
+      if Upper then
+         Assign_Upper_Direct (0, 0, 4);
+         Identify_References;
+         return;
+      end if;
       Prepare_Direct;
       for List in List_Id loop
          for Q in Quarter_Index loop
@@ -1159,13 +1259,20 @@ is
       end if;
    end Read_Reference;
 
-   --  Read mvd_lX of the partition at (X, Y) of W x H blocks, and give it its vector.
-   procedure Read_Vector (List : List_Id; X, Y : Block_Index; W, H : Positive; Reference : Natural;
-                          Prediction : Motion_Vector)
-   is
+   --  Take over from the layer below the reference index that a partition with block Q refers to.
+   procedure Inherit_Reference (List : List_Id; Q : Quarter_Index; Value : out Natural) is
+   begin
+      Value := 0;
+      if Below.References (List, Q) < 0 or else Natural (Below.References (List, Q)) >= Length (View, List) then
+         Bad ("motion prediction from a layer that has none");
+      else
+         Value := Natural (Below.References (List, Q));
+      end if;
+   end Inherit_Reference;
+
+   --  Read mvd_lX of the partition at (X, Y) of W x H blocks.
+   procedure Read_Difference (List : List_Id; X, Y : Block_Index; W, H : Positive; Across, Down : out Integer) is
       Here   : Coding_Context renames Contexts (Address);
-      Across, Down : Integer;
-      New_X, New_Y : Integer;
    begin
       if Arithmetic then
          declare
@@ -1202,6 +1309,14 @@ is
          Across := Read_SE (Source, -65_536, 65_536);
          Down := Read_SE (Source, -65_536, 65_536);
       end if;
+   end Read_Difference;
+
+   --  Give a partition the vector that differs from Prediction as told.
+   procedure Give_Vector (List : List_Id; X, Y : Block_Index; W, H : Positive; Reference : Natural;
+                          Prediction : Motion_Vector; Across, Down : Integer)
+   is
+      New_X, New_Y : Integer;
+   begin
       New_X := Integer (Prediction.X) + Across;
       New_Y := Integer (Prediction.Y) + Down;
       if New_X not in -16_384 .. 16_383 or else New_Y not in -16_384 .. 16_383 then
@@ -1210,6 +1325,15 @@ is
          New_Y := 0;
       end if;
       Assign (List, X, Y, W, H, Reference, (Integer_16 (New_X), Integer_16 (New_Y)));
+   end Give_Vector;
+
+   procedure Read_Vector (List : List_Id; X, Y : Block_Index; W, H : Positive; Reference : Natural;
+                          Prediction : Motion_Vector)
+   is
+      Across, Down : Integer;
+   begin
+      Read_Difference (List, X, Y, W, H, Across, Down);
+      Give_Vector (List, X, Y, W, H, Reference, Prediction, Across, Down);
    end Read_Vector;
 
    ---------------------------------------------------------------------------------------------------------------
@@ -1242,6 +1366,8 @@ is
       M : Motion renames Motions (Address);
       type Partition_References is array (List_Id, Natural range 0 .. 1) of Natural;
       Chosen : Partition_References := [others => [others => 0]];
+      --  motion_prediction_flag_lX.
+      Inherited : array (List_Id, Natural range 0 .. 1) of Boolean := [others => [others => False]];
 
       procedure Mark (List : List_Id; Part : Natural) is
       begin
@@ -1252,17 +1378,29 @@ is
                    when others  => True)
             then
                M.References (List, Q) := Integer_8 (Chosen (List, Part));
-               if Arithmetic then
+               if Arithmetic and then not Inherited (List, Part) then
                   Contexts (Address).Beyond_Zero (List, Q) := Chosen (List, Part) > 0;
                end if;
             end if;
          end loop;
       end Mark;
    begin
+      if Upper then
+         for List in List_Id loop
+            for Part in 0 .. Count - 1 loop
+               Inherited (List, Part) :=
+                 Uses (Part) (List) and then Layer_Flag (Header.Layer.Motion_Prediction, Motion_Context + List);
+            end loop;
+         end loop;
+      end if;
       for List in List_Id loop
          for Part in 0 .. Count - 1 loop
             if Uses (Part) (List) then
-               Read_Reference (List, (if Shape = Rows then 2 * Part else Part), Chosen (List, Part));
+               if Inherited (List, Part) then
+                  Inherit_Reference (List, (if Shape = Rows then 2 * Part else Part), Chosen (List, Part));
+               else
+                  Read_Reference (List, (if Shape = Rows then 2 * Part else Part), Chosen (List, Part));
+               end if;
                Mark (List, Part);
             end if;
          end loop;
@@ -1288,7 +1426,8 @@ is
                         null;
                   end case;
                   Read_Vector (List, X, Y, W, H, Reference,
-                               (if Guide.Reference = Reference then Guide.Vector
+                               (if Inherited (List, Part) then Below.Vectors (List, 4 * Y + X)
+                                elsif Guide.Reference = Reference then Guide.Vector
                                 else Predicted (List, X, Y, W, Reference)));
                else
                   Assign (List, X, Y, W, H, No_Reference, (0, 0));
@@ -1304,29 +1443,119 @@ is
       Limit  : constant Natural := (if Header.Kind = P_Slice then 3 else 12);
       Chosen : array (List_Id, Quarter_Index) of Natural := [others => [others => 0]];
 
+      Inherited : array (List_Id, Quarter_Index) of Boolean := [others => [others => False]];
+
       function Used (Q : Quarter_Index; List : List_Id) return Boolean is
         (if Header.Kind = P_Slice then List = 0 else Sub_Use (Types (Q)) (List));
+
+      --  In a layer above the lowest one, the motion of direct blocks depends on both lists of the blocks before them:
+      --  all differences are read before any vector is known.
+      procedure Read_Upper_Vectors is
+         type Step is record
+            Across, Down : Integer := 0;
+         end record;
+         Steps : array (List_Id, Block_Index) of Step;
+
+         generic
+            with procedure Visit (List : List_Id; X, Y : Block_Index; W, H : Positive);
+         procedure Visit_Parts (List : List_Id; Q : Quarter_Index);
+
+         procedure Visit_Parts (List : List_Id; Q : Quarter_Index) is
+            X : constant Block_Index := 2 * (Q mod 2);
+            Y : constant Block_Index := (Q / 2) * 2;
+         begin
+            case Subs (Q) is
+               when Whole =>
+                  Visit (List, X, Y, 2, 2);
+               when Rows =>
+                  Visit (List, X, Y, 2, 1);
+                  Visit (List, X, Y + 1, 2, 1);
+               when Columns =>
+                  Visit (List, X, Y, 1, 2);
+                  Visit (List, X + 1, Y, 1, 2);
+               when Blocks =>
+                  for I in 0 .. 3 loop
+                     Visit (List, X + I mod 2, Y + I / 2, 1, 1);
+                  end loop;
+               when Direct =>
+                  null;
+            end case;
+         end Visit_Parts;
+
+         procedure Read_Step (List : List_Id; X, Y : Block_Index; W, H : Positive) is
+         begin
+            Read_Difference (List, X, Y, W, H, Steps (List, 4 * Y + X).Across, Steps (List, 4 * Y + X).Down);
+         end Read_Step;
+
+         procedure Settle (List : List_Id; X, Y : Block_Index; W, H : Positive) is
+            Q : constant Quarter_Index := (Y / 2) * 2 + X / 2;
+         begin
+            Give_Vector
+              (List, X, Y, W, H, Chosen (List, Q),
+               (if Inherited (List, Q) then Below.Vectors (List, 4 * Y + X)
+                else Predicted (List, X, Y, W, Chosen (List, Q))),
+               Steps (List, 4 * Y + X).Across, Steps (List, 4 * Y + X).Down);
+         end Settle;
+
+         procedure Read_Steps is new Visit_Parts (Read_Step);
+         procedure Settle_Parts is new Visit_Parts (Settle);
+      begin
+         for List in List_Id loop
+            for Q in Quarter_Index loop
+               if Subs (Q) /= Direct and then Used (Q, List) then
+                  Read_Steps (List, Q);
+               end if;
+            end loop;
+         end loop;
+         for Q in Quarter_Index loop
+            if Subs (Q) = Direct then
+               Assign_Upper_Direct (2 * (Q mod 2), (Q / 2) * 2, 2);
+            else
+               for List in List_Id loop
+                  if Used (Q, List) then
+                     Settle_Parts (List, Q);
+                  else
+                     Assign (List, 2 * (Q mod 2), (Q / 2) * 2, 2, 2, No_Reference, (0, 0));
+                  end if;
+               end loop;
+            end if;
+         end loop;
+      end Read_Upper_Vectors;
    begin
       for Q in Quarter_Index loop
          Types (Q) := (if Arithmetic then Sub_Type_CABAC else Read_UE (Source, Limit));
          Subs (Q) := (if Header.Kind = P_Slice then Sub_Shape_P (Types (Q)) else Sub_Shape_B (Types (Q)));
       end loop;
-      if (for some Q in Quarter_Index => Subs (Q) = Direct) then
+      if Upper then
+         for List in List_Id loop
+            for Q in Quarter_Index loop
+               Inherited (List, Q) :=
+                 Subs (Q) /= Direct and then Used (Q, List)
+                 and then Layer_Flag (Header.Layer.Motion_Prediction, Motion_Context + List);
+            end loop;
+         end loop;
+      elsif (for some Q in Quarter_Index => Subs (Q) = Direct) then
          Prepare_Direct;
       end if;
       for List in List_Id loop
          for Q in Quarter_Index loop
             if Subs (Q) /= Direct and then Used (Q, List) then
-               if not Zero_References then
+               if Inherited (List, Q) then
+                  Inherit_Reference (List, Q, Chosen (List, Q));
+               elsif not Zero_References then
                   Read_Reference (List, Q, Chosen (List, Q));
                end if;
                M.References (List, Q) := Integer_8 (Chosen (List, Q));
-               if Arithmetic then
+               if Arithmetic and then not Inherited (List, Q) then
                   Contexts (Address).Beyond_Zero (List, Q) := Chosen (List, Q) > 0;
                end if;
             end if;
          end loop;
       end loop;
+      if Upper then
+         Read_Upper_Vectors;
+         return;
+      end if;
       for List in List_Id loop
          for Q in Quarter_Index loop
             declare
@@ -1382,7 +1611,7 @@ is
 
    --  Whether they stay as they are, for a prediction that is transformed itself (8.6).
    function Is_Raw return Boolean is
-     (MBs (Address).SI or else (Header.SP and then MBs (Address).Kind = Inter));
+     (Work = Parsing or else MBs (Address).SI or else (Header.SP and then MBs (Address).Kind = Inter));
 
    --  The row of 4x4 luma blocks that a chroma block lies beside, and the block of the macroblock to the left.
    function Beside (Q : Chroma_Block) return Block_Row is ((Q / 2) * (4 / Chroma_Rows));
@@ -1428,11 +1657,11 @@ is
 
    --  Read a block of levels (CAVLC) from the slice, or from the data partition that has the residuals of the
    --  macroblock.
-   procedure Read_Levels (Size : Positive; Context : Natural) is
+   procedure Read_Levels (Size : Positive; Context : Natural; Part : Scan_Range := Whole_Scan) is
       Id : constant Partition_Id := (if MBs (Address).Kind = Inter then 2 else 1);
    begin
       if not Header.Partitioned then
-         Read_Block (Source, Size, Context, Block);
+         Read_Block (Source, Size, Context, Block, Part);
       elsif Parts (Id).Present then
          Read_Block (Parts (Id).Source, Size, Context, Block);
          if Parts (Id).Source.Failed then
@@ -1500,7 +1729,9 @@ is
       DC    : constant Natural := 48 + C;
    begin
       if not Arithmetic then
-         Read_Levels ((if Category = Luma_AC then 15 else 16), Luma_Total_Context (C, B));
+         Read_Levels
+           ((if Category = Luma_AC then 15 else 16), Luma_Total_Context (C, B),
+            (if Category = Luma_DC then Whole_Scan else Sent_Scan));
          MBs (Address).Totals (C, B) := (if Category = Luma_DC then 0 else Total_Count (Block.Count));
       elsif Category = Luma_DC then
          Block.Count := 0;
@@ -1513,7 +1744,7 @@ is
                       First + (if B mod 4 > 0 then B - 1 else Left_Row (B / 4) * 4 + 3),
                       First + (if B >= 4 then B - 4 else B + 12), B mod 4 > 0, B >= 4, B / 4)
          then
-            Read_Block (Engine, Category_In (C, Category), MB_Field, Block);
+            Read_Block (Engine, Category_In (C, Category), MB_Field, Block, Part => Sent_Scan);
          end if;
       end if;
    end Read_Luma;
@@ -1602,7 +1833,7 @@ is
          end if;
       end Note;
    begin
-      if Here.Kind = Intra_16x16 then
+      if Here.Kind = Intra_16x16 and then Sent_Scan.First = 0 then
          Read_Luma (Luma_DC, C, 0);
          if Block.Count > 0 then
             declare
@@ -1647,7 +1878,7 @@ is
          end if;
       end if;
       for Q in Quarter_Index loop
-         if (Pattern / 2 ** Q) mod 2 = 1 then
+         if (Pattern / 2 ** Q) mod 2 = 1 and then (Here.Kind /= Intra_16x16 or else Sent_Scan.Last > 0) then
             if Here.Transform_8x8 then
                declare
                   First : constant Natural := Start + 64 * Q;
@@ -1673,7 +1904,7 @@ is
                         end loop;
                      end if;
                      if Any then
-                        Read_Block (Engine, Category_In (C, Luma_8x8), MB_Field, Block);
+                        Read_Block (Engine, Category_In (C, Luma_8x8), MB_Field, Block, Part => Sent_Scan);
                         for K in 1 .. Block.Count loop
                            Keep (Block.Positions (K), Block.Levels (K));
                         end loop;
@@ -1728,7 +1959,7 @@ is
          Read_Luma_Residual (C);
       end loop;
 
-      if Pattern >= 16 and then Chroma_Rows > 0 then
+      if Pattern >= 16 and then Chroma_Rows > 0 and then Sent_Scan.First = 0 then
          for P in 1 .. 2 loop
             Block.Count := 0;
             if not Arithmetic then
@@ -1741,12 +1972,12 @@ is
             end if;
          end loop;
       end if;
-      if Pattern >= 32 and then Chroma_Rows > 0 then
+      if Pattern >= 32 and then Chroma_Rows > 0 and then Sent_Scan.Last > 0 then
          for P in 1 .. 2 loop
             for Q in 0 .. 2 * Chroma_Rows - 1 loop
                Block.Count := 0;
                if not Arithmetic then
-                  Read_Levels (15, Chroma_Total_Context (P, Q));
+                  Read_Levels (15, Chroma_Total_Context (P, Q), Sent_Scan);
                   Here.Totals (P, Q) := Total_Count (Block.Count);
                else
                   declare
@@ -1757,7 +1988,7 @@ is
                                   First + (if Q >= 2 then Q - 2 else Q + 2 * Chroma_Rows - 2), Q mod 2 = 1, Q >= 2,
                                   Beside (Q))
                      then
-                        Read_Block (Engine, Chroma_AC, MB_Field, Block);
+                        Read_Block (Engine, Chroma_AC, MB_Field, Block, Part => Sent_Scan);
                      end if;
                   end;
                end if;
@@ -2038,7 +2269,24 @@ is
          Usable_Mode := True;
          if Inside then
             Mode := Natural (Here.Intra_Modes (Inner));
-         elsif not There or else (PPS.Constrained_Intra and then MBs (Other).Kind = Inter) then
+         elsif not There then
+            Usable_Mode := False;
+         elsif Upper then
+            --  F.8.3.1: macroblocks count as what they are with what they take from below.
+            declare
+               Own : Layer_Macroblock renames Codec.Layer.Macroblocks (Other);
+            begin
+               if PPS.Constrained_Intra
+                 and then (Own.Kind in Intra_Base | Inter
+                           or else (Own.Kind = Intra_PCM and then Own.Base_Mode
+                                    and then not Header.Layer.Level_Prediction))
+               then
+                  Usable_Mode := False;
+               elsif Own.Kind in Intra_4x4 | Intra_8x8 then
+                  Mode := Natural (Own.Modes (Outer));
+               end if;
+            end;
+         elsif PPS.Constrained_Intra and then MBs (Other).Kind = Inter then
             Usable_Mode := False;
          else
             Mode := Natural (MBs (Other).Intra_Modes (Outer));
@@ -2217,14 +2465,22 @@ is
          Bad ("pcm samples run past the slice");
          return;
       end if;
-      for C in 0 .. Last_Luma loop
+      if Work = Parsing then
+         for K in 0 .. 255 loop
+            Coefficients (K) := Coefficient (Read (Source, 8));
+         end loop;
+         for K in 0 .. 127 loop
+            Chroma_Coefficients ((K / 64) * 128 + K mod 64) := Coefficient (Read (Source, 8));
+         end loop;
+      end if;
+      for C in 0 .. (if Work = Parsing then -1 else Last_Luma) loop
          for Y in 0 .. 15 loop
             for X in 0 .. 15 loop
                Data_Of (Pic.Planes (Colour + C)) (Luma_Place (X, Y)) := Sample (Read (Source, Depth_Of (C)));
             end loop;
          end loop;
       end loop;
-      for P in 1 .. Last_Chroma loop
+      for P in 1 .. (if Work = Parsing then 0 else Last_Chroma) loop
          for Y in 0 .. 4 * Chroma_Rows - 1 loop
             for X in 0 .. 7 loop
                Data_Of (Pic.Planes (P)) (Place_Of (P) + Y * Chroma_Stride + X) := Sample (Read (Source, Depth_Of (P)));
@@ -2254,23 +2510,51 @@ is
          else Read_Flag (Source));
    end Read_Transform_Flag;
 
+   --  The pattern of a neighbour, of which skipped and I_PCM macroblocks have none.
+   function Neighbour_Pattern (Other : Natural) return Natural is
+     (if MBs (Other).Kind = Intra_PCM then 0 else MBs (Other).Coded_Pattern);
+
    procedure Read_Pattern_And_Residual (Transform_Choice : Boolean) is
       Here  : Macroblock renames MBs (Address);
       Change : Integer;
    begin
+      if Upper then
+         if Header.Kind /= I_Slice and then Here.Kind = Inter then
+            Keeps_Residual :=
+              Layer_Flag (Header.Layer.Residual_Prediction, Residual_Context + Boolean'Pos (not Inherits));
+         end if;
+         if Header.Layer.Skipped or else Header.Layer.Scan_Last < Header.Layer.Scan_First then
+            Here.Coded_Pattern := 0;
+            Changed_QP := False;
+            return;
+         end if;
+      end if;
       if Here.Kind /= Intra_16x16 then
          if Arithmetic then
             Here.Coded_Pattern := Coded_Pattern_CABAC;
          else
             declare
-               Code : constant Natural := Read_UE (Source, (if Chroma_Rows = 0 then 15 else 47));
+               Code : Integer := Read_UE (Source, (if Chroma_Rows = 0 then 15 elsif Upper then 48 else 47));
             begin
-               Here.Coded_Pattern :=
-                 (if Chroma_Rows = 0 then
-                   (if Here.Kind = Inter then AVC_Tables.Inter_Luma_Pattern (Code)
-                    else AVC_Tables.Intra_Luma_Pattern (Code))
-                  elsif Here.Kind = Inter then AVC_Tables.Inter_Coded_Block_Pattern (Code)
-                  else AVC_Tables.Intra_Coded_Block_Pattern (Code));
+               if Upper and then Header.Layer.Below >= 0
+                 and then Header.Layer.Scan_Last - Header.Layer.Scan_First < 15
+               then
+                  --  F.7.4.6: another value stands for that of a neighbour.
+                  Code := Code - 1;
+               end if;
+               if Code < 0 then
+                  Here.Coded_Pattern :=
+                    (if Has_A then Neighbour_Pattern (Left_MB (0)) elsif Has_B then Neighbour_Pattern (Index_B) else 0);
+               elsif Code = 48 then
+                  Bad ("coded block pattern out of range");
+               else
+                  Here.Coded_Pattern :=
+                    (if Chroma_Rows = 0 then
+                      (if Here.Kind = Inter then AVC_Tables.Inter_Luma_Pattern (Code)
+                       else AVC_Tables.Intra_Luma_Pattern (Code))
+                     elsif Here.Kind = Inter then AVC_Tables.Inter_Coded_Block_Pattern (Code)
+                     else AVC_Tables.Intra_Coded_Block_Pattern (Code));
+               end if;
             end;
          end if;
          if Transform_Choice and then Here.Coded_Pattern mod 16 > 0 then
@@ -2334,8 +2618,9 @@ is
          Here.Chroma_Mode := Read_UE (Source, 3);
       end if;
       Read_Pattern_And_Residual (False);
-      if Result.Kind = Fine then
-         Reconstruct_Intra_Blocks ((if Kind = 0 then 0 else (Kind - 1) mod 4));
+      Mode_16x16 := (if Kind = 0 then 0 else (Kind - 1) mod 4);
+      if Result.Kind = Fine and then Work /= Parsing then
+         Reconstruct_Intra_Blocks (Mode_16x16);
       end if;
    end Read_Intra_Macroblock;
 
@@ -2393,6 +2678,8 @@ is
       end if;
       if Result.Kind /= Fine then
          return;
+      elsif Work = Parsing then
+         null;
       elsif Header.SP then
          Rebuild_SP;
       else
@@ -2406,6 +2693,31 @@ is
       First_Intra : constant Natural :=
         (case Header.Kind is when I_Slice => 0, when P_Slice => 5, when B_Slice => 23);
    begin
+      if Upper then
+         Begin_Layer_Macroblock;
+         Inherits := Header.Layer.Skipped
+           or else Layer_Flag
+                     (Header.Layer.Base_Mode,
+                      Base_Mode_Context + Boolean'Pos (not (Has_A and then MBs (Left_MB (0)).Inherits))
+                      + Boolean'Pos (not (Has_B and then MBs (Index_B).Inherits)));
+         if Inherits then
+            if not In_Window then
+               Bad ("macroblock taken from the layer below where that has none");
+               return;
+            end if;
+            --  Mb_Inferred: neither an intra nor a direct macroblock for the syntax. Its motion is there already.
+            MBs (Address).Inherits := True;
+            Motions (Address) := Below;
+            Motions (Address).Field := MB_Field;
+            if not Motions (Address).Intra then
+               Identify_References;
+            end if;
+            if Result.Kind = Fine then
+               Read_Pattern_And_Residual (PPS.Transform_8x8);
+            end if;
+            return;
+         end if;
+      end if;
       if Header.SI then
          Kind := Read_UE (Source, 26);
          MBs (Address).SI := Kind = 0;
@@ -2425,6 +2737,10 @@ is
    begin
       Here.Skipped := True;
       Changed_QP := False;
+      if Upper then
+         Begin_Layer_Macroblock;
+         Keeps_Residual := In_Window and then Header.Layer.Residual_Prediction = On;
+      end if;
       if Header.Kind = P_Slice then
          Predict_Skipped;
          if Header.SP and then Result.Kind = Fine then
@@ -2474,7 +2790,9 @@ is
         (if Adaptive then 2 * ((Serial / 2) / Width) * Width + (Serial / 2) mod Width + (Serial mod 2) * Width
          elsif Header.Field then (2 * Row + Own_Parity) * Width + Serial mod Width
          else Serial);
-      if MBs (Address).Slice /= 0 then
+      if (if Work = Parsing then Codec.Layer.Macroblocks (Address).Slice > Codec.Layer.First
+          else MBs (Address).Slice /= 0)
+      then
          Bad ("slices overlap");
          return False;
       end if;
@@ -2493,6 +2811,368 @@ is
          end loop;
       end if;
    end Advance;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  Keeping a macroblock of a layer (F.8.1.5.1 to F.8.1.5.3), and rebuilding it.
+
+   --  Set the residual kept of the macroblock to zero.
+   procedure Drop_Residual is
+      Stride : Positive;
+   begin
+      for P in Plane_Index loop
+         Stride := (if P = 0 then Luma_Stride else Chroma_Stride);
+         for Y in 0 .. (if P = 0 then 15 else 7) loop
+            for X in 0 .. (if P = 0 then 15 else 7) loop
+               Codec.Layer.Residuals (P) (Place_Of (P) + Y * Stride + X) := 0;
+            end loop;
+         end loop;
+      end loop;
+   end Drop_Residual;
+
+   --  The 4x4 luma block, in raster order, that values 16 * B .. 16 * B + 15 belong to.
+   function Block_Of (B : Block_Index; Transform : AVC_Layers.Transform_Kind) return Block_Index is
+     (if Transform = AVC_Layers.Of_8x8 then Raster (B) else B);
+
+   procedure Keep_Layer is
+      Own     : Layer_Macroblock renames Codec.Layer.Macroblocks (Address);
+      Here    : Macroblock renames MBs (Address);
+      Same    : constant Boolean := not Codec.Layer.Resized;
+      Adds    : constant Boolean := Header.Layer.Level_Prediction;
+      Pattern : constant Natural := Here.Coded_Pattern;
+      Before  : constant Layer_Mode := Own.Kind;
+      Old_QP  : constant AVC_Layers.QP_Set := Own.QP;
+      Turned  : constant AVC_Layers.Transform_Kind := Own.Transform;
+      --  resPredFlag where the layer below has the same size.
+      Joins   : constant Boolean := Same and then Keeps_Residual and then Before = Inter;
+      Refines : Boolean;
+      Sent    : AVC_Layers.Value_Set;
+   begin
+      Own.Kind :=
+        (if not Inherits then
+           (case Here.Kind is
+               when Intra_NxN   => (if Here.Transform_8x8 then Intra_8x8 else Intra_4x4),
+               when Intra_16x16 => Intra_16x16,
+               when Intra_PCM   => Intra_PCM,
+               when Inter       => Inter)
+         elsif not Below.Intra then Inter
+         elsif Same and then Before = Intra_PCM and then Pattern = 0 then Intra_PCM
+         elsif Same and then Adds then Before
+         else Intra_Base);
+      Own.Slice := Slice;
+      Own.Field := MB_Field;
+      Own.Base_Mode := Inherits;
+      Own.Skipped := Here.Skipped;
+      if not (Same and then Pattern = 0 and then Here.Kind /= Intra_16x16 and then Here.Kind /= Intra_PCM
+              and then (if Own.Kind = Inter then Keeps_Residual else Inherits))
+      then
+         Own.QP (0) := Here.QP;
+      end if;
+      for P in 1 .. 2 loop
+         Own.QP (P) := Chroma_QP (Own.QP (0), (if P = 1 then PPS.Cb_Offset else PPS.Cr_Offset), 8);
+      end loop;
+      Own.Transform :=
+        (if Own.Kind = Intra_PCM then AVC_Layers.Of_PCM
+         elsif Own.Kind = Intra_16x16 then AVC_Layers.Of_16x16
+         elsif Own.Kind = Intra_8x8 or else Here.Transform_8x8 then AVC_Layers.Of_8x8
+         elsif Same and then Pattern mod 16 = 0 and then Turned = AVC_Layers.Of_8x8
+           and then (Joins or else (Inherits and then Own.Kind = Intra_Base))
+         then AVC_Layers.Of_8x8
+         else AVC_Layers.Of_4x4);
+      if not Inherits then
+         Own.Modes := Here.Intra_Modes;
+         Own.Mode_16x16 := Mode_16x16;
+         Own.Chroma_Mode := Here.Chroma_Mode;
+      end if;
+
+      Refines :=
+        (case Own.Kind is
+            when Coded_Intra => Inherits,
+            when Intra_Base  => Same and then Before = Intra_Base,
+            when Inter       => Joins);
+      if Refines and then Adds then
+         AVC_Layers.Rescale (Own.Levels, Old_QP, Own.QP);
+      end if;
+      if Own.Kind /= Inter or else not Keeps_Residual or else (Same and then not Joins) then
+         Drop_Residual;
+      elsif not Same then
+         Resampling.Take_Residual (Codec, Address, MB_Field);
+      end if;
+      if not Same and then (Own.Kind = Intra_Base or else (Inherits and then Codec.Layer.Map.Mixes)) then
+         Resampling.Take_Intra (Codec, Address, MB_Field, Header.Layer.Constrained);
+      end if;
+      for K in 0 .. 255 loop
+         Sent (K) := Integer_32 (Coefficients (K));
+      end loop;
+      for K in 0 .. 127 loop
+         Sent (256 + K) := Integer_32 (Chroma_Coefficients ((K / 64) * 128 + K mod 64));
+      end loop;
+      Own.Sent := 0;
+      for B in Block_Index loop
+         declare
+            Size : constant Positive := (if Own.Transform = AVC_Layers.Of_8x8 then 64 else 16);
+            K    : constant Natural := (B * 16 / Size) * Size;
+         begin
+            if (for some Value of Sent (K .. K + Size - 1) => Value /= 0) then
+               Own.Sent := Own.Sent or Shift_Left (Unsigned_16 (1), Block_Of (B, Own.Transform));
+            end if;
+         end;
+      end loop;
+      AVC_Layers.Refine
+        (Own.Levels, Own.Values, Sent, Own.Transform, Own.Kind /= Inter, Own.QP, Scales, Refines, Adds, Inherits);
+      Coefficients := [others => 0];
+      Chroma_Coefficients := [others => 0];
+      Luma_Filled := [others => False];
+      Chroma_Filled := [others => False];
+   end Keep_Layer;
+
+   --  Samples predicted from intra macroblocks of the layer below, in a macroblock that has others as well.
+   type Kept_Samples is array (Plane_Index, Natural range 0 .. 15, Natural range 0 .. 15) of Sample;
+   Mixed : Boolean := False;
+   Kept  : Kept_Samples;
+   Mask  : Resampling.Sample_Mask;
+
+   procedure Keep_Samples is
+      Stride : Positive;
+   begin
+      Mask := Resampling.Intra_Below (Codec, Address, MB_Field);
+      for P in Plane_Index loop
+         Stride := (if P = 0 then Luma_Stride else Chroma_Stride);
+         for Y in 0 .. (if P = 0 then 15 else 7) loop
+            for X in 0 .. (if P = 0 then 15 else 7) loop
+               Kept (P, Y, X) := Data_Of (Pic.Planes (P)) (Place_Of (P) + Y * Stride + X);
+            end loop;
+         end loop;
+      end loop;
+   end Keep_Samples;
+
+   --  Sum up the residual of the macroblock and of the layers below in what is kept for the next one (F.8.5.3).
+   procedure Gather_Residual is
+      Own    : Layer_Macroblock renames Codec.Layer.Macroblocks (Address);
+      Change : AVC_Layers.Residual_Set;
+      Stride : Positive;
+      Side   : Positive;
+      First  : Natural;
+      Place  : Natural;
+   begin
+      AVC_Layers.Transform (Own.Values, Own.Transform, Change);
+      for P in Plane_Index loop
+         Stride := (if P = 0 then Luma_Stride else Chroma_Stride);
+         Side := (if P = 0 then 16 else 8);
+         First := (if P = 0 then 0 else 192 + 64 * P);
+         for Y in 0 .. Side - 1 loop
+            for X in 0 .. Side - 1 loop
+               Place := Place_Of (P) + Y * Stride + X;
+               Codec.Layer.Residuals (P) (Place) :=
+                 Integer_16 (Integer_32'Max
+                               (-255, Integer_32'Min (255, Change (First + Y * Side + X)
+                                                           + Integer_32 (Codec.Layer.Residuals (P) (Place)))));
+            end loop;
+         end loop;
+      end loop;
+   end Gather_Residual;
+
+   --  Add the residual of the macroblock, with what the layers below left of it when With_Below, to its samples.
+   --  Where Mixed, the samples of Kept that Mask shows are put back instead.
+   procedure Add_Layer_Residual (With_Below : Boolean) is
+      Own    : Layer_Macroblock renames Codec.Layer.Macroblocks (Address);
+      Here   : Macroblock renames MBs (Address);
+      Change : AVC_Layers.Residual_Set;
+      Stride : Positive;
+      Side   : Positive;
+      First  : Natural;
+      Value  : Integer_32;
+   begin
+      AVC_Layers.Transform (Own.Values, Own.Transform, Change);
+      for P in Plane_Index loop
+         Stride := (if P = 0 then Luma_Stride else Chroma_Stride);
+         Side := (if P = 0 then 16 else 8);
+         First := (if P = 0 then 0 else 192 + 64 * P);
+         declare
+            Target : Sample_Array renames Data_Of (Pic.Planes (P)).all;
+            Start  : constant Natural := Place_Of (P);
+         begin
+            for Y in 0 .. Side - 1 loop
+               for X in 0 .. Side - 1 loop
+                  Value := Change (First + Y * Side + X);
+                  if With_Below then
+                     if Mixed and then Mask (Y * (16 / Side), X * (16 / Side)) then
+                        --  F.8.4.2.2: intra samples of the layer below stay, and its residual does not count there.
+                        Target (Start + Y * Stride + X) := Kept (P, Y, X);
+                     else
+                        Value := Value + Integer_32 (Codec.Layer.Residuals (P) (Start + Y * Stride + X));
+                     end if;
+                     Value := Integer_32'Max (-255, Integer_32'Min (255, Value));
+                     if P = 0 and then Value /= 0 then
+                        Here.Nonzero := Here.Nonzero or Shift_Left (Unsigned_16 (1), Y / 4 * 4 + X / 4);
+                     end if;
+                  end if;
+                  Target (Start + Y * Stride + X) :=
+                    Sample (Integer_32'Max
+                              (0, Integer_32'Min (255, Value + Integer_32 (Target (Start + Y * Stride + X)))));
+               end loop;
+            end loop;
+         end;
+      end loop;
+   end Add_Layer_Residual;
+
+   procedure Rebuild_Macroblock is
+      --  The first 4x4 blocks of the 8x8 blocks.
+      Corners : constant array (Quarter_Index) of Block_Index := [0, 2, 8, 10];
+
+      --  With 8x8 transform blocks, what one 4x4 block has holds for all four.
+      procedure Spread (Flags : in out Unsigned_16) is
+      begin
+         for Corner of Corners loop
+            if (Flags and Shift_Left (Unsigned_16 (16#33#), Corner)) /= 0 then
+               Flags := Flags or Shift_Left (Unsigned_16 (16#33#), Corner);
+            end if;
+         end loop;
+      end Spread;
+
+      Own  : Layer_Macroblock renames Codec.Layer.Macroblocks (Address);
+      Here : Macroblock renames MBs (Address);
+
+      procedure Load_Values is
+         DC : array (Natural range 0 .. 3) of Integer_32;
+         First : Natural;
+      begin
+         for K in 0 .. 255 loop
+            Coefficients (K) := Coefficient (Own.Values (K));
+         end loop;
+         for B in Block_Index loop
+            Luma_Filled (B) :=
+              (if Here.Transform_8x8 then B mod 4 = 0
+               else (for some K in 16 * B .. 16 * B + 15 => Own.Values (K) /= 0));
+         end loop;
+         for P in 0 .. 1 loop
+            First := 256 + 64 * P;
+            for B in DC'Range loop
+               DC (B) := Own.Values (First + 16 * B);
+            end loop;
+            DC := [DC (0) + DC (1) + DC (2) + DC (3), DC (0) - DC (1) + DC (2) - DC (3),
+                   DC (0) + DC (1) - DC (2) - DC (3), DC (0) - DC (1) - DC (2) + DC (3)];
+            for K in 0 .. 63 loop
+               Chroma_Coefficients (128 * P + K) :=
+                 Coefficient (if K mod 16 = 0 then (DC (K / 16) - DC (K / 16) mod 32) / 32 else Own.Values (First + K));
+            end loop;
+            Chroma_Filled (8 * P .. 8 * P + 3) := [others => True];
+         end loop;
+      end Load_Values;
+
+      Step    : constant Positive := (if Own.Kind = Intra_8x8 then 4 else 1);
+   begin
+      Here.Kind :=
+        (case Own.Kind is
+            when Intra_4x4 | Intra_8x8 => Intra_NxN,
+            when Intra_16x16           => Intra_16x16,
+            when Intra_PCM             => Intra_PCM,
+            when Intra_Base | Inter    => Inter);
+      Here.Based := Own.Kind = Intra_Base;
+      Here.Inherits := Own.Base_Mode;
+      Here.Skipped := Own.Skipped;
+      Here.QP := (if Own.Kind = Intra_PCM then 0 else Own.QP (0));
+      Here.Transform_8x8 := Own.Transform = AVC_Layers.Of_8x8;
+      Here.Intra_Modes := Own.Modes;
+      Here.Chroma_Mode := Own.Chroma_Mode;
+      if (if Own.Kind in Coded_Intra then not Codec.Layer.Any_Intra else Codec.Layer.Only_Intra) then
+         return;
+      end if;
+      case Own.Kind is
+         when Intra_4x4 | Intra_8x8 | Intra_16x16 =>
+            for I in 0 .. 16 / Step - 1 loop
+               Modes (I) := Natural (Own.Modes (Raster (I * Step)));
+            end loop;
+            Load_Values;
+            Reconstruct_Intra_Blocks (Own.Mode_16x16);
+         when Intra_PCM =>
+            for P in Plane_Index loop
+               declare
+                  Side   : constant Positive := (if P = 0 then 16 else 8);
+                  Stride : constant Positive := (if P = 0 then Luma_Stride else Chroma_Stride);
+                  First  : constant Natural := (if P = 0 then 0 else 192 + 64 * P);
+               begin
+                  for Y in 0 .. Side - 1 loop
+                     for X in 0 .. Side - 1 loop
+                        Data_Of (Pic.Planes (P)) (Place_Of (P) + Y * Stride + X) :=
+                          Sample (Own.Values (First + Y * Side + X));
+                     end loop;
+                  end loop;
+               end;
+            end loop;
+         when Intra_Base =>
+            Add_Layer_Residual (With_Below => False);
+            Here.Nonzero := Own.Sent;
+         when Inter =>
+            if Codec.Layer.Settling then
+               Gather_Residual;
+               return;
+            end if;
+            Mixed := Codec.Layer.Resized and then Codec.Layer.Map.Mixes and then Own.Base_Mode;
+            if Mixed then
+               Keep_Samples;
+            end if;
+            if Uniform (0, 0, 4)
+              and then (for all List in List_Id =>
+                          (for all Q in Quarter_Index =>
+                             Motions (Address).References (List, Q) = Motions (Address).References (List, 0)))
+            then
+               Predict_Inter (Whole, [others => Whole]);
+            else
+               Predict_Inter (Quarters, [others => Direct]);
+            end if;
+            if Result.Kind = Fine then
+               Add_Layer_Residual (With_Below => True);
+               Here.Residual := Here.Nonzero;
+               if Codec.Layer.Baseline and then not Codec.Layer.Resized then
+                  for B in Block_Index loop
+                     if (for some Value of Own.Values (16 * B .. 16 * B + 15) => Value /= 0) then
+                        Here.Nonzero := Here.Nonzero or Shift_Left (Unsigned_16 (1), Block_Of (B, Own.Transform));
+                     end if;
+                  end loop;
+               end if;
+               if Codec.Layer.Slices (Slice).Header.Layer.Head.Dependency = 0
+                 and then Codec.Layer.Slices (Slice).Header.Layer.Head.Quality = 0
+               then
+                  Here.Nonzero := Here.Nonzero or Own.Sent;
+               end if;
+               if Here.Transform_8x8 then
+                  Spread (Here.Nonzero);
+                  Spread (Here.Residual);
+               end if;
+            end if;
+      end case;
+   end Rebuild_Macroblock;
+
+   procedure Rebuild_Run is
+   begin
+      while Serial <= Codec.Layer.Last loop
+         Address :=
+           (if Adaptive then 2 * ((Serial / 2) / Width) * Width + (Serial / 2) mod Width + (Serial mod 2) * Width
+            elsif Header.Field then (2 * (Serial / Width) + Own_Parity) * Width + Serial mod Width
+            else Serial);
+         MB_Field := Codec.Layer.Macroblocks (Address).Field;
+         Begin_Macroblock;
+         Rebuild_Macroblock;
+         exit when Result.Kind /= Fine;
+         Serial := Serial + 1;
+      end loop;
+   end Rebuild_Run;
+
+   --  The macroblocks of a slice that skips them all (slice_skip_flag).
+   procedure Skip_Slice is
+   begin
+      for I in 1 .. Header.Layer.Skipped_MBs loop
+         exit when not Inside;
+         if Adaptive and then Serial mod 2 = 0 then
+            Infer_Field;
+         end if;
+         Begin_Macroblock;
+         Read_Macroblock;
+         exit when Result.Kind /= Fine;
+         Keep_Layer;
+         Advance;
+      end loop;
+   end Skip_Slice;
 
    procedure Decode_Arithmetic is
       Skipped     : Boolean := False;
@@ -2548,6 +3228,9 @@ is
          else
             Read_Macroblock;
          end if;
+         if Work = Parsing and then Result.Kind = Fine then
+            Keep_Layer;
+         end if;
          if Exhausted (Engine) or else Source.Failed then
             Bad ("slice data ends early");
          end if;
@@ -2579,6 +3262,9 @@ is
                Begin_Macroblock;
                Skip_Macroblock;
                exit Macroblocks when Result.Kind /= Fine;
+               if Work = Parsing then
+                  Keep_Layer;
+               end if;
                Advance;
             end loop;
             exit Macroblocks when Run > 0 and then not More_Data (Source);
@@ -2594,6 +3280,9 @@ is
             Bad ("invalid or truncated slice data");
          end if;
          exit Macroblocks when Result.Kind /= Fine;
+         if Work = Parsing then
+            Keep_Layer;
+         end if;
          Advance;
          exit Macroblocks when not More_Data (Source);
       end loop Macroblocks;
@@ -2607,13 +3296,25 @@ begin
       Luma_Stride := 2 * Luma_Stride;
       Chroma_Stride := 2 * Chroma_Stride;
    end if;
-   Prepare_Scales;
+   if Work = Parsing then
+      Scales := AVC_Layers.Scales_Of (Codec.Active, PPS);
+   elsif Work = Decoding then
+      Prepare_Scales;
+   end if;
    Prepare_References;
-   if Arithmetic then
+   if Work = Rebuilding then
+      Rebuild_Run;
+      return;
+   elsif Upper and then Header.Layer.Skipped then
+      Skip_Slice;
+   elsif Arithmetic then
       if Source.Position mod 8 /= 0 then
          Skip (Source, Natural (8 - Source.Position mod 8));
       end if;
       AVC_Entropy.Set_Contexts (Engine, Header.Init_Column, Natural'Max (0, Header.QP), Full);
+      if Upper then
+         Set_Layer_Contexts (Engine, Header.Kind = I_Slice, Natural'Max (0, Header.QP));
+      end if;
       AVC_Entropy.Start (Engine, Source);
       Decode_Arithmetic;
    else

@@ -28,6 +28,7 @@ package Videolib.Internal.Stream_Forms is
    --  @field Samples How PCM samples are stored.
    --  @field Bits Bits of a PCM sample as stored.
    --  @field Big_Endian Whether they start with the most significant byte.
+   --  @field Varied For H.264: whether With_Lengths met parameter sets that Setup does not have.
    type Form is limited record
       Codec       : Codec_Id := Unknown_Codec;
       Four_CC     : String (1 .. 4) := "    ";
@@ -37,6 +38,7 @@ package Videolib.Internal.Stream_Forms is
       Samples     : PCM_Kind := Not_PCM;
       Bits        : Natural := 0;
       Big_Endian  : Boolean := False;
+      Varied      : Boolean := False;
    end record;
 
    --  Find out what a track holds.
@@ -79,13 +81,16 @@ package Videolib.Internal.Stream_Forms is
      (Setup : Byte_Array; Process : not null access procedure (Unit : Byte_Array); Good : out Boolean);
 
    --  Give H.264 units lengths of 4 bytes. Access unit delimiters, filler and parameter sets that Item.Setup has are
-   --  left out.
-   --  @param Item The form.
+   --  left out; but once the stream had others, all sets stay, as they may put the first ones back in force.
+   --  @param Item The form; the packets come in the order of decoding.
    --  @param Data The packet in the form's own framing.
    --  @param Result The packet; what it held is dropped.
    --  @param Status Ok or Malformed.
    procedure With_Lengths
-     (Item : Form; Data : Byte_Array; Result : in out Byte_Lists.Byte_List; Status : out Status_Code);
+     (Item   : in out Form;
+      Data   : Byte_Array;
+      Result : in out Byte_Lists.Byte_List;
+      Status : out Status_Code);
 
    --  Give H.264 units start codes, with an access unit delimiter before them.
    --  @param Item The form.
@@ -101,6 +106,12 @@ package Videolib.Internal.Stream_Forms is
    --  @param Data The packet.
    --  @return The bytes before the picture, or before the group of pictures; empty when it has no such headers.
    function Leading_Headers (Codec : Codec_Id; Data : Byte_Array) return Byte_Array;
+
+   --  Where the setup of the other views of multiview H.264, or of the higher layers of scalable H.264, stands behind
+   --  an avcC record.
+   --  @param Setup The record, and perhaps an mvcC or svcC box after it.
+   --  @return The first byte of the box; the place after the last byte when there is none.
+   function Views_Setup (Setup : Byte_Array) return Byte_Offset;
 
    --  Whether two sets of headers make a decoder do the same.
    --  @param Left A form.

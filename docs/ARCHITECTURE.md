@@ -65,6 +65,7 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Frames` | decoded frames |
 | `Videolib.Readers` | the demultiplexing facade |
 | `Videolib.Decoders` | the decoding facade |
+| `Videolib.Layers` | which views and layers of a video to decode |
 | `Videolib.Rendering` | frames to RGBA: conversion, orientation, scaling |
 | `Videolib.Filters` | chains of filters over frames: deinterlacing, film, geometry, tones, neighbourhoods, frame rate |
 | `Videolib.Seeking` | frame-exact seeks and steps over a reader and a decoder |
@@ -84,7 +85,10 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Converting` | whole files: decoding, filters, encoding of pictures and sound, writing (ENCODING.md) |
 | `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, sample kernels and filters |
 
-The AVC decoder and encoder are in `src/avc/`. The build option `VIDEOLIB_AVC=disabled` compiles `src/avc_off/` in its place
+The AVC decoder and encoder are in `src/avc/`. A video with several views has one decoder record for each, sharing the parameter
+sets; scalable video one for each `dependency_id`. `Codecs.AVC.Decode_Layers` parses the layers of a picture from the lowest on
+into a store of coefficients and motion, `Codecs.AVC.Resampling` brings motion, samples and residuals to another size, and only
+the highest layer is reconstructed in full. The build option `VIDEOLIB_AVC=disabled` compiles `src/avc_off/` in its place
 (CODEC_REVIEW.md).
 
 ## The graphics card

@@ -97,7 +97,7 @@ package Videolib.Internal.Codecs.AVC_Tables is
       N : Integer range -128 .. 127 := 0;
    end record;
 
-   subtype Context_Number is Natural range 0 .. 1_023;
+   subtype Context_Number is Natural range 0 .. 1_030;
    subtype Init_Column is Natural range 0 .. 3;
    subtype Listed_Context is Context_Number range 0 .. 459;
    type Context_Table is array (Init_Column, Listed_Context) of Context_Values;

@@ -9,11 +9,13 @@ with GNAT.MD5;
 with Imagelib;
 with Interfaces;
 with Videolib.Capabilities;
+with Videolib.Copying;
 with Videolib.Decoders;
 with Videolib.Diagnostics;
 with Videolib.Frames;
 with Videolib.Limits;
 with Videolib.Metadata;
+with Videolib.Outputs;
 with Videolib.Packets;
 with Videolib.Pixel_Formats;
 with Videolib.Playback;
@@ -1395,9 +1397,27 @@ package body Videolib.Testing.Test_AVC is
       new String'("FRExt_MMCO4_Sony_B.264"), new String'("BA3_SVA_C.264")];
 
    ------------------------------------------------------------------------------------------------------------
-   --  The conformance streams as files without a container (M24)
+   --  The conformance streams as files without a container (M24), and their copies in containers (M35)
 
-   procedure Check_Files (Part, Parts : Positive) is
+   --  A stream in another container.
+   function Copy_Of (Path : String; Container : Container_Kind) return Byte_Array is
+      Target  : aliased Videolib.Outputs.Output;
+      Strands : Videolib.Copying.Strand_Vectors.Vector;
+      Strand  : Videolib.Copying.Strand;
+      Report  : Videolib.Copying.Copy_Report;
+      S       : Status_Code;
+   begin
+      Strand.Pieces.Append
+        (Videolib.Copying.Piece'(Path => Ada.Strings.Unbounded.To_Unbounded_String (Path), others => <>));
+      Strands.Append (Strand);
+      Videolib.Outputs.Open_Memory (Target, S);
+      Check_Status (S, Ok, "memory opens");
+      Videolib.Copying.Copy (Strands, Target'Access, Container, Report, S);
+      Check_Status (S, Ok, Path & ": copied to " & Container'Image);
+      return Videolib.Outputs.Contents (Target);
+   end Copy_Of;
+
+   procedure Check_Files (Part, Parts : Positive; Copies : Boolean := False) is
       R       : Readers.Reader;
       D       : Decoders.Decoder;
       P       : Packets.Packet;
@@ -1432,11 +1452,20 @@ package body Videolib.Testing.Test_AVC is
             Context := GNAT.MD5.Initial_Context;
             Last := Tick'First;
             Ordered := True;
-            Readers.Open_File
-              (R, "fixtures/external/" & External.AVC_Directory & "/" & E.Name.all, Readers.Default_Options, Defaults,
-               S);
-            Check_Status (S, Ok, E.Name.all & ": open as a file");
-            Check (Readers.Container (R) = Elementary_Video, E.Name.all & ": a bare stream");
+            declare
+               Path : constant String := "fixtures/external/" & External.AVC_Directory & "/" & E.Name.all;
+               Into : constant Container_Kind :=
+                 (if not Copies then Elementary_Video
+                  else (case Count mod 3 is when 0 => MP4, when 1 => Matroska, when others => MPEG_TS));
+            begin
+               if Copies then
+                  Readers.Open_Memory (R, Copy_Of (Path, Into), Readers.Default_Options, Defaults, S);
+               else
+                  Readers.Open_File (R, Path, Readers.Default_Options, Defaults, S);
+               end if;
+               Check_Status (S, Ok, E.Name.all & ": open as a file");
+               Check (Readers.Container (R) = Into, E.Name.all & ": in " & Into'Image);
+            end;
             if S = Ok then
                Decoders.Configure
                  (D, Readers.Inspect (R).Tracks.First_Element, Readers.Container (R), Defaults, S,
@@ -1458,6 +1487,30 @@ package body Videolib.Testing.Test_AVC is
          end if;
       end loop;
    end Check_Files;
+
+   procedure Copies_1 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Files (1, 4, Copies => True);
+   end Copies_1;
+
+   procedure Copies_2 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Files (2, 4, Copies => True);
+   end Copies_2;
+
+   procedure Copies_3 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Files (3, 4, Copies => True);
+   end Copies_3;
+
+   procedure Copies_4 (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Check_Files (4, 4, Copies => True);
+   end Copies_4;
 
    procedure Files_1 (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -2331,6 +2384,14 @@ package body Videolib.Testing.Test_AVC is
       Register_Routine (T, Files_2'Access, "M24-01 conformance streams opened as files, part 2");
       Register_Routine (T, Files_3'Access, "M24-01 conformance streams opened as files, part 3");
       Register_Routine (T, Files_4'Access, "M24-01 conformance streams opened as files, part 4");
+      Register_Routine
+        (T, Copies_1'Access, "M35-01 bare H.264 streams copied into containers: pictures and times, part 1");
+      Register_Routine
+        (T, Copies_2'Access, "M35-01 bare H.264 streams copied into containers: pictures and times, part 2");
+      Register_Routine
+        (T, Copies_3'Access, "M35-01 bare H.264 streams copied into containers: pictures and times, part 3");
+      Register_Routine
+        (T, Copies_4'Access, "M35-01 bare H.264 streams copied into containers: pictures and times, part 4");
       Register_Routine (T, Order_And_Drain'Access, "M13-05 every picture once, in order, with its packet's time");
       Register_Routine (T, Reset_And_Starts'Access, "M13-05 reset, and starts at I pictures of open groups");
       Register_Routine (T, Containers'Access, "M13-06 MP4, QuickTime, Matroska and AVI: pictures, times and seeks");

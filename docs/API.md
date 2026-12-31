@@ -62,6 +62,11 @@ next access point, and `Damaged_Pictures` counts. AVC frames leave in display or
 pictures side by side, so up to `Workers - 1` frames come only with later packets, `Catch_Up`
 (which completes the pictures under way) or `Drain`.
 
+`Configure (..., Layers)` chooses among the versions that H.264 can hold (`Videolib.Layers`): `Views => All_Views` gives every view of
+3D video, one frame for each with the same time (`Frame_Info.View`, `View_Id`, `View_Count`); `Max_Dependency`, `Max_Quality` and
+`Max_Temporal` lower the size, the quality or the frame rate of scalable video and save the work of the layers left out.
+`Videolib.Playback` has no such choice: it shows the base view and the highest layer.
+
 ## Frames
 
 `Videolib.Frames.Info` gives the layout (`Videolib.Pixel_Formats.Frame_Layout`: format, depth, planes with

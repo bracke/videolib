@@ -162,7 +162,126 @@ package Videolib.Internal.Codecs.AVC_Syntax is
 
    --  Parse a sequence parameter set. Result.Kind is Malformed when it cannot be used at all; a set that
    --  asks for an unsupported tool parses, and says so in Item.Verdict.
-   procedure Parse_SPS (Source : in out Bit_Source; Item : out Sequence_Parameters; Result : out Outcome);
+   --  Subset tells of a subset sequence parameter set, which alone may be of a scalable profile.
+   procedure Parse_SPS
+     (Source : in out Bit_Source; Item : out Sequence_Parameters; Result : out Outcome; Subset : Boolean := False);
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  Subset sequence parameter sets (7.3.2.1.3) of views (G.7.3.2.1.4).
+
+   --  Views are numbered in decoding order (VOIdx); the first is the base view.
+   Max_Views : constant := 16;
+   subtype View_Order is Natural range 0 .. Max_Views - 1;
+   subtype View_Identifier is Natural range 0 .. 1_023;
+   type View_Identifiers is array (Positive range 1 .. Max_Views - 1) of View_Identifier;
+
+   --  The views that may precede the references of the own view in a reference list.
+   type View_References is record
+      Count : Natural range 0 .. Max_Views - 1 := 0;
+      Ids   : View_Identifiers := [others => 0];
+   end record;
+   type View_Reference_Lists is array (Natural range 0 .. 1) of View_References;
+
+   --  Those of pictures that decoding can start with, and those of others.
+   type View_Description is record
+      Id         : View_Identifier := 0;
+      Anchor     : View_Reference_Lists;
+      Non_Anchor : View_Reference_Lists;
+   end record;
+   type View_List is array (View_Order) of View_Description;
+
+   --  Count is 0 in a set without views, and Too_Many tells of more than Max_Views.
+   type View_Extension is record
+      Count    : Natural range 0 .. Max_Views := 0;
+      Too_Many : Boolean := False;
+      Views    : View_List;
+   end record;
+   type View_Table is array (SPS_Id) of View_Extension;
+
+   ---------------------------------------------------------------------------------------------------------------
+   --  Subset sequence parameter sets of scalable video (F.7.3.2.1.4).
+
+   --  Where the picture of the layer below lies in that of the own layer, in luma samples of a frame, and the phases
+   --  of the chroma samples of both, each plus one.
+   type Layer_Placement is record
+      Left, Top, Right, Bottom       : Integer range -65_536 .. 65_534 := 0;
+      Phase_X, Below_Phase_X         : Natural range 0 .. 1 := 1;
+      Phase_Y, Below_Phase_Y         : Natural range 0 .. 3 := 1;
+   end record;
+
+   type Layer_Extension is record
+      Present            : Boolean := False;
+      --  inter_layer_deblocking_filter_control_present_flag.
+      Deblocking_Control : Boolean := False;
+      --  extended_spatial_scalability_idc: 1 when the set places the layer below, 2 when each slice does.
+      Placing            : Natural range 0 .. 2 := 0;
+      Placement          : Layer_Placement;
+      --  seq_ and adaptive_tcoeff_level_prediction_flag.
+      Predicts_Levels    : Boolean := False;
+      Adaptive_Levels    : Boolean := False;
+      --  slice_header_restriction_flag.
+      Restricted_Headers : Boolean := False;
+   end record;
+   type Layer_Table is array (SPS_Id) of Layer_Extension;
+
+   subtype Dependency_Id is Natural range 0 .. 7;
+   subtype Quality_Id is Natural range 0 .. 15;
+   --  DQId: 16 for each step of dependency and 1 for each of quality.
+   subtype Layer_Id is Natural range 0 .. 127;
+
+   --  The extension of a NAL unit header for scalable video (F.7.3.1.1). That of a unit without one is the default.
+   type Layer_Header is record
+      IDR         : Boolean := False;
+      Priority    : Natural range 0 .. 63 := 0;
+      --  no_inter_layer_pred_flag.
+      Independent : Boolean := True;
+      Dependency  : Dependency_Id := 0;
+      Quality     : Quality_Id := 0;
+      Temporal    : Natural range 0 .. 7 := 0;
+      --  use_ref_base_pic_flag.
+      Uses_Base   : Boolean := False;
+      Discardable : Boolean := False;
+      Output      : Boolean := True;
+   end record;
+
+   function Id_Of (Item : Layer_Header) return Layer_Id is (16 * Item.Dependency + Item.Quality);
+
+   --  Of the three bytes after the first one, without svc_extension_flag.
+   function Layer_Header_Of (Extension : Unsigned_32) return Layer_Header is
+     (IDR         => (Shift_Right (Extension, 22) and 1) = 1,
+      Priority    => Natural (Shift_Right (Extension, 16) and 63),
+      Independent => (Shift_Right (Extension, 15) and 1) = 1,
+      Dependency  => Natural (Shift_Right (Extension, 12) and 7),
+      Quality     => Natural (Shift_Right (Extension, 8) and 15),
+      Temporal    => Natural (Shift_Right (Extension, 5) and 7),
+      Uses_Base   => (Shift_Right (Extension, 4) and 1) = 1,
+      Discardable => (Shift_Right (Extension, 3) and 1) = 1,
+      Output      => (Shift_Right (Extension, 2) and 1) = 1);
+
+   --  Parse a subset sequence parameter set as far as decoding needs it.
+   procedure Parse_Subset_SPS
+     (Source : in out Bit_Source;
+      Item   : out Sequence_Parameters;
+      Views  : out View_Extension;
+      Layers : out Layer_Extension;
+      Result : out Outcome);
+
+   --  The extension of a NAL unit header for views (G.7.3.1.1).
+   type View_Header is record
+      Non_IDR    : Boolean := True;
+      Id         : View_Identifier := 0;
+      Temporal   : Natural range 0 .. 7 := 0;
+      Anchor     : Boolean := False;
+      Inter_View : Boolean := True;
+   end record;
+
+   --  Of the three bytes after the first one, without svc_extension_flag.
+   function View_Header_Of (Extension : Unsigned_32) return View_Header is
+     (Non_IDR    => (Shift_Right (Extension, 22) and 1) = 1,
+      Id         => Natural (Shift_Right (Extension, 6) and 1_023),
+      Temporal   => Natural (Shift_Right (Extension, 3) and 7),
+      Anchor     => (Shift_Right (Extension, 2) and 1) = 1,
+      Inter_View => (Shift_Right (Extension, 1) and 1) = 1);
 
    ---------------------------------------------------------------------------------------------------------------
    --  Picture parameter sets (7.3.2.2).
@@ -242,8 +361,9 @@ package Videolib.Internal.Codecs.AVC_Syntax is
    subtype List_Id is Natural range 0 .. 1;
    subtype Reference_Index is Natural range 0 .. 31;
 
+   --  Operations 4 and 5 are those of views (G.7.3.3.1.1).
    type List_Command is record
-      Operation : Natural range 0 .. 3 := 3;
+      Operation : Natural range 0 .. 5 := 3;
       Value     : Natural := 0;
    end record;
    type Command_List is array (Positive range 1 .. 33) of List_Command;
@@ -269,6 +389,45 @@ package Videolib.Internal.Codecs.AVC_Syntax is
    end record;
    Max_Marking_Commands : constant := 66;
    type Marking_List is array (Positive range 1 .. Max_Marking_Commands) of Marking_Command;
+
+   --  What marks reference base pictures (F.7.3.3.5); operations are 1 and 2.
+   type Base_Marking is record
+      --  store_ref_base_pic_flag.
+      Stored   : Boolean := False;
+      Adaptive : Boolean := False;
+      Count    : Natural range 0 .. Max_Marking_Commands := 0;
+      Commands : Marking_List;
+   end record;
+
+   --  How a macroblock comes by a flag that slices may give for all of theirs: it is off, on or read for each.
+   type Flag_Origin is (Off, On, Sent);
+
+   --  What a slice header of scalable video has besides.
+   type Layer_Fields is record
+      Scalable          : Boolean := False;
+      Head              : Layer_Header;
+      Base              : Base_Marking;
+      --  base_pred_weight_table_flag.
+      Weights_Below     : Boolean := False;
+      --  MinNoInterLayerPredFlag is per picture; ref_layer_dq_id, or -1.
+      Below             : Integer range -1 .. 127 := -1;
+      Below_Deblocking  : Natural range 0 .. 6 := 0;
+      Below_Alpha       : Integer range -12 .. 12 := 0;
+      Below_Beta        : Integer range -12 .. 12 := 0;
+      --  constrained_intra_resampling_flag.
+      Constrained       : Boolean := False;
+      Placement         : Layer_Placement;
+      --  slice_skip_flag and the macroblocks of such a slice.
+      Skipped           : Boolean := False;
+      Skipped_MBs       : Natural := 0;
+      Base_Mode         : Flag_Origin := Off;
+      Motion_Prediction : Flag_Origin := Off;
+      Residual_Prediction : Flag_Origin := Off;
+      Level_Prediction  : Boolean := False;
+      --  scan_idx_start and scan_idx_end.
+      Scan_First        : Natural range 0 .. 15 := 0;
+      Scan_Last         : Natural range 0 .. 15 := 15;
+   end record;
 
    type Active_Counts is array (List_Id) of Natural range 0 .. 32;
    type Delta_Pair is array (Natural range 0 .. 1) of Integer;
@@ -311,16 +470,19 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       SI                : Boolean := False;
       Switching         : Boolean := False;
       QS                : Natural range 0 .. 51 := 26;
-      Deblocking        : Natural range 0 .. 2 := 0;
+      --  disable_deblocking_filter_idc; values above 2 are those of scalable video.
+      Deblocking        : Natural range 0 .. 6 := 0;
       Alpha_Offset      : Integer range -12 .. 12 := 0;
       Beta_Offset       : Integer range -12 .. 12 := 0;
       --  slice_group_change_cycle.
       Change_Cycle      : Natural := 0;
       --  A slice of a redundant coded picture, which is read no further than its redundant_pic_cnt.
       Redundant         : Boolean := False;
+      Layer             : Layer_Fields;
    end record;
 
    --  Parse the header of a slice in a NAL unit of type 1 or 2 or, with IDR, 5; Source is left at the slice data.
+   --  Dependent tells of a view that is not the base view: its pictures always have others to refer to.
    procedure Parse_Slice_Header
      (Source        : in out Bit_Source;
       IDR           : Boolean;
@@ -328,8 +490,26 @@ package Videolib.Internal.Codecs.AVC_Syntax is
       Sequences     : SPS_Table;
       Pictures      : PPS_Table;
       Item          : out Slice_Header;
+      Result        : out Outcome;
+      Dependent     : Boolean := False)
+     with Pre => Reference_Idc <= 3;
+
+   --  Parse the header of a slice of scalable video in a NAL unit of type 20 (F.7.3.3.4), whose header extension is
+   --  Head. Fields that a slice of a quality layer takes over from the one below it keep their defaults.
+   procedure Parse_Layer_Slice_Header
+     (Source        : in out Bit_Source;
+      Head          : Layer_Header;
+      Reference_Idc : Natural;
+      Sequences     : SPS_Table;
+      Extensions    : Layer_Table;
+      Pictures      : PPS_Table;
+      Item          : out Slice_Header;
       Result        : out Outcome)
      with Pre => Reference_Idc <= 3;
+
+   --  Parse what a prefix NAL unit has after its header (F.7.3.2.12.1), for the base layer slice that follows.
+   procedure Parse_Prefix
+     (Source : in out Bit_Source; Head : Layer_Header; Reference_Idc : Natural; Item : out Base_Marking);
 
    --  Whether Next starts another primary coded picture than Previous (7.4.1.2.4), for the POC type given.
    function Starts_Picture (Previous, Next : Slice_Header; POC_Type : Natural) return Boolean;

@@ -1016,7 +1016,7 @@ Acceptance:
 
 **Depends:** M13. **Entry:** codecs.avc.
 
-Tasks: Multiview High and Stereo High (Annex H) with both views delivered, then the scalable profiles (Annex G): spatial, quality and temporal layers. Until then the base view or layer is decoded, as today.
+Tasks: Multiview High and Stereo High (Annex H; Annex G since 2024) with both views delivered, then the scalable profiles (Annex G; Annex F since 2024): spatial, quality and temporal layers. Until then the base view or layer is decoded, as today.
 
 Acceptance:
 - M39-01: the ITU-T conformance streams of the multiview profiles exact, both views paired and timed.

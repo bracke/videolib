@@ -52,8 +52,7 @@ Videolib.Copying.Copy_File ("film.mp4", "part.mkv", Report, Status,
 
 ## Limits
 
-- A track whose configuration changes on the way is refused, and so is H.264 with picture order count type 1 when the source
-  tells no times of presentation (AVI, ASF).
+- A track whose configuration changes on the way is refused.
 - The second and later pieces of H.264 begin at an IDR picture, which may be much earlier than asked for; without one the copy
   is refused.
 - AVI has no place for the exact beginning and end of sound: a few milliseconds of what an encoder adds may be heard. Pictures
@@ -62,6 +61,8 @@ Videolib.Copying.Copy_File ("film.mp4", "part.mkv", Report, Status,
   much of the last sound packet is silent.
 - Where the source counts in milliseconds, the length of the sound may be off by one sample.
 - After a cut, chapters may be off by a few pictures.
+- Every view and layer of H.264 is copied. MP4, QuickTime and Matroska describe them in `mvcC` or `svcC`; Matroska's
+  `StereoMode` is not written.
 - Subtitles to add are SRT and WebVTT. A file with sound alone cannot be a source, since videolib does not open it.
 - Turned and mirrored pictures stay so in Matroska, WebM, MP4 and QuickTime; the other containers cannot say it.
 

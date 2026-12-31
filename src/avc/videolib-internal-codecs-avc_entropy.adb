@@ -195,18 +195,30 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
    ---------------------------------------------------------------------------------------------------------------
    --  The arithmetic decoder.
 
+   --  Equation 9-5; the shift rounds down.
+   function Initial_State (M, N : Integer; QP : Natural) return Context_State is
+      Product : constant Integer := M * QP;
+      Pre     : constant Integer :=
+        Integer'Max (1, Integer'Min (126, (Product - Product mod 16) / 16 + N));
+   begin
+      return Context_State (if Pre <= 63 then (63 - Pre) * 2 else (Pre - 64) * 2 + 1);
+   end Initial_State;
+
+   procedure Set_Layer_Contexts (D : in out Arithmetic_Decoder; Intra : Boolean; QP : Natural) is
+   begin
+      --  Tables F-12 and F-13.
+      D.States (1_024) := (if Intra then Initial_State (-14, 138, QP) else Initial_State (0, 75, QP));
+      D.States (1_025) := (if Intra then Initial_State (-22, 140, QP) else Initial_State (2, 65, QP));
+      D.States (1_026) := (if Intra then Initial_State (-11, 99, QP) else Initial_State (2, 59, QP));
+      D.States (1_027 .. 1_028) := [others => Initial_State (-6, 67, QP)];
+      D.States (1_029) := Initial_State (-23, 104, QP);
+      D.States (1_030) := Initial_State (-35, 106, QP);
+   end Set_Layer_Contexts;
+
    procedure Set_Contexts
      (D : in out Arithmetic_Decoder; Column : Init_Column; QP : Natural; Full : Boolean)
    is
-
-      function Initial (V : Context_Values) return Context_State is
-         --  Equation 9-5; the shift rounds down.
-         Product : constant Integer := V.M * QP;
-         Pre     : constant Integer :=
-           Integer'Max (1, Integer'Min (126, (Product - Product mod 16) / 16 + V.N));
-      begin
-         return Context_State (if Pre <= 63 then (63 - Pre) * 2 else (Pre - 64) * 2 + 1);
-      end Initial;
+      function Initial (V : Context_Values) return Context_State is (Initial_State (V.M, V.N, QP));
    begin
       for I in Listed_Context loop
          D.States (I) := Initial (Initial_Contexts (Column, I));
@@ -346,9 +358,21 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
 
    procedure Read_Block
      (D : in out Arithmetic_Decoder; Category : Block_Category; Field : Boolean; Block : out Coefficient_Block;
-      Tall : Boolean := False)
+      Tall : Boolean := False; Part : Scan_Range := Whole_Scan)
    is
-      Size        : constant Positive := (if Tall then 8 else Sizes (Category));
+      --  The places that the block may use.
+      Low         : constant Natural :=
+        (case Sizes (Category) is
+            when 64     => 4 * Part.First,
+            when 15     => Integer'Max (0, Part.First - 1),
+            when others => Part.First);
+      High        : constant Natural :=
+        (if Tall then 7
+         else (case Sizes (Category) is
+                  when 64     => 4 * Part.Last + 3,
+                  when 15     => Part.Last - 1,
+                  when 4      => 3,
+                  when others => Part.Last));
       Significant : constant Context_Index := Significant_Base (Field) (Category);
       Last        : constant Context_Index := Last_Base (Field) (Category);
       Base        : constant Context_Index := Level_Base (Category);
@@ -359,7 +383,7 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
    begin
       --  The significance map (7.3.5.3.3).
       if Sizes (Category) = 64 then
-         for I in 0 .. Size - 2 loop
+         for I in Low .. High - 1 loop
             if Decision
                  (D, Significant + (if Field then Significant_Field_8x8 (I) else Significant_8x8 (I))) = 1
             then
@@ -372,7 +396,7 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
             end if;
          end loop;
       elsif Tall then
-         for I in 0 .. Size - 2 loop
+         for I in Low .. High - 1 loop
             --  Equation 9-22.
             if Decision (D, Significant + Natural'Min (I / 2, 2)) = 1 then
                Count := Count + 1;
@@ -384,7 +408,7 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
             end if;
          end loop;
       else
-         for I in 0 .. Size - 2 loop
+         for I in Low .. High - 1 loop
             if Decision (D, Significant + I) = 1 then
                Count := Count + 1;
                Block.Positions (Count) := I;
@@ -397,7 +421,7 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
       end if;
       if not Ended then
          Count := Count + 1;
-         Block.Positions (Count) := Size - 1;
+         Block.Positions (Count) := High;
       end if;
       Block.Count := Count;
 
@@ -436,13 +460,74 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
    ---------------------------------------------------------------------------------------------------------------
    --  CAVLC.
 
+   --  Table F-10: the pairs of a coeff_token's total and its trailing ones by coeffTokenIdx, for nC of 0 and 1, of 2
+   --  and 3, and of 4 to 7.
+   type Token_Pair is record
+      Total    : Coefficient_Total;
+      Trailing : Natural range 0 .. 3;
+   end record;
+   subtype Token_Number is Natural range 0 .. 61;
+   type Token_Order is array (Token_Number) of Token_Pair;
+   type Token_Orders is array (Natural range 0 .. 2) of Token_Order;
+   Orders : constant Token_Orders :=
+    [0 =>
+       [(0, 0), (1, 1), (2, 2), (3, 3), (1, 0), (2, 1), (4, 3), (3, 2), (5, 3), (2, 0), (3, 1), (4, 2), (6, 3),
+        (3, 0), (4, 1), (5, 2), (7, 3), (4, 0), (5, 1), (6, 2), (8, 3), (5, 0), (6, 1), (7, 2), (9, 3), (6, 0),
+        (7, 1), (8, 2), (10, 3), (7, 0), (8, 1), (9, 2), (8, 0), (9, 0), (9, 1), (10, 2), (11, 3), (10, 0), (10, 1),
+        (11, 2), (12, 3), (11, 0), (11, 1), (12, 2), (13, 3), (12, 0), (12, 1), (13, 2), (14, 3), (13, 1), (13, 0),
+        (14, 1), (14, 2), (15, 3), (14, 0), (15, 1), (15, 2), (16, 3), (15, 0), (16, 1), (16, 2), (16, 0)],
+     1 =>
+       [(0, 0), (1, 1), (2, 2), (3, 3), (4, 3), (2, 1), (5, 3), (1, 0), (3, 1), (3, 2), (6, 3), (2, 0), (4, 1),
+        (4, 2), (7, 3), (3, 0), (5, 1), (5, 2), (8, 3), (4, 0), (6, 1), (6, 2), (5, 0), (6, 0), (7, 1), (7, 2),
+        (9, 3), (7, 0), (8, 1), (8, 2), (10, 3), (8, 0), (9, 1), (9, 2), (11, 3), (9, 0), (10, 1), (10, 2), (12, 3),
+        (10, 0), (11, 1), (11, 2), (11, 0), (12, 0), (12, 1), (12, 2), (13, 3), (13, 0), (13, 1), (13, 2), (14, 3),
+        (14, 0), (14, 2), (15, 3), (14, 1), (15, 0), (15, 1), (15, 2), (16, 3), (16, 0), (16, 1), (16, 2)],
+     2 =>
+       [(0, 0), (1, 1), (2, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (2, 1), (3, 2), (8, 3), (3, 1), (4, 2),
+        (4, 1), (5, 2), (5, 1), (1, 0), (6, 1), (6, 2), (9, 3), (2, 0), (7, 1), (7, 2), (3, 0), (4, 0), (8, 1),
+        (8, 2), (10, 3), (5, 0), (9, 2), (6, 0), (7, 0), (8, 0), (9, 1), (10, 2), (11, 3), (9, 0), (10, 1), (11, 2),
+        (12, 3), (10, 0), (11, 1), (12, 2), (13, 3), (11, 0), (12, 1), (13, 2), (12, 0), (13, 1), (13, 0), (14, 1),
+        (14, 2), (14, 3), (14, 0), (15, 1), (15, 2), (15, 3), (15, 0), (16, 1), (16, 2), (16, 3), (16, 0)]];
+
+   --  What a coeff_token stands for in a block that has Span coefficients of 16 (F.9.2.1): the codes are given to the
+   --  pairs that such a block may have, in their order. Found is False when there are not as many.
+   procedure Renumber (Item : in out Token_Pair; Context, Span : Natural; Found : out Boolean) is
+      Order : Token_Order renames Orders (if Context < 2 then 0 elsif Context < 4 then 1 else 2);
+      Left  : Natural := 0;
+   begin
+      Found := False;
+      for K in Token_Number loop
+         if Order (K) = Item then
+            Left := K;
+         end if;
+      end loop;
+      for Pair of Order loop
+         if Pair.Total <= Span and then Pair.Trailing < Natural'Min (4, Span + 1) then
+            if Left = 0 then
+               Item := Pair;
+               Found := True;
+               return;
+            end if;
+            Left := Left - 1;
+         end if;
+      end loop;
+   end Renumber;
+
    procedure Read_Block
      (Source  : in out AVC_Syntax.Bit_Source;
       Size    : Positive;
       Context : Natural;
-      Block   : out Coefficient_Block)
+      Block   : out Coefficient_Block;
+      Part    : Scan_Range := Whole_Scan)
    is
       use AVC_Syntax;
+      --  The place of the first coefficient, their number, and how many of a table for total_zeros they lack.
+      Low         : constant Natural :=
+        (if Part.First = 0 then 0 elsif Size = 15 then Part.First - 1 else Part.First);
+      Space       : constant Positive :=
+        (if Part = Whole_Scan then Size elsif Size = 15 then Part.Last - 1 - Low + 1 else Part.Last - Low + 1);
+      Table_Size  : constant Positive := (if Space <= 4 then 4 elsif Space <= 8 then 8 else 16);
+      Lacking     : constant Natural := (if Space = 15 then 0 else Table_Size - Space);
       Bits        : Unsigned_32 := Peek (Source);
       Total       : Coefficient_Total;
       Trailing    : Natural range 0 .. 3;
@@ -453,7 +538,7 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
       Block.Count := 0;
 
       --  coeff_token (9.2.1).
-      if Size > 4 and then Context >= 8 then
+      if Size > 4 and then Context >= 8 and then Part = Whole_Scan then
          declare
             Code : constant Natural := Natural (Shift_Right (Bits, 26));
          begin
@@ -498,9 +583,22 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
             end;
          end;
       end if;
+      if Part /= Whole_Scan and then not Source.Failed then
+         declare
+            Pair  : Token_Pair := (Total, Trailing);
+            Found : Boolean;
+         begin
+            Renumber (Pair, Natural'Min (7, Context), Part.Last - Part.First + 1, Found);
+            Total := Pair.Total;
+            Trailing := Pair.Trailing;
+            if not Found then
+               Source.Failed := True;
+            end if;
+         end;
+      end if;
       if Total = 0 or else Source.Failed then
          return;
-      elsif Total > Size then
+      elsif Total > Space then
          Source.Failed := True;
          return;
       end if;
@@ -547,17 +645,17 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
       end loop;
 
       --  Runs of zeros (9.2.3).
-      if Total = Size then
+      if Total = Space then
          Zeros_Left := 0;
       else
          Bits := Peek (Source);
          declare
             Code : constant Short_Symbol :=
-              (if Size = 4 then Chroma_Zeros_Codes (Total, Natural (Shift_Right (Bits, 29)))
-               elsif Size = 8 then Tall_Zeros_Codes (Total, Natural (Shift_Right (Bits, 27)))
-               else Zeros_Codes (Total, Natural (Shift_Right (Bits, 23))));
+              (if Table_Size = 4 then Chroma_Zeros_Codes (Total + Lacking, Natural (Shift_Right (Bits, 29)))
+               elsif Table_Size = 8 then Tall_Zeros_Codes (Total + Lacking, Natural (Shift_Right (Bits, 27)))
+               else Zeros_Codes (Total + Lacking, Natural (Shift_Right (Bits, 23))));
          begin
-            if Code.Bits = 0 or else Code.Value + Total > Size then
+            if Code.Bits = 0 or else Code.Value + Total > Space then
                Source.Failed := True;
                return;
             end if;
@@ -565,7 +663,7 @@ package body Videolib.Internal.Codecs.AVC_Entropy is
             Zeros_Left := Code.Value;
          end;
       end if;
-      Position := Zeros_Left + Total - 1;
+      Position := Low + Zeros_Left + Total - 1;
       for I in reverse 1 .. Total loop
          Block.Positions (I) := Position;
          if I > 1 and then Zeros_Left > 0 then

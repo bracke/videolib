@@ -9,6 +9,7 @@ with Project_Tools.Lanes;
 with Project_Tools.Processes;
 with Videolib_Checks;
 with Videolib_Fixtures.External;
+with Videolib_Fixtures.Layers;
 with Videolib_Tool_Support;
 
 --  The videolib quality gate. Run from anywhere inside the repository:
@@ -39,7 +40,7 @@ procedure Check_All is
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
    Completed : constant String :=
      "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M13 M14 M15 M16 M17 M18 M22 M23 M24 M25 M26 M27 M28 M29 M30"
-     & " M31 M32 M33 M34 M35 M36 M37 M38";
+     & " M31 M32 M33 M34 M35 M36 M37 M38 M39";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks; M14 and
    --  M23 to M39 follow it too, see docs/ROADMAP.md).
@@ -482,7 +483,7 @@ procedure Check_All is
    end Check_Dependencies;
 
    --  M1-04 and M18-04: mutated inputs never raise and stay within the fuzz limits, with and without decoding
-   --  workers; the five fuzz lanes run side by side.
+   --  workers; the fuzz lanes run side by side.
    --  M18-04: the optimizations keep every check: the library project compiles every mode with assertions,
    --  overflow and validity checks and nothing suppresses them, and the parallel paths are exercised again.
    procedure Check_Optimizations is
@@ -524,7 +525,12 @@ procedure Check_All is
           Lane ("M30-03 production format fuzz: mutated ProRes and MXF files never raise", Tool ("fuzz_video"),
                 [A ("--iterations"), A ((if Release then "100" else "10")), A ("--production"),
                  A (Root & "/tests/fixtures/external/" & Videolib_Fixtures.External.Studio_Directory)],
-                Stamp => "fuzz-production")],
+                Stamp => "fuzz-production"),
+          Lane ("M39-03 fuzz with all views: mutated H.264 streams with views and layers never raise",
+                Tool ("fuzz_video"),
+                [A ("--iterations"), A ((if Release then "400" else "40")), A ("--layers"),
+                 A (Root & "/tests/fixtures/external/" & Videolib_Fixtures.Layers.Directory)],
+                Stamp => "fuzz-layers")],
          Print => Fuzz_Print);
    end Check_Optimizations;
 

@@ -117,7 +117,7 @@ A work budget is charged before work is done and is never charged zero for a ste
 | IVF frame walk | bytes read, as for every demultiplexer; the key-frame scan for seeking is bounded by `Max_Seek_Scan_Bytes` and `Max_Seek_Scan_Packets` |
 | VP8 frame | 384 per macroblock of each row decoded, 256 per macroblock of each row loop-filtered |
 | VP9 frame | 6144 per 64x64 superblock of each tile row decoded, 4096 per superblock of each row loop-filtered |
-| AVC picture | 768 per macroblock |
+| AVC picture | 768 per macroblock, in every view, and in every size and quality layer that is decoded |
 | Encoding a picture in H.264 | 256 per macroblock, and again once, twice or four times that by effort; 256 more each time a picture is encoded again for its bit rate |
 | Encoding a picture in VP8 | 512, 768 or 1280 per macroblock by effort; 512 more each time again |
 | Encoding a picture in VP9 | 4096 per 64x64 superblock, and again twice, four or eight times that by effort; 8192 more each time again |

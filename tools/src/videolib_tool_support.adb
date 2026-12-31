@@ -73,7 +73,8 @@ package body Videolib_Tool_Support is
       Frames   : out Natural;
       Status   : out Videolib.Status_Code;
       Exercise : Boolean := False;
-      Workers  : Positive := 1)
+      Workers  : Positive := 1;
+      Layers   : Videolib.Layers.Layer_Choice := (others => <>))
    is
       use type Videolib.Status_Code;
       use type Videolib.Track_Id;
@@ -128,7 +129,8 @@ package body Videolib_Tool_Support is
             Status := Videolib.Invalid_State;
             return;
          end if;
-         Videolib.Decoders.Configure (D, Track, Videolib.Readers.Container (R), Bounds, Status, Workers => Workers);
+         Videolib.Decoders.Configure
+           (D, Track, Videolib.Readers.Container (R), Bounds, Status, Workers => Workers, Layers => Layers);
       end;
       if Status /= Videolib.Ok then
          return;

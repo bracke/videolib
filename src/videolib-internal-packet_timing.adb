@@ -128,7 +128,7 @@ package body Videolib.Internal.Packet_Timing is
                Ignored_Id   : Natural;
                Ignored_Good : Boolean;
             begin
-               if Unit (Unit'First) mod 32 = 7 then
+               if Unit (Unit'First) mod 32 in 7 | 15 then
                   AVC_Pictures.Read_Sequence_Set (Item.Sets.all, Unit, Ignored_Id, Ignored_Good);
                elsif Unit (Unit'First) mod 32 = 8 then
                   AVC_Pictures.Read_Picture_Set (Item.Sets.all, Unit, Ignored_Good);
@@ -158,25 +158,97 @@ package body Videolib.Internal.Packet_Timing is
       end if;
    end Start;
 
+   --  The order count of clause 8.2.1.2, for pic_order_cnt_type 1. Where stays Unclear with offsets that no stream
+   --  needs.
+   procedure Count_By_Frames
+     (Item  : in out Sequencer;
+      Set   : AVC_Pictures.Sequence_Set;
+      Slice : AVC_Pictures.Slice_Start;
+      Order : in out Tick;
+      Where : in out Position)
+   is
+      Most  : constant := 2 ** 20;
+      Frame : constant Tick := Tick (Slice.Frame);
+      Place : Tick := 0;
+      Cycle : Tick := 0;
+      Count : Tick := 0;
+
+      function Fits (Value : Integer) return Boolean is (Value in -Most .. Most);
+   begin
+      if not Fits (Set.Order_Between) or else not Fits (Set.Order_Below) or else not Fits (Slice.Order_0)
+        or else not Fits (Slice.Order_1)
+        or else (for some I in 1 .. Set.Order_Count => not Fits (Set.Order_Offsets (I)))
+      then
+         return;
+      end if;
+      --  Above is FrameNumOffset here, and Low the frame_num of the picture before.
+      if Frame < Item.Low then
+         Item.Above := Item.Above + 2 ** Set.Frame_Bits;
+      end if;
+      Item.Low := Frame;
+      if Set.Order_Count > 0 then
+         Place := Tick'Max (0, Item.Above + Frame - Boolean'Pos (Slice.Reference = 0));
+      end if;
+      if Place > 0 then
+         for I in 1 .. Set.Order_Count loop
+            Cycle := Cycle + Tick (Set.Order_Offsets (I));
+         end loop;
+         Count := (Place - 1) / Tick (Set.Order_Count) * Cycle;
+         for I in 1 .. 1 + Natural ((Place - 1) mod Tick (Set.Order_Count)) loop
+            Count := Count + Tick (Set.Order_Offsets (I));
+         end loop;
+      end if;
+      if Slice.Reference = 0 then
+         Count := Count + Tick (Set.Order_Between);
+      end if;
+      Count := Count + Tick (Slice.Order_0);
+      if Slice.Bottom then
+         Count := Count + Tick (Set.Order_Below);
+      elsif not Slice.Field then
+         Count := Count + Tick (Integer'Min (0, Set.Order_Below + Slice.Order_1));
+      end if;
+      Order := Item.Period + 2 ** 20 + Count;
+      Item.Highest := Tick'Max (Item.Highest, Order);
+      Where := Ordered;
+   end Count_By_Frames;
+
    --  Where an H.264 picture lies: its order counted from the last one that everything starts anew at.
    procedure Order_AVC (Item : in out Sequencer; Data : Byte_Array; Order : out Tick; Where : out Position) is
-      Slice : AVC_Pictures.Slice_Start;
+      Slice    : AVC_Pictures.Slice_Start;
+      Rank     : Natural := 0;       --  the layer that Slice is of
+      Restarts : Boolean := False;   --  memory_management_control_operation 5: pictures after it count from 0 again
 
       procedure Look (Unit : Byte_Array) is
          Kind         : constant Byte := Unit (Unit'First) mod 32;
          Ignored_Id   : Natural;
          Ignored_Good : Boolean;
       begin
-         if Slice.Known then
+         --  The layers of scalable video count on their own, and only the highest one has all pictures.
+         if AVC_Pictures.Is_Layer_Slice (Unit) then
+            if AVC_Pictures.Layer_Of (Unit) mod 16 = 0 and then AVC_Pictures.Layer_Of (Unit) > Rank then
+               declare
+                  Upper : constant AVC_Pictures.Slice_Start := AVC_Pictures.Read_Layer_Slice (Item.Sets.all, Unit);
+               begin
+                  if Upper.Known and then Item.Sets.Subsets (Item.Sets.Pictures (Upper.Set).Sequence).Order_Type /= 1
+                  then
+                     Slice := Upper;
+                     Rank := AVC_Pictures.Layer_Of (Unit);
+                     Restarts := AVC_Pictures.Restarts_Order (Item.Sets.all, Unit);
+                  end if;
+               end;
+            end if;
+            return;
+         elsif Slice.Known then
             return;
          end if;
          case Kind is
-            when 7 =>
+            when 7 | 15 =>
                AVC_Pictures.Read_Sequence_Set (Item.Sets.all, Unit, Ignored_Id, Ignored_Good);
             when 8 =>
                AVC_Pictures.Read_Picture_Set (Item.Sets.all, Unit, Ignored_Good);
             when 1 | 2 | 5 =>
                Slice := AVC_Pictures.Read_Slice (Item.Sets.all, Unit);
+               Restarts := AVC_Pictures.Restarts_Order (Item.Sets.all, Unit);
             when others =>
                null;
          end case;
@@ -197,9 +269,14 @@ package body Videolib.Internal.Packet_Timing is
          Item.Period := Item.Highest + 1;
          Item.Above := 0;
          Item.Low := 0;
+      elsif Restarts then
+         --  Every picture before it is shown first.
+         Item.Period := Item.Highest + 1;
       end if;
       declare
-         Kind : constant Natural := Item.Sets.Sequences (Item.Sets.Pictures (Slice.Set).Sequence).Order_Type;
+         Set  : constant Natural := Item.Sets.Pictures (Slice.Set).Sequence;
+         Kind : constant Natural :=
+           (if Rank > 0 then Item.Sets.Subsets (Set).Order_Type else Item.Sets.Sequences (Set).Order_Type);
       begin
          if Kind = 2 then
             Order := Item.Highest + 1;
@@ -207,6 +284,13 @@ package body Videolib.Internal.Packet_Timing is
             Where := Ordered;
             return;
          elsif Kind = 1 then
+            Count_By_Frames (Item, Item.Sets.Sequences (Item.Sets.Pictures (Slice.Set).Sequence), Slice, Order, Where);
+            if Restarts then
+               Order := Item.Period + 2 ** 20;
+               Item.Highest := Order;
+               Item.Above := 0;
+               Item.Low := 0;
+            end if;
             return;
          end if;
       end;
@@ -216,7 +300,13 @@ package body Videolib.Internal.Packet_Timing is
       Upper := (if Low < Item.Low and then Item.Low - Low >= Span / 2 then Item.Above + Span
                 elsif Low > Item.Low and then Low - Item.Low > Span / 2 then Item.Above - Span
                 else Item.Above);
-      if Slice.Reference > 0 then
+      if Restarts then
+         --  What is left of its count (8.2.1).
+         Upper := 0;
+         Low := Tick (Integer'Max (-Slice.Order_Bottom, 0));
+         Item.Above := 0;
+         Item.Low := (if Slice.Bottom then 0 else Low);
+      elsif Slice.Reference > 0 then
          Item.Above := Upper;
          Item.Low := Low;
       end if;

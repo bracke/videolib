@@ -81,7 +81,8 @@ package body Videolib.Decoders is
       Status    : out Status_Code;
       Token     : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
       Workers   : Positive := 4;
-      Card      : Videolib.Cards.Card_Use := Videolib.Cards.Off)
+      Card      : Videolib.Cards.Card_Use := Videolib.Cards.Off;
+      Layers    : Videolib.Layers.Layer_Choice := (others => <>))
    is
       use type Videolib.Cards.Card_Use;
       use type Videolib.Tracks.Track_Kind;
@@ -114,7 +115,8 @@ package body Videolib.Decoders is
                    Container   => Container,
                    Pool        => null,
                    Card        => Card,
-                   On_Card     => False);
+                   On_Card     => False,
+                   Layers      => Layers);
       if Card /= Videolib.Cards.Off and then not Item.Codec.Uses_Card then
          Videolib.Diagnostics.Add
            (Item.Env.Diagnostics, Videolib.Diagnostics.Codec_Card_Not_Used,

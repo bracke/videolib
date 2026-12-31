@@ -169,7 +169,8 @@ package body Videolib.Capabilities is
               & " and interlaced, 8 to 14 bits, gray, 4:2:0, 4:2:2 and 4:4:4 (YCbCr or RGB, also with planes coded"
               & " apart), lossless coding; CAVLC and CABAC, I, P, B, SP and SI slices,"
               & " slice groups, data partitions, weighted and direct prediction, 8x8 transform and scaling matrices,"
-              & " long-term references,"
+              & " long-term references, all views of the Multiview High and Stereo High profiles, all layers of the"
+              & " Scalable Baseline and Scalable High profiles,"
               & " frame reordering, deblocking; avcC, length-prefixed and Annex B; Gray, YUV420,"
               & " YUV422 and YUV444 of 8 or 16 bits, cropped as signalled",
             when MPEG1_Video =>

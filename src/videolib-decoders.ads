@@ -1,6 +1,7 @@
 with Videolib.Cards;
 with Videolib.Diagnostics;
 with Videolib.Frames;
+with Videolib.Layers;
 with Videolib.Limits;
 with Videolib.Packets;
 with Videolib.Tracks;
@@ -80,6 +81,7 @@ package Videolib.Decoders is
    --  @param Card Whether to decode on the graphics card. With Prefer the diagnostics tell why it is not used, and with
    --  Require the status is then Unsupported_Feature or, where the memory limit is the reason, Over_Limit. What only
    --  shows in the stream is refused there.
+   --  @param Layers What to decode of video that holds more than one version of its pictures.
    procedure Configure
      (Item      : in out Decoder;
       Track     : Videolib.Tracks.Track_Info;
@@ -88,7 +90,8 @@ package Videolib.Decoders is
       Status    : out Status_Code;
       Token     : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
       Workers   : Positive := 4;
-      Card      : Videolib.Cards.Card_Use := Videolib.Cards.Off);
+      Card      : Videolib.Cards.Card_Use := Videolib.Cards.Off;
+      Layers    : Videolib.Layers.Layer_Choice := (others => <>));
 
    --  Whether the graphics card decodes the video at the moment. With Card => Prefer that shows once the first picture
    --  was submitted, and may change where the stream changes or the card fails.

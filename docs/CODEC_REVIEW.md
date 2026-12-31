@@ -18,6 +18,9 @@ secondary sources that have not been checked against the patent owners' lists.
 | Test data | The conformance streams are fetched at test time and never redistributed (TESTING.md). The four committed samples are this project's own pictures, encoded offline |
 | Owner's approval for distribution | **Open** |
 
+The decoding of several views and of layers (M39) was written from Annexes F and G of the same Recommendation. Patents on these
+extensions are younger than those on the base profiles; when they end was not reviewed.
+
 The encoder (M37) was written from the same Recommendation. It uses no tool that the decoder does not: CABAC, B pictures and
 8x8 transforms, which the Main and High profiles add to Baseline. The terms of encoders have been others than those of decoders: the
 pool's licence counted encoded streams that are sold as well as programs. Methods of deciding what to encode (motion search,

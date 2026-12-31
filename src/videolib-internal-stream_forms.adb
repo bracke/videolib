@@ -77,6 +77,9 @@ package body Videolib.Internal.Stream_Forms is
    Filler    : constant := 12;
    Extension : constant := 13;
 
+   --  Sequence parameter sets of other views and of the layers of scalable video.
+   Subset_SPS : constant := 15;
+
    --  Go through the units of a packet that has lengths of Size bytes, or start codes when Size is 0.
    procedure For_Units
      (Data    : Byte_Array;
@@ -120,12 +123,29 @@ package body Videolib.Internal.Stream_Forms is
       end loop;
    end For_Units;
 
-   --  Go through the parameter sets of an avcC record.
+   function Views_Setup (Setup : Byte_Array) return Byte_Offset is
+   begin
+      for P in Setup'First + 7 .. Setup'Last - 14 loop
+         if Setup (P + 4) in 16#6D# | 16#73#
+           and then Ada.Streams."=" (Setup (P + 5 .. P + 8), [16#76#, 16#63#, 16#43#, 1])
+           and then Setup (P) = 0 and then Setup (P + 1) = 0
+           and then 256 * Byte_Offset (Setup (P + 2)) + Byte_Offset (Setup (P + 3)) = Setup'Last - P + 1
+         then
+            return P;
+         end if;
+      end loop;
+      return Setup'Last + 1;
+   end Views_Setup;
+
+   --  Go through the parameter sets of an avcC record, and of the other views' record behind it.
    procedure For_Sets
      (Setup : Byte_Array; Process : not null access procedure (Unit : Byte_Array); Good : out Boolean)
    is
       P     : Byte_Offset := Setup'First + 5;
       Count : Natural;
+
+      --  Whether the setup of other views stands at P, in its box.
+      function At_Views return Boolean is (P <= Setup'Last and then P = Views_Setup (Setup));
 
       procedure Take is
          Length : Byte_Offset;
@@ -158,24 +178,73 @@ package body Videolib.Internal.Stream_Forms is
          P := P + 1;
          Take;
          --  High profiles: four bytes, then the extensions of sequence parameter sets.
-         if Good and then P + 3 <= Setup'Last then
+         if Good and then P + 3 <= Setup'Last and then not At_Views then
             Count := Natural (Setup (P + 3));
             P := P + 4;
             Take;
+         end if;
+         if Good and then At_Views then
+            Count := Natural (Setup (P + 13) mod 128);
+            P := P + 14;
+            Take;
+            if Good and then P <= Setup'Last then
+               Count := Natural (Setup (P));
+               P := P + 1;
+               Take;
+            end if;
          end if;
       else
          Good := False;
       end if;
    end For_Sets;
 
-   --  Make an avcC record of the parameter sets in Data, which has start codes.
+   --  The exponential Golomb number at the place Index of those that follow the first Skipped bytes of a unit.
+   function Number_At (Unit : Byte_Array; Skipped : Byte_Offset; Index : Positive) return Natural is
+      At_Bit : Natural := 0;
+      Zeros  : Natural;
+      Value  : Natural := 0;
+
+      function Bit return Natural is
+         Place : constant Byte_Offset := Unit'First + Skipped + Byte_Offset (At_Bit / 8);
+      begin
+         if Place > Unit'Last then
+            return 1;
+         end if;
+         At_Bit := At_Bit + 1;
+         return Natural (Unit (Place) / 2 ** (7 - (At_Bit - 1) mod 8)) mod 2;
+      end Bit;
+   begin
+      for K in 1 .. Index loop
+         Zeros := 0;
+         while Zeros < 16 and then Bit = 0 loop
+            Zeros := Zeros + 1;
+         end loop;
+         Value := 0;
+         for Unused in 1 .. Zeros loop
+            Value := 2 * Value + Bit;
+         end loop;
+         Value := 2 ** Zeros - 1 + Value;
+      end loop;
+      return Value;
+   end Number_At;
+
+   --  Make an avcC record of the parameter sets in Data, which has start codes. The sets that only the other views
+   --  of multiview video, or the higher layers of scalable video, need follow in an mvcC or svcC box.
    procedure Make_Record (Data : Byte_Array; Result : in out Byte_Lists.Byte_List; Good : out Boolean) is
-      Sets       : array (1 .. 3) of Byte_Lists.Byte_List;
-      Counts     : array (1 .. 3) of Natural := [others => 0];
+      --  Sequence and picture parameter sets, extensions; then those of the other views: sequence, picture.
+      Sets       : array (1 .. 5) of Byte_Lists.Byte_List;
+      Counts     : array (1 .. 5) of Natural := [others => 0];
+      type Id_Set is array (Natural range 0 .. 31) of Boolean;
+      Base_Ids   : Id_Set := [others => False];
+      View_Ids   : Id_Set := [others => False];
+      View_Head  : Byte_Array (1 .. 3) := [others => 0];
       Head       : Byte_Array (1 .. 3) := [others => 0];
       Chroma     : Unsigned_64 := 1;
       Luma_Bits  : Unsigned_64 := 0;
       Other_Bits : Unsigned_64 := 0;
+
+      --  Whether the further sets are of scalable video.
+      function Scaled return Boolean is (View_Head (1) in 83 | 86);
 
       --  chroma_format_idc and the depths stand at the start of the sequence parameter sets of the high profiles.
       procedure Read_Depths (Unit : Byte_Array) is
@@ -217,13 +286,24 @@ package body Videolib.Internal.Stream_Forms is
       end Read_Depths;
 
       procedure Take (Unit : Byte_Array) is
+         --  The sequence parameter set that a picture parameter set belongs to, or its own number.
+         Set   : constant Natural :=
+           (case Kind_Of (Unit) is
+               when SPS | Subset_SPS => Number_At (Unit, 4, 1) mod 32,
+               when PPS              => Number_At (Unit, 1, 2) mod 32,
+               when others           => 0);
          Which : constant Natural :=
-           (case Kind_Of (Unit) is when SPS => 1, when PPS => 2, when Extension => 3, when others => 0);
+           (case Kind_Of (Unit) is
+               when SPS        => 1,
+               when PPS        => (if View_Ids (Set) and then not Base_Ids (Set) then 5 else 2),
+               when Extension  => 3,
+               when Subset_SPS => 4,
+               when others     => 0);
          Again : Boolean := False;
          P     : Byte_Offset := 1;
       begin
-         if Which = 0 or else Unit'Length > 65_535 or else (Which = 1 and then Unit'Length < 4)
-           or else Counts (Which) >= (if Which = 1 then 31 else 255)
+         if Which = 0 or else Unit'Length > 65_535 or else (Which in 1 | 4 and then Unit'Length < 5)
+           or else Counts (Which) >= (if Which in 1 | 4 then 31 else 255)
          then
             return;
          end if;
@@ -245,6 +325,14 @@ package body Videolib.Internal.Stream_Forms is
             Head := Unit (Unit'First + 1 .. Unit'First + 3);
             if Head (1) not in 66 | 77 | 88 then
                Read_Depths (Unit);
+            end if;
+         end if;
+         if Which = 1 then
+            Base_Ids (Set) := True;
+         elsif Which = 4 then
+            View_Ids (Set) := True;
+            if Counts (4) = 0 then
+               View_Head := Unit (Unit'First + 1 .. Unit'First + 3);
             end if;
          end if;
          Counts (Which) := Counts (Which) + 1;
@@ -271,6 +359,19 @@ package body Videolib.Internal.Stream_Forms is
          Result.Add_BE (16#F8# + Other_Bits mod 8, 1);
          Result.Add_BE (Unsigned_64 (Counts (3)), 1);
          Result.Add_List (Sets (3));
+      end if;
+      if Counts (4) > 0 and then View_Head (1) in 118 | 128 | 83 | 86 then
+         --  An MVCDecoderConfigurationRecord or an SVCDecoderConfigurationRecord (ISO/IEC 14496-15): everything is
+         --  there.
+         Result.Add_BE (Unsigned_64 (8 + 6 + Sets (4).Length + 1 + Sets (5).Length), 4);
+         Result.Add ([(if Scaled then 16#73# else 16#6D#), 16#76#, 16#63#, 16#43#]);
+         Result.Add_BE (1, 1);
+         Result.Add (View_Head);
+         Result.Add_BE ((if Scaled then 16#FF# else 16#BF#), 1);
+         Result.Add_BE (Unsigned_64 (Counts (4)), 1);
+         Result.Add_List (Sets (4));
+         Result.Add_BE (Unsigned_64 (Counts (5)), 1);
+         Result.Add_List (Sets (5));
       end if;
    end Make_Record;
 
@@ -539,17 +640,23 @@ package body Videolib.Internal.Stream_Forms is
    end Has_Set;
 
    procedure With_Lengths
-     (Item : Form; Data : Byte_Array; Result : in out Byte_Lists.Byte_List; Status : out Status_Code)
+     (Item   : in out Form;
+      Data   : Byte_Array;
+      Result : in out Byte_Lists.Byte_List;
+      Status : out Status_Code)
    is
       Good : Boolean;
 
       procedure Take (Unit : Byte_Array) is
          Kind : constant Natural := Kind_Of (Unit);
       begin
-         if Kind in Delimiter | Filler
-           or else (Kind in SPS | PPS | Extension and then Has_Set (Item, Unit))
-         then
+         if Kind in Delimiter | Filler then
             return;
+         elsif Kind in SPS | PPS | Extension | Subset_SPS and then not Item.Varied then
+            if Has_Set (Item, Unit) then
+               return;
+            end if;
+            Item.Varied := True;
          end if;
          Result.Add_BE (Unit'Length, 4);
          Result.Add (Unit);

@@ -56,6 +56,7 @@ HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what 
   segmentation, loop filter, tiles and size changes, bit-exact on libvpx's 315 test vectors.
 - Shows HDR video (PQ and HLG) on ordinary screens by tone mapping, also in thumbnails, and renders it with 16 bits a
   channel for programs with an HDR output.
+- Decodes both views of 3D H.264 (Multiview High, Stereo High) when asked, and every layer of scalable H.264 (`Videolib.Layers`).
 - Decodes progressive and interlaced AVC (H.264), 8 to 14 bits, gray, 4:2:0, 4:2:2, 4:4:4 or RGB, also lossless, of
   the Baseline, Main, Extended and High profiles up to High 4:4:4 from MP4, QuickTime, Matroska
   and AVI, bit-exact on 187 ITU-T conformance streams. Interlaced frames keep both fields; `Videolib.Filters` deinterlaces them, players and thumbnails by default.

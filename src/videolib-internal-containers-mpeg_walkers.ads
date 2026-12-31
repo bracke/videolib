@@ -1,3 +1,4 @@
+private with Ada.Containers.Doubly_Linked_Lists;
 with Ada.Containers.Vectors;
 with Ada.Streams;
 with Interfaces;
@@ -76,6 +77,7 @@ package Videolib.Internal.Containers.MPEG_Walkers is
    --  @field Left_Out Packets with this stream_id_extension do not belong to it; 0 for none.
    --  @field Language ISO 639-2 code, or blanks.
    --  @field Scrambled Whether scrambled packets were seen.
+   --  @field Joins Whether it adds to the pictures of the first H.264 stream of its program.
    --  @field Setup The configuration that its first pictures told.
    type Stream_Info is record
       Owner       : Positive := 1;
@@ -87,6 +89,7 @@ package Videolib.Internal.Containers.MPEG_Walkers is
       Form        : MPEG_Units.Stream_Form := MPEG_Units.Whole_Packets;
       Form_Known  : Boolean := True;
       Extension   : Natural := 0;
+      Joins       : Boolean := False;
       Left_Out    : Natural := 0;
       Language    : String (1 .. 3) := "   ";
       Scrambled   : Boolean := False;
@@ -219,6 +222,9 @@ private
 
    Head_Bytes : constant := 320;
 
+   --  Pictures and what another stream adds to them, until both are there.
+   package Unit_Lists is new Ada.Containers.Doubly_Linked_Lists (MPEG_Units.Unit, MPEG_Units."=");
+
    type Stream_State is limited record
       Cut        : MPEG_Units.Cutter;
       Started    : Boolean := False;       --  the cutter is
@@ -231,6 +237,7 @@ private
       Head_Fill  : Natural := 0;
       Latest     : Videolib.Timestamps.Timestamp;
       Left       : Long_Long_Integer := -1;  --  bytes of it still to come, -1 if it does not say
+      Units      : Unit_Lists.List;        --  that wait for others
    end record;
    type State_Access is access Stream_State;
 

@@ -364,7 +364,12 @@ package body Videolib.Testing.Test_RTSP is
       Check ((Main with delta Leave_After => 60), Io_Error, "a server that leaves");
       Check ((Main with delta Code => 404), Unreadable, "nothing there");
       Check ((Main with delta Code => 503), Io_Error, "a server with trouble");
-      Check ((Main with delta Code => 302, Location => +"rtsp://127.0.0.1:1/x"), Io_Error, "leading to nowhere");
+      declare
+         --  Windows tries a refused connection again for two seconds, longer than Quick waits.
+         S : constant Status_Code := Outcome ((Main with delta Code => 302, Location => +"rtsp://127.0.0.1:1/x"));
+      begin
+         Assert (S in Io_Error | Timed_Out, "leading to nowhere gives " & S'Image);
+      end;
       Check ((Main with delta Code => 302, Location => +"rtsp://elsewhere.example/x"), Invalid_Argument,
              "leading to a forbidden host");
       Check ((Main with delta Code => 302, Location => +"http://127.0.0.1/x"), Invalid_Argument,

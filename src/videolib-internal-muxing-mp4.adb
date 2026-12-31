@@ -441,6 +441,7 @@ package body Videolib.Internal.Muxing.MP4 is
       Setup : constant Byte_Array := Form.Setup.Data;
       Mark  : Byte_Offset;
       Deep  : Byte_Offset;
+      Views : Byte_Offset;
    begin
       List.Open_Box (Entry_Name (Track, Quick_Time), Mark);
       List.Add_Zeros (6);
@@ -461,8 +462,15 @@ package body Videolib.Internal.Muxing.MP4 is
             List.Open_Box ("avcC", Deep);
             List.Add (Setup (1 .. 4));
             List.Add_BE (Unsigned_64 (Setup (5) or 3), 1);
-            List.Add (Setup (6 .. Setup'Last));
+            Views := Stream_Forms.Views_Setup (Setup);
+            List.Add (Setup (6 .. Views - 1));
             List.Close_Box (Deep);
+            if Views + 12 <= Setup'Last then
+               --  The setup of the other views or higher layers, in a box of its own.
+               List.Add (Setup (Views .. Views + 11));
+               List.Add_BE (Unsigned_64 (Setup (Views + 12) or 3), 1);
+               List.Add (Setup (Views + 13 .. Setup'Last));
+            end if;
          when HEVC =>
             Add_Box (List, "hvcC", Setup);
          when AV1 =>

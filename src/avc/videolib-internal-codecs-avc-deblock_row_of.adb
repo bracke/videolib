@@ -41,10 +41,25 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Colour : Plane_Index; Row, First,
       function Apart (List_P, List_Q : List_Id) return Boolean is
         (abs (Integer (M_P.Vectors (List_P, P).X) - Integer (M_Q.Vectors (List_Q, Q).X)) >= 4
          or else abs (Integer (M_P.Vectors (List_P, P).Y) - Integer (M_Q.Vectors (List_Q, Q).Y)) >= Limit_Y);
+
+      Based_P : constant Boolean := MBs (Before).Based;
+      Based_Q : constant Boolean := MBs (Behind).Based;
    begin
-      if MBs (Before).Kind /= Inter or else MBs (Behind).Kind /= Inter or else MBs (Before).SP or else MBs (Behind).SP
+      if Codec.Layer /= null and then Codec.Layer.Between and then MBs (Before).Kind = Inter
+        and then not Based_P
+      then
+         return 0;
+      elsif MBs (Before).Kind /= Inter or else MBs (Behind).Kind /= Inter or else MBs (Before).SP
+        or else MBs (Behind).SP
       then
          return Intra;
+      elsif Based_P or else Based_Q then
+         --  F.8.7.4.3.
+         return
+           (if not Codec.Layer.Resized then Intra
+            elsif Based_P and then Based_Q then Boolean'Pos (Set (Before, P) or else Set (Behind, Q))
+            else 1 + Boolean'Pos ((if Based_P then Shift_Right (MBs (Behind).Residual, Q)
+                                   else Shift_Right (MBs (Before).Residual, P)) mod 2 = 1));
       elsif Set (Before, P) or else Set (Behind, Q) then
          return 2;
       elsif Mixed then
@@ -143,7 +158,7 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Colour : Plane_Index; Row, First,
       if S = [0, 0, 0, 0] then
          return;
       end if;
-      for P in 0 .. Last_Plane loop
+      for P in 0 .. (if Here.Filter > 3 then 0 else Last_Plane) loop
          --  Chroma of 4:2:0 has edges at 0 and 4, with the strengths of luma edges 0 and 2; that of 4:2:2 has
          --  horizontal edges at 0, 4, 8 and 12 with those of the luma edges there.
          if (if As_Luma (P) then Edge mod 2 = 0 or else not Here.Transform_8x8
@@ -177,7 +192,7 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Colour : Plane_Index; Row, First,
       function In_Pair (Line, Height : Natural) return Natural is
         (if Here.Field then 2 * Line + Parity else Height * Parity + Line);
    begin
-      for P in 0 .. Last_Plane loop
+      for P in 0 .. (if Here.Filter > 3 then 0 else Last_Plane) loop
          declare
             Depth  : constant Positive := Depth_Of (P);
             Height : constant Positive := (if As_Luma (P) then 16 else 16 / Down);
@@ -200,7 +215,7 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Colour : Plane_Index; Row, First,
                   Alpha   : constant Natural := AVC_Tables.Alpha (Index_A) * 2 ** (Depth - 8);
                   Beta    : constant Natural := AVC_Tables.Beta (Bounded (Mean + Here.Beta_Offset)) * 2 ** (Depth - 8);
                begin
-                  if Alpha > 0 and then Beta > 0 then
+                  if Alpha > 0 and then Beta > 0 and then Force > 0 then
                      Filter_Edge (Data_Of (Pic.Planes (Colour + P)).all, Start + Line * Across_Lines, 1,
                                   Across_Lines, 1, As_Luma (P), Force, Alpha, Beta,
                                   (if Force = 4 then 0 else AVC_Tables.Clip_Limit (Force, Index_A) * 2 ** (Depth - 8)),
@@ -224,24 +239,34 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Colour : Plane_Index; Row, First,
                else Address - Width)
          else Address - Width);
       Edge  : Natural;
+
+      --  Of all the edges, those between slices are left out in modes 2 and 5, and are filtered after all others in
+      --  modes 3 and 6.
+      Last_Edges : constant Boolean := Codec.Layer /= null and then Codec.Layer.Slice_Edges;
+
+      function Crosses (Other : Natural) return Boolean is
+        (if Last_Edges then MBs (Other).Slice /= Here.Slice
+         else Here.Filter in 0 | 4 or else MBs (Other).Slice = Here.Slice);
    begin
-      if Here.Filter = 1 then
+      if Here.Filter = 1 or else (Last_Edges and then Here.Filter not in 3 | 6)
+        or else (Codec.Layer /= null and then Codec.Layer.Between and then Here.Kind = Inter and then not Here.Based)
+      then
          return;
       end if;
-      if Address mod Width > 0 and then (Here.Filter = 0 or else MBs (Address - 1).Slice = Here.Slice) then
+      if Address mod Width > 0 and then Crosses (Address - 1) then
          if MBs (Address - 1).Field = Here.Field then
             Filter_Edge_Of (Address, Address - 1, True, 0);
          else
             Filter_Mixed_Left (Address);
          end if;
       end if;
-      Edge := Step;
+      Edge := (if Last_Edges then 4 else Step);
       while Edge < 4 loop
          Filter_Edge_Of (Address, Address, True, Edge);
          Edge := Edge + Step;
       end loop;
       if Above >= 0 and then (if Here.Field then Y >= 2 else True)
-        and then (Here.Filter = 0 or else MBs (Above).Slice = Here.Slice)
+        and then Crosses (Above)
       then
          if Adaptive and then not Here.Field and then Y mod 2 = 0 and then MBs (Above).Field then
             Filter_Edge_Of (Address, Address - 2 * Width, False, 0, Field_Lines => True);
@@ -250,7 +275,7 @@ procedure Deblock_Row_Of (Codec : AVC_Decoder; Colour : Plane_Index; Row, First,
             Filter_Edge_Of (Address, Above, False, 0);
          end if;
       end if;
-      Edge := (if Down = 1 and then Last_Plane > 0 then 1 else Step);
+      Edge := (if Last_Edges then 4 elsif Down = 1 and then Last_Plane > 0 then 1 else Step);
       while Edge < 4 loop
          Filter_Edge_Of (Address, Address, False, Edge);
          Edge := Edge + (if Down = 1 and then Last_Plane > 0 then 1 else Step);

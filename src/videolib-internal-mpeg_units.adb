@@ -79,6 +79,7 @@ package body Videolib.Internal.MPEG_Units is
       Item.Pending := False;
       Item.Before := (others => <>);
       Item.Paired := False;
+      Item.Has_Views := False;
       Item.Sequence := (others => <>);
       Item.Windows := (others => <>);
       Item.In_Setup := False;
@@ -446,7 +447,7 @@ package body Videolib.Internal.MPEG_Units is
             end if;
          end if;
          if Item.Form = AVC_Video and then not Item.Counted and then Pic.Data_Seen and then not Pic.Second then
-            Time_By_Order (Item, Pic.Slice, Result);
+            Time_By_Order (Item, Pic.Opening, Result);
          end if;
          if Item.Form = VC1_Video and then Pic.Data_Seen and then Item.Shape.Rate_Above = 0 then
             Learn_Step (Item, Result);
@@ -478,7 +479,7 @@ package body Videolib.Internal.MPEG_Units is
          end if;
       end if;
       Item.Head := Stop;
-      Pic := (others => <>);
+      Pic := (Sets => Pic.Next_Sets, others => <>);
    end Cut_Picture;
 
    procedure Begin_Unit (Item : in out Cutter; First : Place) is
@@ -878,21 +879,86 @@ package body Videolib.Internal.MPEG_Units is
       function Bytes return Byte_Array is
         (Item.Store.Data (Index_Of (Item, First + 3) .. Index_Of (Item, Stop) - 1));
 
-      Next : Slice_Start;
-      Good : Boolean;
-      Id   : Natural;
+      Next  : Slice_Start;
+      Good  : Boolean;
+      Id    : Natural;
+      Start : Place;   --  where a unit begins that this belongs to: at what stood before it, if that is of no other
+
+      --  Take the slice Next, which may begin a picture. Without Base it is of a higher layer of scalable video whose
+      --  lower layers have no picture there.
+      procedure Take_Slice (Base : Boolean) is
+         Other : constant Boolean :=
+           Pic.Data_Seen and then (not Base or else not Pic.Based or else Starts_Picture (Pic.Slice, Next));
+      begin
+         Start := (if Pic.Prefix > 0 then Pic.Prefix - 1 else From);
+         if Other and then not Item.Paired and then Completes_Frame (Item.Before, Next) then
+            --  The other field of the frame; what times it says nothing of the next frame.
+            Pic.Joined := True;
+            Pic.Next_Sets := False;
+            Item.Paired := True;
+            Item.Before := Next;
+            for M of Item.Marks loop
+               M.Used := M.Used or else M.At_Place in Pic.Commence + 1 .. First;
+            end loop;
+         elsif Other then
+            Cut_Picture (Item, Start, Status);
+            if Status /= Ok then
+               return;
+            end if;
+         end if;
+         Begin_Unit (Item, Start);
+         if not Pic.Data_Seen then
+            Pic.Data_Seen := True;
+            Pic.Key := Base and then (Next.IDR or else (Next.Intra and then Pic.Sets));
+            Pic.Second := Item.Before.Known and then not Item.Paired and then Completes_Frame (Item.Before, Next);
+            Item.Paired := Pic.Second;
+            Item.Before := Next;
+            Pic.Opening := Next;
+            if Base and then not Item.Shape.Known and then Pic.Described then
+               Set_Setup (Item, Pic.First, From);
+               Item.Shape.Known := True;
+               Item.Shape.Codec := AVC;
+            end if;
+         elsif not Next.Intra and then not Pic.Joined then
+            Pic.Key := False;
+         end if;
+         Pic.Based := Base;
+         Pic.Rank := 0;
+         Pic.Slice := Next;
+      end Take_Slice;
    begin
       Status := Ok;
       case Kind is
          when 6 .. 9 | 15 .. 18 =>
+            if Pic.Data_Seen
+              and then ((Kind = 6 and then Item.Has_Views)
+                        or else (Kind in 6 | 8 | 9 and then Pic.Slice.Field and then not Item.Paired))
+            then
+               --  Some streams of several views have messages between the views of a picture, and what stands here
+               --  after a field may belong to the other field of its frame: whether the unit ends here shows with the
+               --  next slice.
+               if Pic.Prefix = 0 then
+                  Pic.Prefix := From + 1;
+               end if;
+               if Kind = 6 then
+                  Pic.Next_Sets := Pic.Next_Sets or else Has_Recovery_Point (Bytes);
+               elsif Kind = 8 then
+                  Read_Picture_Set (Item.Sets.all, Bytes, Good);
+               end if;
+               return;
+            end if;
+            Start := (if Pic.Prefix > 0 then Pic.Prefix - 1 else From);
             if Pic.Data_Seen then
-               Cut_Picture (Item, From, Status);
+               Cut_Picture (Item, Start, Status);
                if Status /= Ok then
                   return;
                end if;
             end if;
-            Begin_Unit (Item, From);
-            if Kind = 7 then
+            Begin_Unit (Item, Start);
+            Item.Has_Views := Item.Has_Views or else Kind = 15;
+            if Kind = 15 then
+               Read_Sequence_Set (Item.Sets.all, Bytes, Id, Good);
+            elsif Kind = 7 then
                Read_Sequence_Set (Item.Sets.all, Bytes, Id, Good);
                if Good then
                   Describe (Item, Item.Sets.Sequences (Id));
@@ -906,45 +972,78 @@ package body Videolib.Internal.MPEG_Units is
             end if;
          when 14 =>
             --  A prefix belongs to the slice after it.
-            if Pic.Data_Seen then
-               Pic.Prefix := From + 1;
-            else
+            if not Pic.Data_Seen then
                Begin_Unit (Item, From);
+            elsif Pic.Prefix = 0 then
+               Pic.Prefix := From + 1;
             end if;
+         when 20 | 21 =>
+            --  Another view or layer of the picture.
+            Item.Has_Views := True;
+            if Is_Layer_Slice (Bytes) then
+               Next := Read_Layer_Slice (Item.Sets.all, Bytes);
+               if Next.Known then
+                  --  F.7.4.1.2.4: the layers of a picture rise.
+                  if not Pic.Data_Seen or else Layer_Of (Bytes) < Pic.Rank
+                    or else (Layer_Of (Bytes) = Pic.Rank and then Starts_Picture (Pic.Upper, Next))
+                  then
+                     Take_Slice (Base => False);
+                     if Status /= Ok then
+                        return;
+                     end if;
+                  end if;
+                  Pic.Rank := Layer_Of (Bytes);
+                  Pic.Upper := Next;
+               end if;
+            end if;
+            Pic.Prefix := 0;
+            Pic.Next_Sets := False;
          when 1 | 2 | 5 =>
             Next := Read_Slice (Item.Sets.all, Bytes);
             if not Next.Known then
                --  Without its parameter sets, or damaged: nothing can be made of it.
                Item.Damaged := not Item.Wait_Key or else Item.Damaged;
             elsif not Next.Redundant then
-               if Pic.Data_Seen and then Starts_Picture (Pic.Slice, Next) then
-                  Cut_Picture (Item, (if Pic.Prefix > 0 then Pic.Prefix - 1 else From), Status);
-                  if Status /= Ok then
-                     return;
-                  end if;
-               end if;
-               Begin_Unit (Item, (if Pic.Prefix > 0 then Pic.Prefix - 1 else From));
-               if not Pic.Data_Seen then
-                  Pic.Data_Seen := True;
-                  Pic.Key := Next.IDR or else (Next.Intra and then Pic.Sets);
-                  Pic.Second := Item.Before.Known and then not Item.Paired and then Completes_Frame (Item.Before, Next);
-                  Item.Paired := Pic.Second;
-                  Item.Before := Next;
-                  if not Item.Shape.Known and then Pic.Described then
-                     Set_Setup (Item, Pic.First, From);
-                     Item.Shape.Known := True;
-                     Item.Shape.Codec := AVC;
-                  end if;
-               elsif not Next.Intra then
-                  Pic.Key := False;
-               end if;
-               Pic.Slice := Next;
+               Take_Slice (Base => True);
             end if;
             Pic.Prefix := 0;
          when others =>
             null;
       end case;
    end Read_AVC;
+
+   --  The units of other views or layers: those of a picture go together.
+   procedure Read_Views (Item : in out Cutter; First, Stop : Place; Status : out Status_Code) is
+      use type Interfaces.Unsigned_32;
+      Pic  : Picture_State renames Item.Picture;
+      Kind : constant Natural := At_Place (Item, First + 3) mod 32;
+      From : constant Place :=
+        (if First > Item.Head and then At_Place (Item, First - 1) = 0 then First - 1 else First);
+      Layer : Interfaces.Unsigned_32 := 0;
+      Again : Boolean := False;
+   begin
+      Status := Ok;
+      if Kind = 20 and then First + 7 < Stop then
+         --  view_id, or dependency_id and quality_id; then first_mb_in_slice, whose first bit is 1 for 0.
+         for I in 4 .. 6 loop
+            Layer := Layer * 256 + Interfaces.Unsigned_32 (At_Place (Item, First + Place (I)));
+         end loop;
+         Layer := (if Layer >= 16#80_0000# then Layer and 16#00_7F00# else Layer and 16#00_FFC0#);
+         Again := Pic.Data_Seen and then Layer = Pic.Layer and then At_Place (Item, First + 7) >= 128;
+      end if;
+      if Pic.Data_Seen and then (Again or else Kind in 7 .. 9 | 15 | 24) then
+         Cut_Picture (Item, From, Status);
+         if Status /= Ok then
+            return;
+         end if;
+      end if;
+      Begin_Unit (Item, From);
+      if Kind = 20 and then not Pic.Data_Seen then
+         Pic.Data_Seen := True;
+         Pic.Key := True;
+         Pic.Layer := Layer;
+      end if;
+   end Read_Views;
 
    ---------------------------------------------------------------------------------------------------------------
 
@@ -992,6 +1091,7 @@ package body Videolib.Internal.MPEG_Units is
                   when MPEG_Video  => Read_MPEG (Item, First, Stop, Status);
                   when MPEG4_Video => Read_MPEG4 (Item, First, Stop, Status);
                   when VC1_Video   => Read_VC1 (Item, First, Stop, Status);
+                  when AVC_Views   => Read_Views (Item, First, Stop, Status);
                   when others      => Read_AVC (Item, First, Stop, Status);
                end case;
             end;
@@ -1005,7 +1105,8 @@ package body Videolib.Internal.MPEG_Units is
             Item.Search := Item.Search + 3;
             if not Item.Picture.Started then
                --  Nothing before it is needed.
-               Item.Head := (if Item.Form = AVC_Video and then Item.Code_At > Item.Head then Item.Code_At - 1
+               Item.Head := (if Item.Form in AVC_Video | AVC_Views and then Item.Code_At > Item.Head
+                             then Item.Code_At - 1
                              else Item.Code_At);
             end if;
          else

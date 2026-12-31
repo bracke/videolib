@@ -1,3 +1,4 @@
+with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 with Videolib.Diagnostics;
 with Videolib.Internal.Audio_Lead;
@@ -115,7 +116,7 @@ package body Videolib.Seeking is
       package Lead_Lists is new Ada.Containers.Vectors (Positive, Track_Lead);
 
       Start : constant TS.Timestamp := Frame_Time (Frame);
-      Kept  : Packet_Vectors.Vector;
+      Kept  : Packet_Lists.List;
       Leads : Lead_Lists.Vector;
    begin
       Item.In_Seek := False;
@@ -182,21 +183,21 @@ package body Videolib.Seeking is
    procedure Forget (Item : in out Navigator) is
    begin
       Item.In_Seek := False;
-      Videolib.Frames.Release (Item.Held);
+      Item.Held.Clear;
       Item.Current := Not_Started;
       Item.Bound := False;
    end Forget;
 
    overriding procedure Finalize (Item : in out Navigator) is
    begin
-      Videolib.Frames.Release (Item.Held);
+      Item.Held.Clear;
    end Finalize;
 
    --  Lose the position after a failure that moved the reader or the decoder.
    procedure Lose (Item : in out Navigator) is
    begin
       Item.In_Seek := False;
-      Videolib.Frames.Release (Item.Held);
+      Item.Held.Clear;
       Item.Current := Unknown_Position;
       Item.Bound := False;
    end Lose;
@@ -408,6 +409,9 @@ package body Videolib.Seeking is
       F      : Videolib.Frames.Frame;
       S      : Status_Code;
 
+      --  The other views of the time of Frame, for Nearest_Frame.
+      Views  : Frame_Lists.List;
+
       --  A frame came since the reader was placed.
       Any    : Boolean := False;
 
@@ -516,7 +520,7 @@ package body Videolib.Seeking is
          Status := S;
          return;
       end if;
-      Videolib.Frames.Release (Item.Held);
+      Item.Held.Clear;
       Clear_Side_Packets (Item);
       Item.Ended := False;
       Item.In_Seek := True;
@@ -570,6 +574,7 @@ package body Videolib.Seeking is
          if S = End_Of_Stream then
             if Mode = Videolib.Readers.Nearest_Frame and then not Videolib.Frames.Is_Null (Frame) then
                --  Beyond the last frame: the last frame is the nearest.
+               Item.Held := Views;
                exit;
             end if;
             Item.Current := At_End;
@@ -603,7 +608,8 @@ package body Videolib.Seeking is
                      if Mode = Videolib.Readers.Nearest_Frame and then not Videolib.Frames.Is_Null (Frame)
                        and then Earlier_Is_Nearer (Frame, F, Target)
                      then
-                        Item.Held := F;
+                        Item.Held := Views;
+                        Item.Held.Append (F);
                      else
                         Frame := F;
                      end if;
@@ -611,7 +617,12 @@ package body Videolib.Seeking is
                   end if;
                   --  Earlier than the target: a candidate for Nearest_Frame, discarded otherwise.
                   if Mode = Videolib.Readers.Nearest_Frame then
-                     Frame := F;
+                     if Info.View > 0 and then not Videolib.Frames.Is_Null (Frame) then
+                        Views.Append (F);
+                     else
+                        Views.Clear;
+                        Frame := F;
+                     end if;
                   end if;
             end case;
             Videolib.Frames.Release (F);
@@ -658,14 +669,14 @@ package body Videolib.Seeking is
          Status := Cancelled;
          return;
       end if;
-      if not Videolib.Frames.Is_Null (Item.Held) then
-         if Videolib.Frames.Info (Item.Held).Generation /= Videolib.Decoders.Generation (Decoder) then
+      if not Item.Held.Is_Empty then
+         if Videolib.Frames.Info (Item.Held.First_Element).Generation /= Videolib.Decoders.Generation (Decoder) then
             Lose (Item);
             Status := Invalid_State;
             return;
          end if;
-         Frame := Item.Held;
-         Videolib.Frames.Release (Item.Held);
+         Frame := Item.Held.First_Element;
+         Item.Held.Delete_First;
          Deliver (Item, Reader, Decoder, Frame);
          Status := Ok;
          return;
@@ -736,7 +747,7 @@ package body Videolib.Seeking is
             return;
          end if;
          First := False;
-         Videolib.Frames.Release (Item.Held);
+         Item.Held.Clear;
          Clear_Side_Packets (Item);
          Item.Ended := False;
          Item.In_Seek := True;
@@ -753,6 +764,7 @@ package body Videolib.Seeking is
          end if;
          declare
             Candidate : Videolib.Frames.Frame;
+            Views     : Frame_Lists.List;
             Next      : Videolib.Frames.Frame;
             F         : Videolib.Frames.Frame;
          begin
@@ -773,7 +785,12 @@ package body Videolib.Seeking is
                      return;
                   end if;
                   if Before (Info.PTS.Value, Info.Time_Base, Mark, Mark_Base) then
-                     Candidate := F;
+                     if Info.View > 0 and then not Videolib.Frames.Is_Null (Candidate) then
+                        Views.Append (F);
+                     else
+                        Views.Clear;
+                        Candidate := F;
+                     end if;
                   else
                      Next := F;
                      exit;
@@ -783,7 +800,10 @@ package body Videolib.Seeking is
             end loop;
             if not Videolib.Frames.Is_Null (Candidate) then
                Frame := Candidate;
-               Item.Held := Next;
+               Item.Held := Views;
+               if not Videolib.Frames.Is_Null (Next) then
+                  Item.Held.Append (Next);
+               end if;
                Deliver (Item, Reader, Decoder, Frame);
                Trim_Side (Item, Reader, Frame);
                Status := Ok;
@@ -804,7 +824,7 @@ package body Videolib.Seeking is
                begin
                   if TS.Compare (Info.PTS.Value, Info.Time_Base, Mark, Mark_Base) > 0 then
                      --  The frame at the position did not reappear: the next forward step gives this one.
-                     Item.Held := Next;
+                     Item.Held.Append (Next);
                   end if;
                end;
                Item.Current := At_Frame;

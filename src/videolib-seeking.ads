@@ -6,7 +6,7 @@ with Videolib.Packets;
 with Videolib.Readers;
 with Videolib.Timestamps;
 with Videolib.Tracks;
-private with Ada.Containers.Vectors;
+private with Ada.Containers.Doubly_Linked_Lists;
 
 package Videolib.Seeking is
 
@@ -35,6 +35,9 @@ package Videolib.Seeking is
    --  the caller are owned by it. At most one decoded frame is held inside the Navigator (decoded during a
    --  backward step or a nearest-frame seek, to be delivered by the next forward step); it stays charged to the
    --  decoder's memory account until delivered, Forget or finalisation.
+   --
+   --  With a decoder that gives several views (Videolib.Layers), Seek_Frame and Step_Backward give the base view's
+   --  frame, and forward steps the other views of the same time after it, which are then held as well.
    --
    --  Side packets: packets of other selected tracks (audio, for example) are dropped unless the caller
    --  names their tracks with Keep_Side_Packets; they are then kept in a bounded queue in container order
@@ -65,7 +68,7 @@ package Videolib.Seeking is
    --  @return Nanoseconds, floored; unknown unless At_Frame.
    function Time (Item : Navigator) return Videolib.Timestamps.Timestamp;
 
-   --  Release the held frame and return to Not_Started (after the caller opened or positioned the reader and
+   --  Release what is held and return to Not_Started (after the caller opened or positioned the reader and
    --  reset the decoder itself). Queued side packets stay.
    --  @param Item The navigator.
    procedure Forget (Item : in out Navigator);
@@ -182,18 +185,22 @@ package Videolib.Seeking is
 
 private
 
-   package Packet_Vectors is new Ada.Containers.Vectors (Positive, Videolib.Packets.Packet, Videolib.Packets."=");
+   --  Not vectors, which keep what is deleted from them until its place is taken again.
+   package Frame_Lists is new Ada.Containers.Doubly_Linked_Lists (Videolib.Frames.Frame, Videolib.Frames."=");
+
+   package Packet_Lists is new Ada.Containers.Doubly_Linked_Lists (Videolib.Packets.Packet, Videolib.Packets."=");
 
    type Navigator is new Ada.Finalization.Limited_Controlled with record
       Current     : Position_State := Not_Started;
       Last_PTS    : Tick := 0;
       Last_Base   : Videolib.Timestamps.Time_Base := Videolib.Timestamps.Nanoseconds;
-      Held        : Videolib.Frames.Frame;
+      --  Frames decoded beyond the one delivered, in their order.
+      Held        : Frame_Lists.List;
       Reader_Gen  : Generation_Number := 0;
       Decoder_Gen : Generation_Number := 0;
       Bound       : Boolean := False;
       Side_Tracks : Videolib.Tracks.Track_Id_Vectors.Vector;
-      Side        : Packet_Vectors.Vector;
+      Side        : Packet_Lists.List;
       Side_Bytes  : Byte_Count := 0;
       Side_Limit  : Positive := 1;
       Side_Max    : Byte_Count := 0;
@@ -202,7 +209,7 @@ private
       Ended       : Boolean := False;
    end record;
 
-   --  Releases the held frame.
+   --  Releases the held frames.
    --  @param Item The navigator being finalized.
    overriding procedure Finalize (Item : in out Navigator);
 

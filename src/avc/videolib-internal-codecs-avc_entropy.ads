@@ -24,6 +24,17 @@ package Videolib.Internal.Codecs.AVC_Entropy is
    end record;
 
    ---------------------------------------------------------------------------------------------------------------
+   --  The part of the coefficients of 4x4 blocks that a slice of scalable video has (scan_idx_start and _end); blocks
+   --  without their DC coefficient have those from 1 on, and 8x8 blocks four for each.
+
+   type Scan_Range is record
+      First : Natural range 0 .. 15 := 0;
+      Last  : Natural range 0 .. 15 := 15;
+   end record;
+
+   Whole_Scan : constant Scan_Range := (0, 15);
+
+   ---------------------------------------------------------------------------------------------------------------
    --  The arithmetic decoder (9.3.1.2 and 9.3.3.2).
 
    subtype Context_Index is AVC_Tables.Context_Number;
@@ -48,6 +59,16 @@ package Videolib.Internal.Codecs.AVC_Entropy is
    --  Initialise the contexts for a slice (9.3.1.1), with Full also those that only 4:4:4 video has.
    procedure Set_Contexts
      (D : in out Arithmetic_Decoder; Column : AVC_Tables.Init_Column; QP : Natural; Full : Boolean)
+     with Pre => QP <= 51;
+
+   --  The flags that only scalable video has (Table F-15), with the increments of their contexts: neighbours without
+   --  base_mode_flag, the list, and whether base_mode_flag is 0.
+   Base_Mode_Context  : constant Context_Index := 1_024;
+   Motion_Context     : constant Context_Index := 1_027;
+   Residual_Context   : constant Context_Index := 1_029;
+
+   --  Initialise their contexts (F.9.3.1); Intra tells of a slice of intra macroblocks.
+   procedure Set_Layer_Contexts (D : in out Arithmetic_Decoder; Intra : Boolean; QP : Natural)
      with Pre => QP <= 51;
 
    --  Initialise the engine at the byte that Source stands on, which must be aligned.
@@ -94,7 +115,11 @@ package Videolib.Internal.Codecs.AVC_Entropy is
    --  has the 2x4 coefficients of 4:2:2 video.
    procedure Read_Block
      (D : in out Arithmetic_Decoder; Category : Block_Category; Field : Boolean; Block : out Coefficient_Block;
-      Tall : Boolean := False);
+      Tall : Boolean := False; Part : Scan_Range := Whole_Scan)
+     with Pre => Part.First <= Part.Last
+                 and then (Part = Whole_Scan
+                           or else (not Tall and then Category not in Luma_DC | Chroma_DC | 6 | 10
+                                    and then (Category not in Luma_AC | Chroma_AC | 7 | 11 or else Part.Last > 0)));
 
    ---------------------------------------------------------------------------------------------------------------
    --  CAVLC.
@@ -106,7 +131,9 @@ package Videolib.Internal.Codecs.AVC_Entropy is
      (Source  : in out AVC_Syntax.Bit_Source;
       Size    : Positive;
       Context : Natural;
-      Block   : out Coefficient_Block)
-     with Pre => Size in 4 | 8 | 15 | 16 and then Context <= 16;
+      Block   : out Coefficient_Block;
+      Part    : Scan_Range := Whole_Scan)
+     with Pre => Size in 4 | 8 | 15 | 16 and then Context <= 16 and then Part.First <= Part.Last
+                 and then (Part = Whole_Scan or else Size = 16 or else (Size = 15 and then Part.Last > 0));
 
 end Videolib.Internal.Codecs.AVC_Entropy;

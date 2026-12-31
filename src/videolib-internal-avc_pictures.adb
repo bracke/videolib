@@ -12,6 +12,9 @@ package body Videolib.Internal.AVC_Pictures is
    Set_Bytes   : constant := 4_096;
    Slice_Bytes : constant := 64;
 
+   --  More than a slice header with weights for 64 pictures has.
+   Header_Bytes : constant := 2_048;
+
    --  The payload of a unit without its header and emulation prevention bytes (7.3.1).
    function Plain (Unit : Byte_Array; Limit : Byte_Offset) return Byte_Array is
       Result : Byte_Array (1 .. Byte_Offset'Min (Unit'Length, Limit));
@@ -85,6 +88,7 @@ package body Videolib.Internal.AVC_Pictures is
       if Profile in 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135 then
          Format := Get (R, 3);
          Item.Split := Format = 3 and then Flag (R);
+         Item.Grey := Item.Split or else Format = 0;
          Ignored := Interfaces.Unsigned_32 (Get (R, 6) + Get (R, 6));
          Ignored := Bit_Readers.Read_Bits (R, 1);
          if Flag (R) then
@@ -97,11 +101,11 @@ package body Videolib.Internal.AVC_Pictures is
          Item.Order_Bits := 4 + Get (R, 12);
       elsif Item.Order_Type = 1 then
          Item.Order_Fixed := Flag (R);
-         for I in 1 .. 2 loop
-            Ignored := Bit_Readers.Read_UE (R);
-         end loop;
-         for I in 1 .. Get (R, 255) loop
-            Ignored := Bit_Readers.Read_UE (R);
+         Item.Order_Between := Integer (Bit_Readers.Read_SE (R));
+         Item.Order_Below := Integer (Bit_Readers.Read_SE (R));
+         Item.Order_Count := Get (R, 255);
+         for I in 1 .. Item.Order_Count loop
+            Item.Order_Offsets (I) := Integer (Bit_Readers.Read_SE (R));
          end loop;
       end if;
       Ignored := Bit_Readers.Read_UE (R);
@@ -173,7 +177,11 @@ package body Videolib.Internal.AVC_Pictures is
          return;
       end if;
       Item.Known := True;
-      Sets.Sequences (Id) := Item;
+      if (Unit (Unit'First) and 31) = 15 then
+         Sets.Subsets (Id) := Brief (Item);
+      else
+         Sets.Sequences (Id) := Item;
+      end if;
       Good := True;
    end Read_Sequence_Set;
 
@@ -213,10 +221,10 @@ package body Videolib.Internal.AVC_Pictures is
                null;
          end case;
       end if;
-      for I in 1 .. 2 loop
-         Ignored := Bit_Readers.Read_UE (R);
-      end loop;
-      Ignored := Bit_Readers.Read_Bits (R, 3);
+      Item.First_List := 1 + Get (R, 31);
+      Item.Second_List := 1 + Get (R, 31);
+      Item.Weighted := Flag (R);
+      Item.Weighted_Pairs := Bit_Readers.Read_Bits (R, 2) = 1;
       for I in 1 .. 3 loop
          Ignored := Bit_Readers.Read_UE (R);
       end loop;
@@ -230,29 +238,30 @@ package body Videolib.Internal.AVC_Pictures is
       Good := True;
    end Read_Picture_Set;
 
-   function Read_Slice (Sets : Set_Store; Unit : Byte_Array) return Slice_Start is
-      Data    : aliased constant Byte_Array := Plain (Unit, Slice_Bytes);
-      R       : Bit_Readers.Reader (Data'Access);
-      Item    : Slice_Start;
+   --  Read a slice header with the header byte Kind up to its redundant_pic_cnt.
+   procedure Read_Start
+     (R : in out Bit_Readers.Reader; Sets : Set_Store; Kind : Byte; Item : out Slice_Start; Layered : Boolean := False)
+   is
       Ignored : Interfaces.Unsigned_32;
    begin
-      if Unit'Length < 2 then
-         return Item;
-      end if;
-      Item.Reference := Natural (Unit (Unit'First)) / 32 mod 4;
-      Item.IDR := Natural (Unit (Unit'First)) mod 32 = 5;
+      Item := (others => <>);
+      Item.Reference := Natural (Kind) / 32 mod 4;
+      Item.IDR := Natural (Kind) mod 32 = 5;
       Ignored := Bit_Readers.Read_UE (R);
-      Item.Intra := Get (R, 9) mod 5 = 2;
+      Item.Kind := Get (R, 9) mod 5;
+      Item.Intra := Item.Kind = 2;
       Item.Set := Get (R, 255);
-      if R.Failed or else not Sets.Pictures (Item.Set).Known
-        or else not Sets.Sequences (Sets.Pictures (Item.Set).Sequence).Known
-      then
-         return Item;
+      if R.Failed or else not Sets.Pictures (Item.Set).Known then
+         return;
       end if;
       declare
          Picture  : Picture_Set renames Sets.Pictures (Item.Set);
-         Sequence : Sequence_Set renames Sets.Sequences (Picture.Sequence);
+         Sequence : constant Brief_Set :=
+           (if Layered then Sets.Subsets (Picture.Sequence) else Brief (Sets.Sequences (Picture.Sequence)));
       begin
+         if not Sequence.Known then
+            return;
+         end if;
          if Sequence.Split then
             Ignored := Bit_Readers.Read_Bits (R, 2);
          end if;
@@ -279,8 +288,120 @@ package body Videolib.Internal.AVC_Pictures is
          Item.Redundant := Picture.Redundant and then Get (R, 127) > 0;
       end;
       Item.Known := not R.Failed;
+   end Read_Start;
+
+   function Read_Slice (Sets : Set_Store; Unit : Byte_Array) return Slice_Start is
+      Data : aliased constant Byte_Array := Plain (Unit, Slice_Bytes);
+      R    : Bit_Readers.Reader (Data'Access);
+      Item : Slice_Start;
+   begin
+      if Unit'Length >= 2 then
+         Read_Start (R, Sets, Unit (Unit'First), Item);
+      end if;
       return Item;
    end Read_Slice;
+
+   --  The bytes of a slice from the last one before its header on: the extension of scalable video is left out.
+   function Slice_Of (Unit : Byte_Array) return Byte_Array is
+     (Unit ((if Is_Layer_Slice (Unit) then Unit'First + 3 else Unit'First) .. Unit'Last));
+
+   --  A header byte for such a slice, as Read_Start wants it: idr_flag stands in the extension.
+   function Head_Of (Unit : Byte_Array) return Byte is
+     (if Is_Layer_Slice (Unit)
+      then (Unit (Unit'First) and 16#60#) or (if (Unit (Unit'First + 1) and 64) /= 0 then 5 else 1)
+      else Unit (Unit'First));
+
+   function Read_Layer_Slice (Sets : Set_Store; Unit : Byte_Array) return Slice_Start is
+      Item : Slice_Start;
+   begin
+      if Is_Layer_Slice (Unit) then
+         declare
+            Data : aliased constant Byte_Array := Plain (Slice_Of (Unit), Slice_Bytes);
+            R    : Bit_Readers.Reader (Data'Access);
+         begin
+            Read_Start (R, Sets, Head_Of (Unit), Item, Layered => True);
+         end;
+      end if;
+      return Item;
+   end Read_Layer_Slice;
+
+   function Restarts_Order (Sets : Set_Store; Unit : Byte_Array) return Boolean is
+      Layered : constant Boolean := Is_Layer_Slice (Unit);
+      Data    : aliased constant Byte_Array := Plain (Slice_Of (Unit), Header_Bytes);
+      R       : Bit_Readers.Reader (Data'Access);
+      Item    : Slice_Start;
+      Ignored : Interfaces.Unsigned_32;
+      Lists   : Natural;
+      Actives : array (1 .. 2) of Positive;
+      Code    : Natural;
+
+      procedure Skip (Count : Natural) is
+      begin
+         for I in 1 .. Count loop
+            Ignored := Bit_Readers.Read_UE (R);
+         end loop;
+      end Skip;
+   begin
+      if Unit'Length < 2 then
+         return False;
+      end if;
+      Read_Start (R, Sets, Head_Of (Unit), Item, Layered);
+      if not Item.Known or else Item.IDR or else Item.Reference = 0 then
+         return False;
+      end if;
+      declare
+         Picture  : Picture_Set renames Sets.Pictures (Item.Set);
+         Grey     : constant Boolean := not Layered and then Sets.Sequences (Picture.Sequence).Grey;
+      begin
+         Lists := (case Item.Kind is when 0 | 3 => 1, when 1 => 2, when others => 0);
+         Actives := [Picture.First_List, Picture.Second_List];
+         if Item.Kind = 1 then
+            Ignored := Bit_Readers.Read_Bits (R, 1);
+         end if;
+         if Lists > 0 and then Flag (R) then
+            for L in 1 .. Lists loop
+               Actives (L) := 1 + Get (R, 31);
+            end loop;
+         end if;
+         --  7.3.3.1.
+         for L in 1 .. Lists loop
+            if Flag (R) then
+               loop
+                  Code := Get (R, 3);
+                  exit when Code = 3 or else R.Failed;
+                  Skip (1);
+               end loop;
+            end if;
+         end loop;
+         --  7.3.3.2.
+         if ((Picture.Weighted and then Lists = 1) or else (Picture.Weighted_Pairs and then Lists = 2))
+           --  F.7.3.3.4: they may be those of the layer below, unless it is not referred to.
+           and then (not Layered or else Unit (Unit'First + 2) >= 128 or else not Flag (R))
+         then
+            Skip (if Grey then 1 else 2);
+            for L in 1 .. Lists loop
+               for I in 1 .. Actives (L) loop
+                  if Flag (R) then
+                     Skip (2);
+                  end if;
+                  if not Grey and then Flag (R) then
+                     Skip (4);
+                  end if;
+               end loop;
+            end loop;
+         end if;
+      end;
+      --  7.3.3.3.
+      if Flag (R) then
+         loop
+            Code := Get (R, 6);
+            exit when Code in 0 | 5 or else R.Failed;
+            Skip (if Code = 3 then 2 else 1);
+         end loop;
+         return Code = 5 and then not R.Failed;
+      end if;
+      return False;
+   end Restarts_Order;
 
    function Starts_Picture (Before, Next : Slice_Start) return Boolean is
      (Before.Frame /= Next.Frame or else Before.Set /= Next.Set

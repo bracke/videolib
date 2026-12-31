@@ -78,15 +78,23 @@ package body Videolib.Internal.MPEG_Layouts is
          elsif Is_Set (Place) then
             Layout.Kind := AVC_Pictures;
             Answer := Found;
-         elsif At_Index (Place) = 9 and then At_Index (Place + 1) mod 32 = 16 then
-            --  An access unit delimiter; a parameter set comes next.
-            Place := Place + 2;
-            while Place < Head'Length and then At_Index (Place) = 0 loop
+         elsif (At_Index (Place) = 9 and then At_Index (Place + 1) mod 32 = 16) or else At_Index (Place) = 6 then
+            --  An access unit delimiter, or supplemental messages, as scalable video has them first; a parameter set
+            --  comes behind them.
+            while At_Index (Place) in 6 | 9 loop
+               Place := Place + 3;
+               while Place < Head'Length
+                 and then not (At_Index (Place) = 1 and then At_Index (Place - 1) = 0 and then At_Index (Place - 2) = 0)
+               loop
+                  Place := Place + 1;
+               end loop;
                Place := Place + 1;
+               if Place + 4 > Head'Length then
+                  Answer := Perhaps;
+                  return;
+               end if;
             end loop;
-            if Place + 4 >= Head'Length then
-               Answer := Perhaps;
-            elsif At_Index (Place) = 1 and then Is_Set (Place + 1) then
+            if Is_Set (Place) then
                Layout.Kind := AVC_Pictures;
                Answer := Found;
             end if;

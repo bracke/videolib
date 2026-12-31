@@ -241,7 +241,10 @@ package body Videolib.Internal.Containers.MPEG is
       if Stream.Codec in PGS_Subtitle | DVB_Subtitle then
          Track.Codec_Private := Stream.Setup;
       end if;
-      if Stream.Form = MPEG_Units.Whole_Packets and then Stream.Codec not in Picture_Subtitle_Codec then
+      if Stream.Joins then
+         --  Its data comes with the pictures of another track.
+         Track.Support := Unsupported_Codec;
+      elsif Stream.Form = MPEG_Units.Whole_Packets and then Stream.Codec not in Picture_Subtitle_Codec then
          Track.Support := Unsupported_Codec;
       elsif not Shape.Known and then not Track.Encrypted and then Stream.Codec not in Picture_Subtitle_Codec then
          --  The map names it, but nothing that can be decoded was found.
@@ -263,7 +266,8 @@ package body Videolib.Internal.Containers.MPEG is
             return False;
          end if;
          for I in 1 .. Natural (Table.Streams.Length) loop
-            if Table.Streams (I).Form /= MPEG_Units.Whole_Packets and then not Table.Streams (I).Scrambled
+            if Table.Streams (I).Form /= MPEG_Units.Whole_Packets and then not Table.Streams (I).Joins
+              and then not Table.Streams (I).Scrambled
               and then not Walkers.Shape (D.Main, I).Known
             then
                return False;

@@ -91,7 +91,7 @@ package body Videolib.Internal.Codecs.AVC.Card is
             else Video_Decode_H264_Picture_Layout_Interlaced_Interleaved_Lines),
          others          => <>);
       Made.Count :=
-        Integer'Min (Max_Pictures, Integer'Max (1, Integer'Max (Next.Buffer_Frames, Next.Max_References)) + 1);
+        Integer'Min (Max_Pictures - 1, Integer'Max (1, Integer'Max (Next.Buffer_Frames, Next.Max_References)) + 1);
       Sessions.Open
         (Made.Session,
          (Codec        => Devices.H264,

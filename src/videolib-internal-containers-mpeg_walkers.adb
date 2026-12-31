@@ -345,6 +345,97 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
    ---------------------------------------------------------------------------------------------------------------
    --  Units.
 
+   --  The stream that adds to the pictures of Stream, or whose pictures Stream adds to; 0 if there is none.
+   function Partner (W : Walker; Stream : Positive) return Natural is
+      Own : Stream_Info renames W.Table.Streams (Stream);
+   begin
+      if W.Quiet or else W.Only /= All_Streams then
+         return 0;
+      end if;
+      for I in 1 .. Natural (W.Table.Streams.Length) loop
+         if I /= Stream and then W.Table.Streams (I).Owner = Own.Owner
+           and then (if Own.Joins then W.Table.Streams (I).Form = MPEG_Units.AVC_Video
+                     else W.Table.Streams (I).Joins)
+         then
+            return
+              (if Own.Joins or else Own.Form = MPEG_Units.AVC_Video then I else 0);
+         end if;
+      end loop;
+      return 0;
+   end Partner;
+
+   --  Add the units of the stream Added to the pictures of Main that they belong to, and hand those over. Final: no
+   --  more come.
+   procedure Join
+     (W : in out Walker; Env : in out Environment; Main, Added : Positive; Final : Boolean; Status : out Status_Code)
+   is
+      --  Pictures that wait at most.
+      Most : constant := 32;
+
+      --  Times that are at most this far apart are the same.
+      Near : constant Tick := 90;
+
+      Pictures : Unit_Lists.List renames W.States (Main).Units;
+      Extras   : Unit_Lists.List renames W.States (Added).Units;
+
+      function Order_Of (Item : MPEG_Units.Unit) return TS.Timestamp is
+        (if Item.DTS.Known then Item.DTS else Item.PTS);
+
+      function Is_Same (Left, Right : MPEG_Units.Unit) return Boolean is
+        (not Left.PTS.Known or else not Right.PTS.Known or else abs (Left.PTS.Value - Right.PTS.Value) <= Near);
+
+      procedure Send (Item : MPEG_Units.Unit) is
+      begin
+         W.Waiting.Append (Waiting_Unit'(Stream => Main, Item => Item));
+      end Send;
+   begin
+      Status := Ok;
+      while not Pictures.Is_Empty loop
+         declare
+            Picture : MPEG_Units.Unit := Pictures.First_Element;
+            Storage : Buffers.Shared_Buffer;
+         begin
+            if Extras.Is_Empty then
+               exit when not Final and then Natural (Pictures.Length) <= Most;
+               Send (Picture);
+               Pictures.Delete_First;
+            elsif Is_Same (Picture, Extras.First_Element) then
+               declare
+                  Extra : constant MPEG_Units.Unit := Extras.First_Element;
+                  Both  : constant Byte_Count := Picture.Size + Extra.Size;
+               begin
+                  if Both > Env.Bounds.Max_Packet_Bytes then
+                     Status := Over_Limit;
+                     return;
+                  end if;
+                  Buffers.Allocate (Storage, W.Account, Both, Status);
+                  if Status /= Ok then
+                     return;
+                  end if;
+                  Storage.Data (1 .. Byte_Offset (Picture.Size)) :=
+                    Picture.Storage.Data (1 .. Byte_Offset (Picture.Size));
+                  Storage.Data (Byte_Offset (Picture.Size) + 1 .. Byte_Offset (Both)) :=
+                    Extra.Storage.Data (1 .. Byte_Offset (Extra.Size));
+                  Picture.Storage := Storage;
+                  Picture.Size := Both;
+               end;
+               Send (Picture);
+               Pictures.Delete_First;
+               Extras.Delete_First;
+            elsif Order_Of (Extras.First_Element).Value < Order_Of (Picture).Value then
+               --  Its picture is missing.
+               Extras.Delete_First;
+            else
+               Send (Picture);
+               Pictures.Delete_First;
+            end if;
+         end;
+      end loop;
+      while Natural (Extras.Length) > Most loop
+         Extras.Delete_First;
+      end loop;
+   end Join;
+
    --  Hand over what the cutter has ready.
    procedure Drain
      (W : in out Walker; Env : in out Environment; Stream : Positive; Final : Boolean; Status : out Status_Code)
@@ -352,6 +443,7 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
       Item    : MPEG_Units.Unit;
       Found   : Boolean;
       Damaged : Boolean;
+      Other   : constant Natural := Partner (W, Stream);
    begin
       Status := Ok;
       if not W.States (Stream).Started then
@@ -364,8 +456,19 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
                  Offset => Long_Long_Integer (W.Position));
          end if;
          exit when Status /= Ok or else not Found;
-         W.Waiting.Append (Waiting_Unit'(Stream => Stream, Item => Item));
+         if Other > 0 then
+            W.States (Stream).Units.Append (Item);
+         elsif not W.Table.Streams (Stream).Joins then
+            W.Waiting.Append (Waiting_Unit'(Stream => Stream, Item => Item));
+         end if;
       end loop;
+      if Other > 0 and then Status = Ok then
+         declare
+            Joins : constant Boolean := W.Table.Streams (Stream).Joins;
+         begin
+            Join (W, Env, (if Joins then Other else Stream), (if Joins then Stream else Other), False, Status);
+         end;
+      end if;
       MPEG_Units.Take_Damage (W.States (Stream).Cut, Damaged);
       if Damaged and then not W.Quiet and then not Contains (Env.Diagnostics, Mpeg_Bad_Unit) then
          Add (Env.Diagnostics, Mpeg_Bad_Unit, Warning, "data that is no unit of its stream was dropped",
@@ -649,6 +752,11 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
          when 16#10#             => Set (Video_Track, MPEG4_Part2, MPEG4_Video);
          when 16#11#             => Set (Audio_Track, AAC, LATM_Sound);
          when 16#1B#             => Set (Video_Track, AVC, AVC_Video);
+         when 16#1F# | 16#20#    =>
+            --  Layers of scalable video or other views (Rec. ITU-T H.222.0 table 2-34), which go with the pictures of
+            --  the stream they extend.
+            Set (Other_Track, AVC, AVC_Views);
+            Info.Joins := True;
          when 16#24# | 16#25#    => Set (Video_Track, HEVC, Whole_Packets);
          when 16#33# | 16#42#    => Set (Video_Track, Other_Video, Whole_Packets);
          when 16#EA#             => Set (Video_Track, VC1, VC1_Video);
@@ -1501,6 +1609,12 @@ package body Videolib.Internal.Containers.MPEG_Walkers is
          for I in 1 .. Natural (W.States.Length) loop
             Drain (W, Env, I, True, Status);
             exit when Status /= Ok;
+         end loop;
+         for I in 1 .. Natural (W.States.Length) loop
+            exit when Status /= Ok;
+            if W.Table.Streams (I).Joins and then Partner (W, I) > 0 then
+               Join (W, Env, Partner (W, I), I, True, Status);
+            end if;
          end loop;
       end if;
       if Status = Ok and then W.Waiting.Is_Empty then

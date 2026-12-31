@@ -1,5 +1,6 @@
 with Interfaces;
 with Videolib;
+with Videolib.Layers;
 with Videolib.Limits;
 with Videolib_Fixtures;
 
@@ -25,13 +26,15 @@ package Videolib_Tool_Support is
    --  received; Status the first status that ended the run (End_Of_Stream when all went well). With Exercise,
    --  every frame is also rendered to RGBA, and at the end the reader seeks back to the start and reads one
    --  packet (the full open-demux-decode-seek-render path); their statuses do not change Status.
+   --  Layers chooses the views of a stream that has several.
    procedure Decode_All
      (Data     : Videolib_Fixtures.Byte_Array;
       Bounds   : Videolib.Limits.Limit_Set;
       Frames   : out Natural;
       Status   : out Videolib.Status_Code;
       Exercise : Boolean := False;
-      Workers  : Positive := 1);
+      Workers  : Positive := 1;
+      Layers   : Videolib.Layers.Layer_Choice := (others => <>));
 
    --  The path of the fixture manifest below Root.
    function Manifest_Path return String;

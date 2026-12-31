@@ -311,7 +311,9 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       end if;
    end Read_VUI;
 
-   procedure Parse_SPS (Source : in out Bit_Source; Item : out Sequence_Parameters; Result : out Outcome) is
+   procedure Parse_SPS
+     (Source : in out Bit_Source; Item : out Sequence_Parameters; Result : out Outcome; Subset : Boolean := False)
+   is
       Max_MBs : constant := 2_048;
 
       procedure Refuse (Detail : String) is
@@ -327,7 +329,9 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       Item.Constraints := Read (Source, 8);
       Item.Level := Read (Source, 8);
       Item.Id := Read_UE (Source, SPS_Id'Last);
-      if Item.Profile not in 66 | 77 | 88 | 100 | 110 | 122 | 244 | 44 | 118 | 128 then
+      if Item.Profile not in 66 | 77 | 88 | 100 | 110 | 122 | 244 | 44 | 118 | 128 | 134
+        and then not (Subset and then Item.Profile in 83 | 86)
+      then
          if Source.Failed then
             Result := Failure (Malformed, "truncated sequence parameter set");
          else
@@ -337,7 +341,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          end if;
          return;
       end if;
-      if Item.Profile in 100 | 110 | 122 | 244 | 44 | 118 | 128 then
+      if Item.Profile in 83 | 86 | 100 | 110 | 122 | 244 | 44 | 118 | 128 | 134 then
          declare
             Format : constant Natural := Read_UE (Source, 3);
             Luma, Chroma : Positive;
@@ -433,6 +437,111 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       end if;
       Item.Valid := True;
    end Parse_SPS;
+
+   --  The phases of the layer below and its offsets, as a sequence or a slice gives them.
+   procedure Read_Placement (Source : in out Bit_Source; Chroma_Format : Natural; Place : in out Layer_Placement) is
+      function Offset return Integer is (2 * Read_SE (Source, -32_768, 32_767));
+   begin
+      if Chroma_Format > 0 then
+         Place.Below_Phase_X := Read (Source, 1);
+         Place.Below_Phase_Y := Read (Source, 2);
+      end if;
+      Place.Left := Offset;
+      Place.Top := Offset;
+      Place.Right := Offset;
+      Place.Bottom := Offset;
+   end Read_Placement;
+
+   --  seq_parameter_set_mvc_extension up to its levels, which tell nothing that decoding needs.
+   procedure Read_Views (Source : in out Bit_Source; Views : out View_Extension) is
+      Count : constant Positive := Read_UE (Source, 1_023) + 1;
+
+      procedure Read_References (List : out View_Reference_Lists) is
+      begin
+         for L in List'Range loop
+            List (L) := (Count => Read_UE (Source, Integer'Min (Max_Views - 1, Count - 1)), Ids => [others => 0]);
+            for I in 1 .. List (L).Count loop
+               List (L).Ids (I) := Read_UE (Source, View_Identifier'Last);
+            end loop;
+         end loop;
+      end Read_References;
+   begin
+      Views := (others => <>);
+      if Count > Max_Views then
+         Views.Too_Many := True;
+         return;
+      end if;
+      Views.Count := Count;
+      for V in 0 .. Count - 1 loop
+         Views.Views (V).Id := Read_UE (Source, View_Identifier'Last);
+      end loop;
+      for V in 1 .. Count - 1 loop
+         Read_References (Views.Views (V).Anchor);
+      end loop;
+      for V in 1 .. Count - 1 loop
+         Read_References (Views.Views (V).Non_Anchor);
+      end loop;
+   end Read_Views;
+
+   --  seq_parameter_set_svc_extension.
+   procedure Read_Layers (Source : in out Bit_Source; Chroma_Format : Natural; Layers : out Layer_Extension) is
+      Place : Layer_Placement renames Layers.Placement;
+   begin
+      Layers := (others => <>);
+      Layers.Deblocking_Control := Read_Flag (Source);
+      declare
+         Placing : constant Natural := Read (Source, 2);
+      begin
+         if Placing = 3 then
+            Source.Failed := True;
+            return;
+         end if;
+         Layers.Placing := Placing;
+      end;
+      if Chroma_Format in 1 | 2 then
+         Place.Phase_X := Read (Source, 1);
+      end if;
+      if Chroma_Format = 1 then
+         Place.Phase_Y := Read (Source, 2);
+      end if;
+      Place.Below_Phase_X := Place.Phase_X;
+      Place.Below_Phase_Y := Place.Phase_Y;
+      if Layers.Placing = 1 then
+         Read_Placement (Source, Chroma_Format, Place);
+      end if;
+      Layers.Predicts_Levels := Read_Flag (Source);
+      Layers.Adaptive_Levels := Layers.Predicts_Levels and then Read_Flag (Source);
+      Layers.Restricted_Headers := Read_Flag (Source);
+      Layers.Present := True;
+   end Read_Layers;
+
+   procedure Parse_Subset_SPS
+     (Source : in out Bit_Source;
+      Item   : out Sequence_Parameters;
+      Views  : out View_Extension;
+      Layers : out Layer_Extension;
+      Result : out Outcome) is
+   begin
+      Views := (others => <>);
+      Layers := (others => <>);
+      Parse_SPS (Source, Item, Result, Subset => True);
+      if Result.Kind /= Fine or else Item.Verdict.Kind /= Fine or else Item.Profile not in 83 | 86 | 118 | 128 then
+         return;
+      end if;
+      if Item.Profile in 83 | 86 then
+         Read_Layers (Source, Item.Chroma_Format, Layers);
+      elsif not Read_Flag (Source) then
+         Source.Failed := True;
+      else
+         Read_Views (Source, Views);
+      end if;
+      if Source.Failed then
+         Item.Valid := False;
+         Result := Failure
+           (Malformed,
+            "invalid or truncated description of " & (if Item.Profile in 83 | 86 then "layers" else "views"));
+      end if;
+   end Parse_Subset_SPS;
 
    ---------------------------------------------------------------------------------------------------------------
    --  Picture parameter sets.
@@ -653,7 +762,9 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
    ---------------------------------------------------------------------------------------------------------------
    --  Slice headers.
 
-   procedure Read_List_Changes (Source : in out Bit_Source; Active : Positive; Changes : out List_Changes) is
+   procedure Read_List_Changes
+     (Source : in out Bit_Source; Active : Positive; Dependent : Boolean; Changes : out List_Changes)
+   is
       Operation : Natural;
    begin
       Changes := (others => <>);
@@ -661,7 +772,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          return;
       end if;
       loop
-         Operation := Read_UE (Source, 3);
+         Operation := Read_UE (Source, (if Dependent then 5 else 3));
          exit when Operation = 3 or else Source.Failed;
          if Changes.Count = Active then
             Source.Failed := True;
@@ -732,15 +843,109 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       end loop;
    end Read_Marking;
 
-   procedure Parse_Slice_Header
+   procedure Read_Base_Marking (Source : in out Bit_Source; Head : Layer_Header; Item : out Base_Marking) is
+      Operation : Natural;
+   begin
+      Item := (others => <>);
+      Item.Stored := Read_Flag (Source);
+      if Head.IDR or else not (Head.Uses_Base or else Item.Stored) then
+         return;
+      end if;
+      Item.Adaptive := Read_Flag (Source);
+      if not Item.Adaptive then
+         return;
+      end if;
+      loop
+         Operation := Read_UE (Source, 2);
+         exit when Operation = 0 or else Source.Failed;
+         if Item.Count = Max_Marking_Commands then
+            Source.Failed := True;
+            return;
+         end if;
+         Item.Count := Item.Count + 1;
+         Item.Commands (Item.Count) :=
+           (Operation => Operation, Value => Read_UE (Source, 2 ** 17), Long_Idx => 0);
+      end loop;
+   end Read_Base_Marking;
+
+   procedure Parse_Prefix
+     (Source : in out Bit_Source; Head : Layer_Header; Reference_Idc : Natural; Item : out Base_Marking) is
+   begin
+      Item := (others => <>);
+      if Reference_Idc /= 0 then
+         Read_Base_Marking (Source, Head, Item);
+      end if;
+   end Parse_Prefix;
+
+   --  Either kind of slice header: Scalable tells of one in a NAL unit of type 20, whose header extension is Head.
+   procedure Read_Slice_Header
      (Source        : in out Bit_Source;
       IDR           : Boolean;
       Reference_Idc : Natural;
       Sequences     : SPS_Table;
       Pictures      : PPS_Table;
       Item          : out Slice_Header;
-      Result        : out Outcome)
+      Result        : out Outcome;
+      Dependent     : Boolean;
+      Scalable      : Boolean;
+      Head          : Layer_Header;
+      Extensions    : Layer_Table)
    is
+      --  Whether the slice takes much over from that of the quality layer below it.
+      Follows : constant Boolean := Scalable and then Head.Quality > 0;
+      Layer   : Layer_Fields renames Item.Layer;
+
+      --  A flag of the slice's macroblocks: read for each when adaptive, else given here for all.
+      function Origin return Flag_Origin is
+        (if Read_Flag (Source) then Sent elsif Read_Flag (Source) then On else Off);
+
+      --  What tells how the slice uses the layer below.
+      procedure Read_Layer_Fields (Extension : Layer_Extension; Chroma_Format : Natural) is
+      begin
+         Layer.Placement := Extension.Placement;
+         if not Head.Independent and then Head.Quality = 0 then
+            Layer.Below := Read_UE (Source, 127);
+            if Extension.Deblocking_Control then
+               Layer.Below_Deblocking := Read_UE (Source, 6);
+               if Layer.Below_Deblocking /= 1 then
+                  Layer.Below_Alpha := Read_SE (Source, -6, 6) * 2;
+                  Layer.Below_Beta := Read_SE (Source, -6, 6) * 2;
+               end if;
+            end if;
+            Layer.Constrained := Read_Flag (Source);
+            if Extension.Placing = 2 then
+               Read_Placement (Source, Chroma_Format, Layer.Placement);
+            end if;
+            if Layer.Below >= Id_Of (Head) then
+               Source.Failed := True;
+            end if;
+         elsif Head.Quality > 0 then
+            Layer.Below := Id_Of (Head) - 1;
+            --  Both layers have the same pictures.
+            Layer.Placement := (Phase_X | Below_Phase_X => Extension.Placement.Phase_X,
+                                Phase_Y | Below_Phase_Y => Extension.Placement.Phase_Y, others => 0);
+         end if;
+         if not Head.Independent then
+            Layer.Skipped := Read_Flag (Source);
+            if Layer.Skipped then
+               Layer.Skipped_MBs := Read_UE (Source, 2 ** 22) + 1;
+               Layer.Base_Mode := On;
+               Layer.Motion_Prediction := On;
+               Layer.Residual_Prediction := On;
+            else
+               Layer.Base_Mode := Origin;
+               Layer.Motion_Prediction := (if Layer.Base_Mode = On then On else Origin);
+               Layer.Residual_Prediction := Origin;
+            end if;
+            Layer.Level_Prediction :=
+              (if Extension.Adaptive_Levels then Read_Flag (Source) else Extension.Predicts_Levels);
+         end if;
+         if not Extension.Restricted_Headers and then not Layer.Skipped then
+            Layer.Scan_First := Read (Source, 4);
+            Layer.Scan_Last := Read (Source, 4);
+         end if;
+      end Read_Layer_Fields;
+
       Kind : Natural;
       QP   : Integer;
    begin
@@ -748,6 +953,8 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
       Result := (others => <>);
       Item.IDR := IDR;
       Item.Reference_Idc := Reference_Idc;
+      Layer.Scalable := Scalable;
+      Layer.Head := Head;
       Item.First_MB := Read_UE (Source);
       Kind := Read_UE (Source, 9) mod 5;
       Item.Picture_Set := Read_UE (Source, PPS_Id'Last);
@@ -766,7 +973,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          PPS : Picture_Parameters renames Pictures (Item.Picture_Set);
          SPS : Sequence_Parameters renames Sequences (PPS.Sequence);
       begin
-         if not SPS.Valid then
+         if not SPS.Valid or else (Scalable and then not Extensions (PPS.Sequence).Present) then
             Result := Failure (Missing_Parameters, "slice needs sequence parameter set" & PPS.Sequence'Image
                                & ", which has not arrived");
             return;
@@ -796,7 +1003,9 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
          end if;
          if IDR then
             Item.IDR_Id := Read_UE (Source, 65_535);
-            if Item.Frame_Num /= 0 or else Reference_Idc = 0 or else Item.Kind /= I_Slice then
+            if Item.Frame_Num /= 0 or else Reference_Idc = 0
+              or else (Item.Kind /= I_Slice and then not Dependent and then not Scalable)
+            then
                Result := Failure (Malformed, "invalid header of an IDR slice");
                return;
             end if;
@@ -816,10 +1025,10 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
             Item.Redundant := True;
             return;
          end if;
-         if Item.Kind = B_Slice then
+         if Item.Kind = B_Slice and then not Follows then
             Item.Spatial_Direct := Read_Flag (Source);
          end if;
-         if Item.Kind /= I_Slice then
+         if Item.Kind /= I_Slice and then not Follows then
             Item.Active := [PPS.Active_L0, (if Item.Kind = B_Slice then PPS.Active_L1 else 0)];
             if Read_Flag (Source) then
                Item.Active (0) := Read_UE (Source, 31) + 1;
@@ -833,17 +1042,23 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
             end if;
             for List in List_Id loop
                if Item.Active (List) > 0 then
-                  Read_List_Changes (Source, Item.Active (List), Item.Changes (List));
+                  Read_List_Changes (Source, Item.Active (List), Dependent, Item.Changes (List));
                end if;
             end loop;
             if (PPS.Weighted_P and then Item.Kind = P_Slice)
               or else (PPS.Weighted_B = 1 and then Item.Kind = B_Slice)
             then
-               Read_Weights (Source, SPS.Chroma_Format > 0, Item);
+               Layer.Weights_Below := Scalable and then not Head.Independent and then Read_Flag (Source);
+               if not Layer.Weights_Below then
+                  Read_Weights (Source, SPS.Chroma_Format > 0, Item);
+               end if;
             end if;
          end if;
-         if Reference_Idc /= 0 then
+         if Reference_Idc /= 0 and then not Follows then
             Read_Marking (Source, Item);
+            if Scalable and then not Extensions (PPS.Sequence).Restricted_Headers then
+               Read_Base_Marking (Source, Head, Layer.Base);
+            end if;
          end if;
          if PPS.Arithmetic and then Item.Kind /= I_Slice then
             Item.Init_Column := Read_UE (Source, 2) + 1;
@@ -868,7 +1083,7 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
             Item.QS := QP;
          end if;
          if PPS.Deblocking_Control then
-            Item.Deblocking := Read_UE (Source, 2);
+            Item.Deblocking := Read_UE (Source, (if Scalable then 6 else 2));
             if Item.Deblocking /= 1 then
                Item.Alpha_Offset := Read_SE (Source, -6, 6) * 2;
                Item.Beta_Offset := Read_SE (Source, -6, 6) * 2;
@@ -879,6 +1094,9 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
               Read (Source, Cycle_Bits (SPS.Width_MBs * SPS.Height_MBs / (if SPS.Frames_Only then 1 else 2),
                                         PPS.Groups.Change_Rate));
          end if;
+         if Scalable then
+            Read_Layer_Fields (Extensions (PPS.Sequence), SPS.Chroma_Format);
+         end if;
          if Source.Failed then
             Result := Failure (Malformed, "invalid or truncated slice header");
          elsif Item.First_MB
@@ -887,7 +1105,37 @@ package body Videolib.Internal.Codecs.AVC_Syntax is
             Result := Failure (Malformed, "slice starts outside the picture");
          end if;
       end;
+   end Read_Slice_Header;
+
+   No_Extensions : constant Layer_Table := [others => (others => <>)];
+
+   procedure Parse_Slice_Header
+     (Source        : in out Bit_Source;
+      IDR           : Boolean;
+      Reference_Idc : Natural;
+      Sequences     : SPS_Table;
+      Pictures      : PPS_Table;
+      Item          : out Slice_Header;
+      Result        : out Outcome;
+      Dependent     : Boolean := False) is
+   begin
+      Read_Slice_Header (Source, IDR, Reference_Idc, Sequences, Pictures, Item, Result, Dependent,
+                         Scalable => False, Head => (others => <>), Extensions => No_Extensions);
    end Parse_Slice_Header;
+
+   procedure Parse_Layer_Slice_Header
+     (Source        : in out Bit_Source;
+      Head          : Layer_Header;
+      Reference_Idc : Natural;
+      Sequences     : SPS_Table;
+      Extensions    : Layer_Table;
+      Pictures      : PPS_Table;
+      Item          : out Slice_Header;
+      Result        : out Outcome) is
+   begin
+      Read_Slice_Header (Source, Head.IDR, Reference_Idc, Sequences, Pictures, Item, Result, Dependent => False,
+                         Scalable => True, Head => Head, Extensions => Extensions);
+   end Parse_Layer_Slice_Header;
 
    function Starts_Picture (Previous, Next : Slice_Header; POC_Type : Natural) return Boolean is
      (Previous.Frame_Num /= Next.Frame_Num
