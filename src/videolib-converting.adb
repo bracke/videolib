@@ -299,7 +299,8 @@ package body Videolib.Converting is
          Shape.Visible_Width := L.Width;
          Shape.Visible_Height := L.Height;
          Videolib.Encoders.Configure
-           (L.Encoder, Shape, Want, Options.Bounds, Status, Options.Token, Options.Workers);
+           (L.Encoder, Shape, Want, Options.Bounds, Status, Options.Token, Options.Workers,
+            Options.Encoding_Card);
          if Status = Ok then
             L.Result := Videolib.Encoders.Track (L.Encoder);
             L.Result.Language := L.Info.Language;

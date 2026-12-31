@@ -49,16 +49,8 @@ package body Videolib.Internal.Codecs.AVC.Card is
    ---------------------------------------------------------------------------------------------------------------
    --  Opening and closing.
 
-   --  The interface's number of a level (Table A-1), or one above all for a level the table does not have.
-   function Level_Code (Level : Natural) return Unsigned_32 is
-     (case Level is
-         when 9 | 10 => 0, when 11 => 1, when 12 => 2, when 13 => 3,
-         when 20 => 4, when 21 => 5, when 22 => 6,
-         when 30 => 7, when 31 => 8, when 32 => 9,
-         when 40 => 10, when 41 => 11, when 42 => 12,
-         when 50 => 13, when 51 => 14, when 52 => 15,
-         when 60 => 16, when 61 => 17, when 62 => 18,
-         when others => 19);
+   function Level_Code (Level : Natural) return Unsigned_32
+     renames Videolib.Internal.Vulkan.Devices.Level_Code;
 
    --  Constraint_set1_flag of a Baseline sequence says that it has nothing that Main does not have.
    function Is_Constrained (Next : Sequence_Parameters) return Boolean is ((Next.Constraints / 64) mod 2 = 1);

@@ -3,16 +3,16 @@ with Ada.Strings.Unbounded;
 package Videolib.Cards is
 
    --  @summary
-   --  Decoding on the graphics card.
+   --  Decoding and encoding on the graphics card.
    --  @description
-   --  A graphics card can decode video with little work for the processor. videolib uses it through the system's Vulkan
-   --  library when the application asks for it; without a card, a driver or this part of videolib
-   --  (VIDEOLIB_VULKAN=disabled) everything decodes on the processor as it always does.
+   --  A graphics card can decode and encode video with little work for the processor. videolib uses it through the
+   --  system's Vulkan library when the application asks for it; without a card, a driver or this part of videolib
+   --  (VIDEOLIB_VULKAN=disabled) the processor does it as it always does.
 
-   --  Whether to decode on the graphics card.
-   --  @enum Off Decode on the processor.
-   --  @enum Prefer Decode on the card what it can decode, and everything else on the processor.
-   --  @enum Require Refuse with the reason what the card does not decode.
+   --  Whether to decode or encode on the graphics card.
+   --  @enum Off Use the processor.
+   --  @enum Prefer Do on the card what it can, and everything else on the processor.
+   --  @enum Require Refuse with the reason what the card cannot do.
    type Card_Use is (Off, Prefer, Require);
 
    --  What the graphics card of this computer does for videolib.
@@ -21,15 +21,18 @@ package Videolib.Cards is
    --  @field Driver The name and version of its driver.
    --  @field Decodes_AVC Whether it decodes H.264. Single videos may still ask for more than it can.
    --  @field Decodes_VP9 Whether it decodes VP9.
+   --  @field Encodes_AVC Whether it encodes H.264 (Videolib.Encoders). Single videos may still ask for more than it
+   --  can.
    --  @field Renders Whether it converts and scales pictures (Videolib.Card_Rendering).
    --  @field Shares_Images Whether it hands rendered images to other parts of a program (Videolib.Card_Rendering).
-   --  @field Reason Why it does not decode, or why there is none.
+   --  @field Reason Why it does not decode video, or why there is none.
    type Card_Report is record
       Found         : Boolean := False;
       Name          : Ada.Strings.Unbounded.Unbounded_String;
       Driver        : Ada.Strings.Unbounded.Unbounded_String;
       Decodes_AVC   : Boolean := False;
       Decodes_VP9   : Boolean := False;
+      Encodes_AVC   : Boolean := False;
       Renders       : Boolean := False;
       Shares_Images : Boolean := False;
       Reason        : Ada.Strings.Unbounded.Unbounded_String;

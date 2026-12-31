@@ -27,6 +27,7 @@ package Videolib.Internal.Encoders is
    --  @field Rate Pictures per second.
    --  @field Between How many pictures may lie between those they are predicted from, both ways.
    --  @field Profile For H.264.
+   --  @field Second_Sets For H.264: number the parameter sets 1, since the stream has others that are 0.
    --  @field Rebuild Whether the sink wants to be told what a decoder will show.
    type Plan is record
       Quality      : Positive := 90;
@@ -41,6 +42,7 @@ package Videolib.Internal.Encoders is
       Rate         : Ratio := (25, 1);
       Between      : Natural := 0;
       Profile      : AVC_Profile := High;
+      Second_Sets  : Boolean := False;
       Rebuild      : Boolean := False;
    end record;
 
@@ -112,6 +114,9 @@ package Videolib.Internal.Encoders is
 
    --  How far pictures and packets may be out of order.
    function Reordering (Coder : Video_Encoder) return Natural is (0);
+
+   --  Whether it works on the graphics card now.
+   function On_Card (Coder : Video_Encoder) return Boolean is (False);
 
    --  Whether helper tasks are of use to it.
    function Uses_Workers (Coder : Video_Encoder) return Boolean is (False);

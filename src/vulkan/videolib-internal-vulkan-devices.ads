@@ -13,6 +13,9 @@ package Videolib.Internal.Vulkan.Devices is
    type Card_Codec is (H264, VP9);
    type Codec_Flags is array (Card_Codec) of Boolean;
 
+   --  What a card is wanted for.
+   type Purpose is (Decoding, Painting, Encoding);
+
    --  Hands out the right to use the queues of a device, which one task at a time may do.
    protected type Turn is
       entry Take;
@@ -28,17 +31,22 @@ package Videolib.Internal.Vulkan.Devices is
       Messenger  : API.Handle := 0;
       I          : Calls.Instance_Calls;
       D          : Calls.Device_Calls;
-      --  The queue that decodes and the one that copies and computes.
+      --  The queue that decodes, the one that encodes and the one that copies and computes.
       Decode_Family  : Unsigned_32 := 0;
+      Encode_Family  : Unsigned_32 := 0;
       Compute_Family : Unsigned_32 := 0;
       Decode_Queue   : System.Address := System.Null_Address;
+      Encode_Queue   : System.Address := System.Null_Address;
       Compute_Queue  : System.Address := System.Null_Address;
       Queues         : Turn;
       Memory     : API.Physical_Device_Memory_Properties;
       Limits     : API.Physical_Device_Limits;
       Codecs     : Codec_Flags := [others => False];
-      --  Whether the decode queue answers whether a picture was decoded.
-      Answers    : Boolean := False;
+      --  Whether it encodes H.264.
+      Encodes    : Boolean := False;
+      --  Whether the queues that decode and encode answer whether a picture was.
+      Answers        : Boolean := False;
+      Encode_Answers : Boolean := False;
       --  Whether it runs the programs of Shaders, which need whole numbers of 64 bits.
       Paints     : Boolean := False;
       --  Whether images and semaphores can be handed to other devices, and how: a bit of the interface.
@@ -61,10 +69,10 @@ package Videolib.Internal.Vulkan.Devices is
    type Verdict is (Fine, Refused, No_Room, Damaged, In_Use, Lost);
 
    --  The device all decoders share, opened when there is none or when the one before was lost; null, with the
-   --  Reason, when this computer has no driver or no card that decodes video or, where For_Video is False, none that
-   --  paints. Of several cards the best one that decodes video is taken, whatever For_Video says.
+   --  Reason, when this computer has no driver or no card for the purpose. Of several cards the best one that decodes
+   --  video is taken, whatever the purpose.
    procedure Acquire
-     (Item : out Device_Access; Reason : out Ada.Strings.Unbounded.Unbounded_String; For_Video : Boolean := True);
+     (Item : out Device_Access; Reason : out Ada.Strings.Unbounded.Unbounded_String; Wanted : Purpose := Decoding);
 
    --  Have a device that somebody else has too.
    procedure Share (Item : not null Device_Access);
@@ -83,8 +91,13 @@ package Videolib.Internal.Vulkan.Devices is
    procedure Find_Memory
      (Item : Device; Allowed, Wanted, Liked : Unsigned_32; Index : out Unsigned_32; Found : out Boolean);
 
+   --  Wait until a timeline semaphore has reached Value, for a user that wants to free what the card may still work on.
+   --  A lost device is waited for too, but not for long: it may be another user who found that it hangs.
+   procedure Settle (Item : in out Device; Line : API.Handle; Value : Unsigned_64);
+
    --  Submit a command buffer to a queue of the device: it runs when the timeline semaphore Order has reached After,
-   --  and then sets it to Reaches, and another timeline, Also, to Also_Reaches.
+   --  and another one, Besides, Besides_After, and then sets Order to Reaches, and another timeline, Also, to
+   --  Also_Reaches. A lost device gets no more work.
    procedure Submit
      (Item    : in out Device;
       Queue   : System.Address;
@@ -94,7 +107,20 @@ package Videolib.Internal.Vulkan.Devices is
       Reaches : Unsigned_64;
       Good    : out Boolean;
       Also    : API.Handle := 0;
-      Also_Reaches : Unsigned_64 := 0);
+      Also_Reaches  : Unsigned_64 := 0;
+      Besides       : API.Handle := 0;
+      Besides_After : Unsigned_64 := 0);
+
+   --  A level of H.264, ten times its number and 9 for 1b, as the interface numbers it.
+   function Level_Code (Level : Natural) return Unsigned_32 is
+     (case Level is
+         when 9 | 10 => 0, when 11 => 1, when 12 => 2, when 13 => 3,
+         when 20 => 4, when 21 => 5, when 22 => 6,
+         when 30 => 7, when 31 => 8, when 32 => 9,
+         when 40 => 10, when 41 => 11, when 42 => 12,
+         when 50 => 13, when 51 => 14, when 52 => 15,
+         when 60 => 16, when 61 => 17, when 62 => 18,
+         when others => 19);
 
    --  For tests: ask for the validation layer when the next device is opened, and what it has said since. Layered is
    --  False when the layer is not installed.

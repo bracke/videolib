@@ -122,13 +122,6 @@ private
    Ring_Size : constant := 8;
    subtype Ring_Index is Natural range 0 .. Ring_Size - 1;
 
-   type Image is record
-      Object : API.Handle := 0;
-      Memory : API.Handle := 0;
-      View   : API.Handle := 0;
-      Bytes  : Byte_Count := 0;
-   end record;
-
    type Step is record
       Commands : System.Address := System.Null_Address;   --  for the decode queue
       Copies   : System.Address := System.Null_Address;   --  for the compute queue
@@ -140,8 +133,8 @@ private
    type Step_Ring is array (Ring_Index) of Step;
 
    type Picture_State is record
-      Kept    : Image;             --  as references need it
-      Shown   : Image;             --  apart from it where the card wants that
+      Kept    : Stores.Image;             --  as references need it
+      Shown   : Stores.Image;             --  apart from it where the card wants that
       Back    : Stores.Buffer;
       Sent    : Boolean := False;
       Ready   : Unsigned_64 := 0;  --  the value of the timeline at which Back is filled
@@ -161,7 +154,7 @@ private
       Together   : Boolean := False;
       Apart      : Boolean := False;
       --  The image of all references where they may not be apart.
-      Layers     : Image;
+      Layers     : Stores.Image;
       Alignment  : Unsigned_64 := 1;
       Video      : API.Handle := 0;
       Memories   : Handle_List := [others => 0];

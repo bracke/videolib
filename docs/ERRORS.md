@@ -173,7 +173,7 @@ ones it dropped. `check_all` verifies that every value below is listed here.
 | `encode_time` | A picture has no time and no frame rate was given, or its time is not after that of the picture before; it is not taken. |
 | `encode_left_out` | A GIF picture was left out: it would be shown for less than two hundredths of a second (warning). |
 | `encode_failed` | A picture could not be encoded. |
-| `codec_card_lost` | The graphics card failed; decoding goes on by the processor at the next starting point, or stops if the card is required. |
+| `codec_card_lost` | The graphics card failed; decoding goes on by the processor at the next starting point, encoding with a new key picture; both stop if the card is required. |
 | `time_overflow` | A timestamp does not fit after conversion. |
 | `time_conflict` | Container and codec timing disagree. |
 | `seek_no_sync_point` | No sync point on the requested side of the target. |

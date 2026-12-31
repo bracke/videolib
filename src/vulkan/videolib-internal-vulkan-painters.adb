@@ -218,7 +218,7 @@ package body Videolib.Internal.Vulkan.Painters is
       Works : Boolean;
    begin
       Close (Item);
-      Acquire (Item.Device, Reason, For_Video => False);
+      Acquire (Item.Device, Reason, Painting);
       if Item.Device = null then
          Result := Refused;
          return;

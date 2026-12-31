@@ -93,6 +93,8 @@ package Videolib.Internal.Vulkan.Calls is
       Cmd_End_Video_Coding                  : Cmd_End_Video_Coding_Call;
       Cmd_Control_Video_Coding              : Cmd_Control_Video_Coding_Call;
       Cmd_Decode_Video                      : Cmd_Decode_Video_Call;
+      Cmd_Encode_Video                      : Cmd_Encode_Video_Call;
+      Get_Encoded_Video_Session_Parameters  : Get_Encoded_Video_Session_Parameters_Call;
       Create_Shader_Module                  : Create_Shader_Module_Call;
       Destroy_Shader_Module                 : Destroy_Shader_Module_Call;
       Create_Descriptor_Set_Layout          : Create_Descriptor_Set_Layout_Call;

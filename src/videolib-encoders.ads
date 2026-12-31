@@ -1,4 +1,5 @@
 with Videolib.Diagnostics;
+with Videolib.Cards;
 with Videolib.Frames;
 with Videolib.Limits;
 with Videolib.Packets;
@@ -21,6 +22,9 @@ package Videolib.Encoders is
    --  H.264, VP8 and VP9 predict pictures from others and are by far the smallest. They write 8 bits in 4:2:0, to which
    --  other formats are converted; RGB becomes YCbCr of the limited range. For H.264 this build must include it
    --  (Can_Encode tells), and width and height must be even.
+   --
+   --  A graphics card can encode H.264 in a fraction of the time, for packets that are larger at the same quality; see
+   --  docs/GRAPHICS_CARD.md.
    --
    --  Raw video and FFV1 keep every sample. Motion JPEG and GIF do not: Motion JPEG converts to what JFIF prescribes,
    --  8 bits, full range and the matrix of BT.601, and GIF to 256 colours of sRGB for each picture, as it is displayed.
@@ -115,6 +119,10 @@ package Videolib.Encoders is
    --  @param Workers The most tasks that encode at the same time, the caller included; Workers - 1 above
    --  Bounds.Max_Workers is Over_Limit. The rows of a picture are shared among them; Motion JPEG encodes so many
    --  pictures at once, and its packets come up to Workers - 1 pictures later.
+   --  @param Card Whether to encode H.264 on the graphics card (Videolib.Cards). With Prefer the processor encodes what
+   --  the card cannot, and goes on when the card stops working; Diagnostics says so. With Require Configure answers
+   --  Unsupported_Feature or Over_Limit then, and a card that stops working ends the encoder with Io_Error. Packets
+   --  come up to ten pictures later.
    procedure Configure
      (Item     : in out Encoder;
       Like     : Videolib.Frames.Frame_Info;
@@ -122,7 +130,8 @@ package Videolib.Encoders is
       Bounds   : Videolib.Limits.Limit_Set;
       Status   : out Status_Code;
       Token    : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
-      Workers  : Positive := 4);
+      Workers  : Positive := 4;
+      Card     : Videolib.Cards.Card_Use := Videolib.Cards.Off);
 
    --  The description of the stream, for Videolib.Writers and Videolib.Decoders.
    --  @param Item The encoder; configured.
@@ -162,6 +171,11 @@ package Videolib.Encoders is
    --  @param Item The encoder.
    --  @return The bounded list.
    function Diagnostics (Item : Encoder) return Videolib.Diagnostics.Diagnostic_List;
+
+   --  Whether the graphics card encodes the frames now.
+   --  @param Item The encoder.
+   --  @return False also after the card stopped working, and when Item is not configured.
+   function On_Card (Item : Encoder) return Boolean;
 
    --  The helper tasks the encoder runs.
    --  @param Item The encoder.

@@ -20,6 +20,7 @@ with Videolib.Timestamps;
 
 package body Videolib.Encoders is
 
+   use type Videolib.Cards.Card_Use;
    use Videolib.Internal;
    use type Videolib.Colour.Colour_Range;
    use type Videolib.Colour.Matrix_Coefficients;
@@ -187,7 +188,8 @@ package body Videolib.Encoders is
       Bounds   : Videolib.Limits.Limit_Set;
       Status   : out Status_Code;
       Token    : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
-      Workers  : Positive := 4) is
+      Workers  : Positive := 4;
+      Card     : Videolib.Cards.Card_Use := Videolib.Cards.Off) is
    begin
       if Item.Current /= Unconfigured then
          Status := Invalid_State;
@@ -206,6 +208,7 @@ package body Videolib.Encoders is
                    Bounds      => Bounds,
                    Work        => Work_Budget.Start (Bounds.Max_Work_Units, Token),
                    Diagnostics => Videolib.Diagnostics.Empty,
+                   Card        => Card,
                    others      => <>);
       if not Usable (Like) then
          Videolib.Diagnostics.Add
@@ -219,15 +222,34 @@ package body Videolib.Encoders is
          Status := Over_Limit;
          return;
       end if;
-      Item.Coder :=
-        (case Settings.Codec is
-            when Raw_Video => new Coders.Raw.Raw_Encoder,
-            when FFV1      => new Coders.FFV1.FFV1_Encoder,
-            when AVC       => Coders.AVC_Option.Create,
-            when MJPEG     => new Coders.MJPEG.MJPEG_Encoder,
-            when VP8       => new Coders.VP8.VP8_Encoder,
-            when VP9       => new Videolib.Internal.Codecs.VP9.Encoding.VP9_Encoder,
-            when others    => new Coders.GIF.GIF_Encoder);
+      Item.Coder := null;
+      if Card /= Videolib.Cards.Off then
+         if Settings.Codec = AVC then
+            Item.Coder := Coders.AVC_Option.Create (On_Card => True);
+         end if;
+         if Item.Coder = null then
+            Videolib.Diagnostics.Add
+              (Item.Env.Diagnostics, Videolib.Diagnostics.Codec_Card_Not_Used,
+               (if Card = Videolib.Cards.Require then Videolib.Diagnostics.Error else Videolib.Diagnostics.Information),
+               (if Settings.Codec = AVC then "this build does not use graphics cards"
+                else "videolib does not encode this codec on graphics cards"));
+            if Card = Videolib.Cards.Require then
+               Status := Unsupported_Feature;
+               return;
+            end if;
+         end if;
+      end if;
+      if Item.Coder = null then
+         Item.Coder :=
+           (case Settings.Codec is
+               when Raw_Video => new Coders.Raw.Raw_Encoder,
+               when FFV1      => new Coders.FFV1.FFV1_Encoder,
+               when AVC       => Coders.AVC_Option.Create,
+               when MJPEG     => new Coders.MJPEG.MJPEG_Encoder,
+               when VP8       => new Coders.VP8.VP8_Encoder,
+               when VP9       => new Videolib.Internal.Codecs.VP9.Encoding.VP9_Encoder,
+               when others    => new Coders.GIF.GIF_Encoder);
+      end if;
       if Workers > 1 and then Item.Coder.Uses_Workers then
          Item.Pool := new Worker_Pools.Pool;
          Worker_Pools.Start (Item.Pool.all, Workers - 1);
@@ -254,6 +276,7 @@ package body Videolib.Encoders is
              Rate         => Settings.Frame_Rate,
              Between      => (if Settings.Between then 1 else 0),
              Profile      => Coders.AVC_Profile'Val (H264_Profile'Pos (Settings.Profile)),
+             Second_Sets  => False,
              Rebuild      => False),
             Item.Env, Item.Description, Status);
       exception
@@ -421,6 +444,8 @@ package body Videolib.Encoders is
    function State (Item : Encoder) return Encoder_State is (Item.Current);
 
    function Diagnostics (Item : Encoder) return Videolib.Diagnostics.Diagnostic_List is (Item.Env.Diagnostics);
+
+   function On_Card (Item : Encoder) return Boolean is (Item.Coder /= null and then Item.Coder.On_Card);
 
    function Helper_Tasks (Item : Encoder) return Natural is
      (if Item.Pool = null then 0 else Worker_Pools.Helpers (Item.Pool.all));

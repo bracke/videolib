@@ -1,4 +1,3 @@
-with Videolib.Colour;
 with Videolib.Internal.Codecs.AVC_Entropy;
 with Videolib.Internal.Encoders.AVC_Pictures;
 with Videolib.Internal.Encoders.AVC_Slices;
@@ -72,7 +71,6 @@ private
       Account     : Memory_Budget.Account;
       Reserved    : Byte_Count := 0;
       Want        : Plan;
-      Colour      : Videolib.Colour.Colour_Description;
       Width_MBs, Height_MBs : Positive := 1;
       Most_Group  : Positive := 1;                 --  pictures up to the next that is not predicted from both sides
       Most_References : Positive := 1;

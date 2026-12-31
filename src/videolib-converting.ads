@@ -81,6 +81,7 @@ package Videolib.Converting is
    --  @field Watcher Is told how far the conversion is; may be null.
    --  @field Workers The most tasks that work on pictures at the same time.
    --  @field Card Whether pictures are decoded on the graphics card.
+   --  @field Encoding_Card Whether they are encoded there, which is for H.264.
    type Convert_Options is record
       Tracks         : Videolib.Tracks.Track_Id_Vectors.Vector;
       Pictures       : Picture_Treatment := Encode_Pictures;
@@ -105,6 +106,7 @@ package Videolib.Converting is
       Watcher        : access Videolib.Copying.Observer'Class := null;
       Workers        : Positive := 4;
       Card           : Videolib.Cards.Card_Use := Videolib.Cards.Off;
+      Encoding_Card  : Videolib.Cards.Card_Use := Videolib.Cards.Off;
    end record;
 
    --  What became of a track.

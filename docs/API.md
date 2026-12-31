@@ -116,6 +116,7 @@ A thumbnail's filters see that one frame only.
 ## The graphics card
 
 `Card => Prefer` or `Require` in `Decoders.Configure`, `Session_Options` and `Players` lets the graphics card decode;
+in `Encoders.Configure` and as `Encoding_Card` in `Converting.Convert_Options` it lets the card encode H.264, and
 `Videolib.Card_Rendering` renders on it. The default is `Off`. [GRAPHICS_CARD.md](GRAPHICS_CARD.md) has the contract, the
 limits and measurements.
 

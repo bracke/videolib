@@ -97,6 +97,10 @@ of pictures being decoded, copies back), `.Kept_Pictures` (pictures that frames 
 `.Shaders`, and `.Shown_Images` (images given to others). The AVC and VP9 decoders parse a stream as always and hand
 the parsed picture to a session instead of reconstructing it; output order, references and errors stay theirs.
 
+`src/avc/vulkan/` also holds the encoder of the card: `Encoders.AVC_Card_Sessions` (the video session, its queries and rate
+control) and `Encoders.AVC_Card_Coding`, which chooses the order of pictures and keeps those not yet written, so that the
+encoder on the processor can take over. Both encoders write their parameter sets through `Encoders.AVC_Headers`.
+
 ## The network
 
 `src/network/` holds everything that opens connections; no other package of videolib uses it. `Network.Files` is a source

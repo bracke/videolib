@@ -103,6 +103,8 @@ package body Videolib.Internal.Vulkan.Calls is
    procedure Take_It is new Take (Cmd_End_Video_Coding_Call);
    procedure Take_It is new Take (Cmd_Control_Video_Coding_Call);
    procedure Take_It is new Take (Cmd_Decode_Video_Call);
+   procedure Take_It is new Take (Cmd_Encode_Video_Call);
+   procedure Take_It is new Take (Get_Encoded_Video_Session_Parameters_Call);
    procedure Take_It is new Take (Create_Shader_Module_Call);
    procedure Take_It is new Take (Destroy_Shader_Module_Call);
    procedure Take_It is new Take (Create_Descriptor_Set_Layout_Call);
@@ -230,6 +232,10 @@ package body Videolib.Internal.Vulkan.Calls is
       Take_It (Find, Device, "vkCmdEndVideoCodingKHR", False, Table.Cmd_End_Video_Coding, Found);
       Take_It (Find, Device, "vkCmdControlVideoCodingKHR", False, Table.Cmd_Control_Video_Coding, Found);
       Take_It (Find, Device, "vkCmdDecodeVideoKHR", False, Table.Cmd_Decode_Video, Found);
+      Take_It (Find, Device, "vkCmdEncodeVideoKHR", False, Table.Cmd_Encode_Video, Found);
+      Take_It
+        (Find, Device, "vkGetEncodedVideoSessionParametersKHR", False,
+         Table.Get_Encoded_Video_Session_Parameters, Found);
       Take_It (Find, Device, "vkCreateShaderModule", True, Table.Create_Shader_Module, Found);
       Take_It (Find, Device, "vkDestroyShaderModule", True, Table.Destroy_Shader_Module, Found);
       Take_It (Find, Device, "vkCreateDescriptorSetLayout", True, Table.Create_Descriptor_Set_Layout, Found);

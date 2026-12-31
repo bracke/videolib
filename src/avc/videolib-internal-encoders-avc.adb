@@ -2,204 +2,20 @@ with Ada.Numerics.Long_Elementary_Functions;
 with Ada.Unchecked_Deallocation;
 with Interfaces;
 with Videolib.Diagnostics;
+with Videolib.Internal.Encoders.AVC_Headers;
 with Videolib.Internal.Encoders.AVC_Search;
-with Videolib.Internal.Muxing;
-with Videolib.Internal.Picture_Samples;
 with Videolib.Internal.Work_Budget;
-with Videolib.Pixel_Formats;
 
 package body Videolib.Internal.Encoders.AVC is
 
    use Interfaces;
+   use Videolib.Internal.Encoders.AVC_Headers;
    use Videolib.Internal.Encoders.AVC_Slices;
    use Videolib.Internal.Encoders.AVC_Writing;
-
-   use type Byte_Offset;
-
-   Number_Bits : constant := 8;       --  of frame_num
-   Order_Bits  : constant := 10;      --  of pic_order_cnt_lsb
 
    procedure Release is new Ada.Unchecked_Deallocation (Input, Input_Access);
    procedure Release is new Ada.Unchecked_Deallocation (Picture, Picture_Access);
    procedure Release is new Ada.Unchecked_Deallocation (Level_Store, Levels_Holder);
-
-   ---------------------------------------------------------------------------------------------------------------
-   --  Levels (table A-1).
-
-   --  @field Speed MaxMBPS. @field Size MaxFS. @field Held MaxDpbMbs. @field Rate MaxBR in kbit/s, @field Buffer
-   --  MaxCPB in kbit.
-   type Level_Limit is record
-      Code   : Positive;
-      Speed  : Positive;
-      Size   : Positive;
-      Held   : Positive;
-      Rate   : Positive;
-      Buffer : Positive;
-   end record;
-   type Level_List is array (Positive range <>) of Level_Limit;
-   Limits : constant Level_List :=
-     [(10, 1_485, 99, 396, 64, 175), (11, 3_000, 396, 900, 192, 500), (12, 6_000, 396, 2_376, 384, 1_000),
-      (13, 11_880, 396, 2_376, 768, 2_000), (20, 11_880, 396, 2_376, 2_000, 2_000),
-      (21, 19_800, 792, 4_752, 4_000, 4_000), (22, 20_250, 1_620, 8_100, 4_000, 4_000),
-      (30, 40_500, 1_620, 8_100, 10_000, 10_000), (31, 108_000, 3_600, 18_000, 14_000, 14_000),
-      (32, 216_000, 5_120, 20_480, 20_000, 20_000), (40, 245_760, 8_192, 32_768, 20_000, 25_000),
-      (41, 245_760, 8_192, 32_768, 50_000, 62_500), (42, 522_240, 8_704, 34_816, 50_000, 62_500),
-      (50, 589_824, 22_080, 110_400, 135_000, 135_000), (51, 983_040, 36_864, 184_320, 240_000, 240_000),
-      (52, 2_073_600, 36_864, 184_320, 240_000, 240_000), (60, 4_177_920, 139_264, 696_320, 240_000, 240_000),
-      (61, 8_355_840, 139_264, 696_320, 480_000, 480_000), (62, 16_711_680, 139_264, 696_320, 800_000, 800_000)];
-
-   --  The lowest level that allows the pictures; 0 if none does.
-   function Level_For (Coder : AVC_Encoder) return Natural is
-      Size : constant Positive := Coder.Width_MBs * Coder.Height_MBs;
-      Rate : constant Long_Float :=
-        (if Coder.Want.Rate_Known
-         then Long_Float (Coder.Want.Rate.Numerator) / Long_Float (Coder.Want.Rate.Denominator) else 30.0);
-      Bits : constant Long_Float := Long_Float (Coder.Want.Bit_Rate) / 1_000.0;
-   begin
-      for L of Limits loop
-         if Size <= L.Size and then Coder.Width_MBs ** 2 <= 8 * L.Size and then Coder.Height_MBs ** 2 <= 8 * L.Size
-           and then Long_Float (Size) * Rate <= Long_Float (L.Speed)
-           and then Size * Coder.Most_References <= L.Held
-           and then Bits <= Long_Float (L.Rate) and then Bits * Rate_Control.Bucket_Seconds <= Long_Float (L.Buffer)
-         then
-            return L.Code;
-         end if;
-      end loop;
-      return 0;
-   end Level_For;
-
-   ---------------------------------------------------------------------------------------------------------------
-   --  Parameter sets.
-
-   --  Table 7-1: reference pictures have a nal_ref_idc above 0 in bits 5 and 6.
-   IDR_Unit   : constant := 16#65#;
-   SPS_Unit   : constant := 16#67#;
-   PPS_Unit   : constant := 16#68#;
-   Kept_Unit  : constant := 16#41#;     --  a reference
-   Other_Unit : constant := 16#01#;
-
-   function Profile_Code (P : AVC_Profile) return Positive is
-     (case P is when Baseline => 66, when Main => 77, when High => 100);
-   --  A Baseline stream has none of what other profiles lack, a Main stream says that it is one.
-   function Constraints (P : AVC_Profile) return Natural is
-     (case P is when Baseline => 16#C0#, when Main => 16#40#, when High => 0);
-
-   procedure Write_Sequence
-     (Coder : in out AVC_Encoder; Like : Videolib.Frames.Frame_Info; Level : Positive)
-   is
-      use Videolib.Colour;
-      W      : Bit_Writer renames Coder.Writer;
-      C      : Colour_Description renames Coder.Colour;
-      Right  : constant Natural := 8 * Coder.Width_MBs - Like.Visible_Width / 2;
-      Bottom : constant Natural := 8 * Coder.Height_MBs - Like.Visible_Height / 2;
-      Aspect : Ratio renames Like.Sample_Aspect;
-      Shown  : constant Boolean :=
-        Like.Aspect_Known and then Aspect.Numerator in 1 .. 65_535 and then Aspect.Denominator <= 65_535;
-      Site   : constant Natural :=
-        (case C.Location is
-            when Center_Location => 1, when Top_Left_Location => 2, when Top_Location => 3,
-            when Bottom_Left_Location => 4, when Bottom_Location => 5, when others => 0);
-      Timed  : constant Boolean :=
-        Coder.Want.Rate_Known and then Coder.Want.Rate.Numerator < 2 ** 30
-        and then Coder.Want.Rate.Denominator < 2 ** 30;
-   begin
-      Clear (W);
-      Reserve (W, 256);
-      Put (W, Profile_Code (Coder.Want.Profile), 8);
-      Put (W, Constraints (Coder.Want.Profile), 8);
-      Put (W, Level, 8);
-      Put_UE (W, 0);
-      if Coder.Want.Profile = High then
-         Put_UE (W, 1);                          --  4:2:0
-         Put_UE (W, 0);
-         Put_UE (W, 0);
-         Put (W, 0, 2);
-      end if;
-      Put_UE (W, Number_Bits - 4);
-      Put_UE (W, 0);
-      Put_UE (W, Order_Bits - 4);
-      Put_UE (W, Coder.Most_References);
-      Put_Flag (W, False);
-      Put_UE (W, Coder.Width_MBs - 1);
-      Put_UE (W, Coder.Height_MBs - 1);
-      Put_Flag (W, True);                        --  frame_mbs_only_flag
-      Put_Flag (W, True);                        --  direct_8x8_inference_flag
-      Put_Flag (W, Right > 0 or else Bottom > 0);
-      if Right > 0 or else Bottom > 0 then
-         Put_UE (W, 0);
-         Put_UE (W, Right);
-         Put_UE (W, 0);
-         Put_UE (W, Bottom);
-      end if;
-      Put_Flag (W, True);                        --  vui_parameters_present_flag
-      Put_Flag (W, Shown);
-      if Shown then
-         Put (W, 255, 8);
-         Put (W, Natural (Aspect.Numerator), 16);
-         Put (W, Natural (Aspect.Denominator), 16);
-      end if;
-      Put_Flag (W, False);
-      Put_Flag (W, True);                        --  video_signal_type_present_flag
-      Put (W, 5, 3);
-      Put_Flag (W, C.Sample_Range = Full_Range);
-      Put_Flag (W, True);
-      Put (W, Muxing.Code_Of (C.Primaries), 8);
-      Put (W, Muxing.Code_Of (C.Transfer), 8);
-      Put (W, Muxing.Code_Of (C.Matrix), 8);
-      Put_Flag (W, Site > 0);
-      if Site > 0 then
-         Put_UE (W, Site);
-         Put_UE (W, Site);
-      end if;
-      Put_Flag (W, Timed);
-      if Timed then
-         Put_Flag (W, False);
-         Put (W, Natural (Coder.Want.Rate.Denominator), 31);
-         Put_Flag (W, False);
-         Put (W, 2 * Natural (Coder.Want.Rate.Numerator), 31);
-         Put_Flag (W, False);
-      end if;
-      Put_Flag (W, False);
-      Put_Flag (W, False);
-      Put_Flag (W, False);
-      Put_Flag (W, True);                        --  bitstream_restriction_flag
-      Put_Flag (W, True);
-      Put_UE (W, 0);
-      Put_UE (W, 0);
-      Put_UE (W, 15);
-      Put_UE (W, 15);
-      Put_UE (W, Coder.Reordering);
-      Put_UE (W, Coder.Most_References);
-      Finish (W);
-   end Write_Sequence;
-
-   procedure Write_Pictures (Coder : in out AVC_Encoder) is
-      W : Bit_Writer renames Coder.Writer;
-   begin
-      Clear (W);
-      Reserve (W, 64);
-      Put_UE (W, 0);
-      Put_UE (W, 0);
-      Put_Flag (W, Coder.Want.Profile /= Baseline);
-      Put_Flag (W, False);
-      Put_UE (W, 0);
-      Put_UE (W, 0);
-      Put_UE (W, 0);
-      Put_Flag (W, False);
-      Put (W, (if Coder.Most_Group > 1 then 2 else 0), 2);
-      Put_SE (W, 0);
-      Put_SE (W, 0);
-      Put_SE (W, 0);
-      Put_Flag (W, True);                        --  deblocking_filter_control_present_flag
-      Put_Flag (W, False);
-      Put_Flag (W, False);
-      if Coder.Want.Profile = High then
-         Put_Flag (W, True);                     --  transform_8x8_mode_flag
-         Put_Flag (W, False);
-         Put_SE (W, 0);
-      end if;
-      Finish (W);
-   end Write_Pictures;
 
    ---------------------------------------------------------------------------------------------------------------
 
@@ -218,53 +34,28 @@ package body Videolib.Internal.Encoders.AVC is
       Track  : in out Videolib.Tracks.Track_Info;
       Status : out Status_Code)
    is
-      Level : Natural;
-      Setup : Byte_Lists.Byte_List;
-
-      procedure Refuse (Detail : String; Answer : Status_Code := Unsupported_Feature) is
-      begin
-         Videolib.Diagnostics.Add
-           (Env.Diagnostics, Videolib.Diagnostics.Encode_Unsupported, Detail => Detail);
-         Status := Answer;
-      end Refuse;
-
-      --  A parameter set in its record: its length in two bytes, then the unit.
-      procedure Add_Set (Header : Unsigned_8) is
-         Unit : Byte_Lists.Byte_List;
-
-         procedure Copy (Data : Byte_Array) is
-         begin
-            Setup.Add (Data (Data'First + 2 .. Data'Last));
-         end Copy;
-      begin
-         Add_Unit (Coder.Writer, Header, True, Unit);
-         Unit.Read (Copy'Access);
-      end Add_Set;
+      Frame_Shape : constant Shape := Shape_Of (Want, Like);
+      Level       : Natural;
+      Sequence, Pictures : Set_List (1 .. 1);
    begin
       Close (Coder);
       Coder.Want := Want;
-      if Like.Visible_Width mod 2 /= 0 or else Like.Visible_Height mod 2 /= 0 then
-         Refuse ("H.264 in 4:2:0 needs an even width and height");
-         return;
-      elsif Picture_Samples.Shape_Of (Like.Layout.Format).Has (4) and then not Want.Drop_Alpha then
-         Refuse ("H.264 has no alpha");
-         return;
-      elsif Want.Bit_Rate > 0 and then not Want.Rate_Known then
-         Refuse ("a bit rate needs the frame rate", Invalid_Argument);
+      Check (Want, Like, Env, Status);
+      if Status /= Ok then
          return;
       end if;
-      Coder.Width_MBs := (Like.Visible_Width + 15) / 16;
-      Coder.Height_MBs := (Like.Visible_Height + 15) / 16;
-      Coder.Most_Group := (if Want.Between > 0 and then Want.Profile /= Baseline then 4 else 1);
-      Coder.Most_References :=
-        (if Coder.Most_Group > 1 then 4
-         else (case Want.Effort_Level is when Fast => 1, when Normal => 2, when Best => 4));
-      Level := Level_For (Coder);
+      Coder.Width_MBs := Frame_Shape.Width_MBs;
+      Coder.Height_MBs := Frame_Shape.Height_MBs;
+      Coder.Most_Group := (if Frame_Shape.Between then 4 else 1);
+      Coder.Most_References := Frame_Shape.Most_References;
+      Level := Level_For (Want, Frame_Shape);
       if Level = 0 then
-         Refuse ("no level of H.264 allows this size, frame rate and bit rate");
+         Videolib.Diagnostics.Add
+           (Env.Diagnostics, Videolib.Diagnostics.Encode_Unsupported,
+            Detail => "no level of H.264 allows this size, frame rate and bit rate");
+         Status := Unsupported_Feature;
          return;
       end if;
-      Coder.Colour := Stills.Colours_Of (Like);
       Memory_Budget.Reserve (Env.Account, Room_For (Coder), Status);
       if Status /= Ok then
          return;
@@ -292,29 +83,8 @@ package body Videolib.Internal.Encoders.AVC is
          Coder.Control := Rate_Control.Start (Want.Bit_Rate, Want.Rate);
       end if;
 
-      Setup.Add_BE (1, 1);
-      Setup.Add_BE (Unsigned_64 (Profile_Code (Want.Profile)), 1);
-      Setup.Add_BE (Unsigned_64 (Constraints (Want.Profile)), 1);
-      Setup.Add_BE (Unsigned_64 (Level), 1);
-      Setup.Add_BE (16#FFE1#, 2);
-      Write_Sequence (Coder, Like, Level);
-      Add_Set (SPS_Unit);
-      Setup.Add_BE (1, 1);
-      Write_Pictures (Coder);
-      Add_Set (PPS_Unit);
-      if Want.Profile = High then
-         Setup.Add_BE (16#FDF8F800#, 4);
-      end if;
-      Track.Codec := Videolib.AVC;
-      Track.Codec_Private.Clear;
-      for B of Byte_Array'(Setup.Data) loop
-         Track.Codec_Private.Append (B);
-      end loop;
-      Track.Video.Format_Known := True;
-      Track.Video.Bit_Depth := 8;
-      Track.Video.Alpha := False;
-      Track.Video.Native_Format := Videolib.Pixel_Formats.YUV420_8;
-      Track.Video.Colour := Coder.Colour;
+      Write_Sets (Coder.Writer, Want, Like, Frame_Shape, Level, Sequence (1), Pictures (1));
+      Describe (Track, Want, Like, Level, Sequence, Pictures);
    end Configure;
 
    overriding procedure Close (Coder : in out AVC_Encoder) is
@@ -391,7 +161,7 @@ package body Videolib.Internal.Encoders.AVC is
       Reserve (W, 256);
       Put_UE (W, 0);
       Put_UE (W, (case S.Kind is when P_Slice => 5, when B_Slice => 6, when I_Slice => 7));
-      Put_UE (W, 0);
+      Put_UE (W, Boolean'Pos (Coder.Want.Second_Sets));
       Put (W, S.Current.Number, Number_Bits);
       if Part = Key then
          Put_UE (W, Coder.Key_Number);
@@ -542,8 +312,7 @@ package body Videolib.Internal.Encoders.AVC is
             Long_Float (if S.Kind = I_Slice then Item.Costs.Alone else Item.Costs.Moved), Step);
          Base := Step_To_QP (Step) + Offset (Part);
       else
-         Base := Integer (10.0 + 41.0 * (Long_Float (100 - Natural'Min (100, Coder.Want.Quality)) / 100.0) ** 0.6)
-           + Offset (Part);
+         Base := Quantiser_For (Coder.Want.Quality) + Offset (Part);
       end if;
       for Turn in 1 .. 3 loop
          S.QP := Integer'Max (10, Integer'Min (51, Base));

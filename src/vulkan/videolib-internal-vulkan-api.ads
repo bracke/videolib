@@ -137,6 +137,34 @@ package Videolib.Internal.Vulkan.API is
    External_Memory_Feature_Exportable : constant Unsigned_32 := 2 ** 1;
    External_Semaphore_Feature_Exportable : constant Unsigned_32 := 1;
    External_Memory_Feature_Dedicated_Only : constant Unsigned_32 := 1;
+   Queue_Video_Encode : constant Unsigned_32 := 2 ** 6;
+   Video_Codec_Operation_Encode_H264 : constant Unsigned_32 := 2 ** 16;
+   Image_Usage_Video_Encode_Src : constant Unsigned_32 := 2 ** 14;
+   Image_Usage_Video_Encode_Dpb : constant Unsigned_32 := 2 ** 15;
+   Image_Layout_Video_Encode_Src : constant Unsigned_32 := 1_000_299_001;
+   Image_Layout_Video_Encode_Dpb : constant Unsigned_32 := 1_000_299_002;
+   Buffer_Usage_Video_Encode_Dst : constant Unsigned_32 := 2 ** 15;
+   Pipeline_Stage_2_Video_Encode : constant Unsigned_64 := 2 ** 27;
+   Access_2_Video_Encode_Read : constant Unsigned_64 := 2 ** 37;
+   Access_2_Video_Encode_Write : constant Unsigned_64 := 2 ** 38;
+   Query_Type_Video_Encode_Feedback : constant Unsigned_32 := 1_000_299_000;
+   Video_Encode_Feedback_Bitstream_Buffer_Offset : constant Unsigned_32 := 1;
+   Video_Encode_Feedback_Bitstream_Bytes_Written : constant Unsigned_32 := 2 ** 1;
+   Video_Encode_Rate_Control_Mode_Disabled : constant Unsigned_32 := 1;
+   Video_Encode_Rate_Control_Mode_Cbr : constant Unsigned_32 := 2 ** 1;
+   Video_Encode_Rate_Control_Mode_Vbr : constant Unsigned_32 := 2 ** 2;
+   Video_Coding_Control_Encode_Rate_Control : constant Unsigned_32 := 2 ** 1;
+   Video_Coding_Control_Encode_Quality_Level : constant Unsigned_32 := 2 ** 2;
+   Video_Encode_Tuning_Mode_Default : constant Unsigned_32 := 0;
+   Video_Encode_Tuning_Mode_High_Quality : constant Unsigned_32 := 1;
+   Video_Encode_Usage_Recording : constant Unsigned_32 := 2 ** 2;
+   Video_Encode_Content_Default : constant Unsigned_32 := 0;
+   Video_Encode_H264_Rate_Control_Regular_Gop : constant Unsigned_32 := 2 ** 1;
+   Video_Encode_H264_Rate_Control_Reference_Pattern_Flat : constant Unsigned_32 := 2 ** 2;
+   Video_Encode_H264_Capability_Hrd_Compliance : constant Unsigned_32 := 1;
+   Video_Encode_H264_Std_Transform_8x8_Mode_Flag_Set : constant Unsigned_32 := 2 ** 9;
+   Video_Encode_H264_Std_Entropy_Coding_Mode_Flag_Set : constant Unsigned_32 := 2 ** 12;
+   Video_Encode_H264_Std_Deblocking_Filter_Enabled : constant Unsigned_32 := 2 ** 16;
 
    type Extent2_D is record
       Width  : Unsigned_32 := 0;
@@ -763,6 +791,212 @@ package Videolib.Internal.Vulkan.API is
       Video_Decode_VP9 : Unsigned_32 := 0;
    end record with Convention => C;
 
+   type Video_Encode_Capabilities is record
+      Structure_Type                   : Unsigned_32 := 1_000_299_003;
+      Next                             : System.Address := System.Null_Address;
+      Flags                            : Unsigned_32 := 0;
+      Rate_Control_Modes               : Unsigned_32 := 0;
+      Max_Rate_Control_Layers          : Unsigned_32 := 0;
+      Max_Bitrate                      : Unsigned_64 := 0;
+      Max_Quality_Levels               : Unsigned_32 := 0;
+      Encode_Input_Picture_Granularity : Extent2_D;
+      Supported_Encode_Feedback_Flags  : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_Usage_Info is record
+      Structure_Type      : Unsigned_32 := 1_000_299_004;
+      Next                : System.Address := System.Null_Address;
+      Video_Usage_Hints   : Unsigned_32 := 0;
+      Video_Content_Hints : Unsigned_32 := 0;
+      Tuning_Mode         : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_Info is record
+      Structure_Type                     : Unsigned_32 := 1_000_299_000;
+      Next                               : System.Address := System.Null_Address;
+      Flags                              : Unsigned_32 := 0;
+      Dst_Buffer                         : Handle := 0;
+      Dst_Buffer_Offset                  : Unsigned_64 := 0;
+      Dst_Buffer_Range                   : Unsigned_64 := 0;
+      Src_Picture_Resource               : Video_Picture_Resource_Info;
+      Setup_Reference_Slot               : System.Address := System.Null_Address;
+      Reference_Slot_Count               : Unsigned_32 := 0;
+      Reference_Slots                    : System.Address := System.Null_Address;
+      Preceding_Externally_Encoded_Bytes : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Query_Pool_Video_Encode_Feedback_Create_Info is record
+      Structure_Type        : Unsigned_32 := 1_000_299_005;
+      Next                  : System.Address := System.Null_Address;
+      Encode_Feedback_Flags : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_Rate_Control_Layer_Info is record
+      Structure_Type         : Unsigned_32 := 1_000_299_002;
+      Next                   : System.Address := System.Null_Address;
+      Average_Bitrate        : Unsigned_64 := 0;
+      Max_Bitrate            : Unsigned_64 := 0;
+      Frame_Rate_Numerator   : Unsigned_32 := 0;
+      Frame_Rate_Denominator : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_Rate_Control_Info is record
+      Structure_Type                    : Unsigned_32 := 1_000_299_001;
+      Next                              : System.Address := System.Null_Address;
+      Flags                             : Unsigned_32 := 0;
+      Rate_Control_Mode                 : Unsigned_32 := 0;
+      Layer_Count                       : Unsigned_32 := 0;
+      Layers                            : System.Address := System.Null_Address;
+      Virtual_Buffer_Size_In_Ms         : Unsigned_32 := 0;
+      Initial_Virtual_Buffer_Size_In_Ms : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_Quality_Level_Info is record
+      Structure_Type : Unsigned_32 := 1_000_299_008;
+      Next           : System.Address := System.Null_Address;
+      Quality_Level  : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_Session_Parameters_Get_Info is record
+      Structure_Type           : Unsigned_32 := 1_000_299_009;
+      Next                     : System.Address := System.Null_Address;
+      Video_Session_Parameters : Handle := 0;
+   end record with Convention => C;
+
+   type Video_Encode_Session_Parameters_Feedback_Info is record
+      Structure_Type : Unsigned_32 := 1_000_299_010;
+      Next           : System.Address := System.Null_Address;
+      Has_Overrides  : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Profile_Info is record
+      Structure_Type  : Unsigned_32 := 1_000_038_007;
+      Next            : System.Address := System.Null_Address;
+      Std_Profile_Idc : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Capabilities is record
+      Structure_Type                       : Unsigned_32 := 1_000_038_000;
+      Next                                 : System.Address := System.Null_Address;
+      Flags                                : Unsigned_32 := 0;
+      Max_Level_Idc                        : Unsigned_32 := 0;
+      Max_Slice_Count                      : Unsigned_32 := 0;
+      Max_P_Picture_L0_Reference_Count     : Unsigned_32 := 0;
+      Max_B_Picture_L0_Reference_Count     : Unsigned_32 := 0;
+      Max_L1_Reference_Count               : Unsigned_32 := 0;
+      Max_Temporal_Layer_Count             : Unsigned_32 := 0;
+      Expect_Dyadic_Temporal_Layer_Pattern : Unsigned_32 := 0;
+      Min_Qp                               : Integer_32 := 0;
+      Max_Qp                               : Integer_32 := 0;
+      Prefers_Gop_Remaining_Frames         : Unsigned_32 := 0;
+      Requires_Gop_Remaining_Frames        : Unsigned_32 := 0;
+      Std_Syntax_Flags                     : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Session_Create_Info is record
+      Structure_Type    : Unsigned_32 := 1_000_038_010;
+      Next              : System.Address := System.Null_Address;
+      Use_Max_Level_Idc : Unsigned_32 := 0;
+      Max_Level_Idc     : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Session_Parameters_Create_Info is record
+      Structure_Type      : Unsigned_32 := 1_000_038_001;
+      Next                : System.Address := System.Null_Address;
+      Max_Std_SPS_Count   : Unsigned_32 := 0;
+      Max_Std_PPS_Count   : Unsigned_32 := 0;
+      Parameters_Add_Info : System.Address := System.Null_Address;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Session_Parameters_Add_Info is record
+      Structure_Type : Unsigned_32 := 1_000_038_002;
+      Next           : System.Address := System.Null_Address;
+      Std_SPS_Count  : Unsigned_32 := 0;
+      Std_SP_Ss      : System.Address := System.Null_Address;
+      Std_PPS_Count  : Unsigned_32 := 0;
+      Std_PP_Ss      : System.Address := System.Null_Address;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Session_Parameters_Get_Info is record
+      Structure_Type : Unsigned_32 := 1_000_038_012;
+      Next           : System.Address := System.Null_Address;
+      Write_Std_SPS  : Unsigned_32 := 0;
+      Write_Std_PPS  : Unsigned_32 := 0;
+      Std_SPS_Id     : Unsigned_32 := 0;
+      Std_PPS_Id     : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Session_Parameters_Feedback_Info is record
+      Structure_Type        : Unsigned_32 := 1_000_038_013;
+      Next                  : System.Address := System.Null_Address;
+      Has_Std_SPS_Overrides : Unsigned_32 := 0;
+      Has_Std_PPS_Overrides : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Nalu_Slice_Info is record
+      Structure_Type   : Unsigned_32 := 1_000_038_005;
+      Next             : System.Address := System.Null_Address;
+      Constant_Qp      : Integer_32 := 0;
+      Std_Slice_Header : System.Address := System.Null_Address;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Picture_Info is record
+      Structure_Type         : Unsigned_32 := 1_000_038_003;
+      Next                   : System.Address := System.Null_Address;
+      Nalu_Slice_Entry_Count : Unsigned_32 := 0;
+      Nalu_Slice_Entries     : System.Address := System.Null_Address;
+      Std_Picture_Info       : System.Address := System.Null_Address;
+      Generate_Prefix_Nalu   : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Dpb_Slot_Info is record
+      Structure_Type     : Unsigned_32 := 1_000_038_004;
+      Next               : System.Address := System.Null_Address;
+      Std_Reference_Info : System.Address := System.Null_Address;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Qp is record
+      Qp_I : Integer_32 := 0;
+      Qp_P : Integer_32 := 0;
+      Qp_B : Integer_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Frame_Size is record
+      Frame_I_Size : Unsigned_32 := 0;
+      Frame_P_Size : Unsigned_32 := 0;
+      Frame_B_Size : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Rate_Control_Info is record
+      Structure_Type            : Unsigned_32 := 1_000_038_008;
+      Next                      : System.Address := System.Null_Address;
+      Flags                     : Unsigned_32 := 0;
+      Gop_Frame_Count           : Unsigned_32 := 0;
+      Idr_Period                : Unsigned_32 := 0;
+      Consecutive_B_Frame_Count : Unsigned_32 := 0;
+      Temporal_Layer_Count      : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Rate_Control_Layer_Info is record
+      Structure_Type     : Unsigned_32 := 1_000_038_009;
+      Next               : System.Address := System.Null_Address;
+      Use_Min_Qp         : Unsigned_32 := 0;
+      Min_Qp             : Video_Encode_H264_Qp;
+      Use_Max_Qp         : Unsigned_32 := 0;
+      Max_Qp             : Video_Encode_H264_Qp;
+      Use_Max_Frame_Size : Unsigned_32 := 0;
+      Max_Frame_Size     : Video_Encode_H264_Frame_Size;
+   end record with Convention => C;
+
+   type Video_Encode_H264_Gop_Remaining_Frame_Info is record
+      Structure_Type           : Unsigned_32 := 1_000_038_006;
+      Next                     : System.Address := System.Null_Address;
+      Use_Gop_Remaining_Frames : Unsigned_32 := 0;
+      Gop_Remaining_I          : Unsigned_32 := 0;
+      Gop_Remaining_P          : Unsigned_32 := 0;
+      Gop_Remaining_B          : Unsigned_32 := 0;
+   end record with Convention => C;
+
    type Memory_Allocate_Info is record
       Structure_Type    : Unsigned_32 := 5;
       Next              : System.Address := System.Null_Address;
@@ -1346,6 +1580,132 @@ package Videolib.Internal.Vulkan.API is
       Pic_Order_Cnt : Integer_32_2 := [others => 0];
    end record with Convention => C;
 
+   type Unsigned_32_32 is array (0 .. 31) of Unsigned_32 with Convention => C;
+   type Unsigned_8_32 is array (0 .. 31) of Unsigned_8 with Convention => C;
+   type Std_H264_Hrd_Parameters is record
+      Cpb_Cnt_Minus1                          : Unsigned_8 := 0;
+      Bit_Rate_Scale                          : Unsigned_8 := 0;
+      Cpb_Size_Scale                          : Unsigned_8 := 0;
+      Reserved1                               : Unsigned_8 := 0;
+      Bit_Rate_Value_Minus1                   : Unsigned_32_32 := [others => 0];
+      Cpb_Size_Value_Minus1                   : Unsigned_32_32 := [others => 0];
+      Cbr_Flag                                : Unsigned_8_32 := [others => 0];
+      Initial_Cpb_Removal_Delay_Length_Minus1 : Unsigned_32 := 0;
+      Cpb_Removal_Delay_Length_Minus1         : Unsigned_32 := 0;
+      Dpb_Output_Delay_Length_Minus1          : Unsigned_32 := 0;
+      Time_Offset_Length                      : Unsigned_32 := 0;
+   end record with Convention => C;
+
+   subtype Std_H264_Sps_Vui_Flags is Unsigned_32;
+   H264_Sps_Vui_Flags_Aspect_Ratio_Info_Present_Flag : constant Unsigned_32 := 2 ** 0;
+   H264_Sps_Vui_Flags_Overscan_Info_Present_Flag : constant Unsigned_32 := 2 ** 1;
+   H264_Sps_Vui_Flags_Overscan_Appropriate_Flag : constant Unsigned_32 := 2 ** 2;
+   H264_Sps_Vui_Flags_Video_Signal_Type_Present_Flag : constant Unsigned_32 := 2 ** 3;
+   H264_Sps_Vui_Flags_Video_Full_Range_Flag : constant Unsigned_32 := 2 ** 4;
+   H264_Sps_Vui_Flags_Color_Description_Present_Flag : constant Unsigned_32 := 2 ** 5;
+   H264_Sps_Vui_Flags_Chroma_Loc_Info_Present_Flag : constant Unsigned_32 := 2 ** 6;
+   H264_Sps_Vui_Flags_Timing_Info_Present_Flag : constant Unsigned_32 := 2 ** 7;
+   H264_Sps_Vui_Flags_Fixed_Frame_Rate_Flag : constant Unsigned_32 := 2 ** 8;
+   H264_Sps_Vui_Flags_Bitstream_Restriction_Flag : constant Unsigned_32 := 2 ** 9;
+   H264_Sps_Vui_Flags_Nal_Hrd_Parameters_Present_Flag : constant Unsigned_32 := 2 ** 10;
+   H264_Sps_Vui_Flags_Vcl_Hrd_Parameters_Present_Flag : constant Unsigned_32 := 2 ** 11;
+
+   type Std_H264_Sequence_Parameter_Set_Vui is record
+      Flags                               : Std_H264_Sps_Vui_Flags := 0;
+      Aspect_Ratio_Idc                    : Unsigned_32 := 0;
+      Sar_Width                           : Unsigned_16 := 0;
+      Sar_Height                          : Unsigned_16 := 0;
+      Video_Format                        : Unsigned_8 := 0;
+      Colour_Primaries                    : Unsigned_8 := 0;
+      Transfer_Characteristics            : Unsigned_8 := 0;
+      Matrix_Coefficients                 : Unsigned_8 := 0;
+      Num_Units_In_Tick                   : Unsigned_32 := 0;
+      Time_Scale                          : Unsigned_32 := 0;
+      Max_Num_Reorder_Frames              : Unsigned_8 := 0;
+      Max_Dec_Frame_Buffering             : Unsigned_8 := 0;
+      Chroma_Sample_Loc_Type_Top_Field    : Unsigned_8 := 0;
+      Chroma_Sample_Loc_Type_Bottom_Field : Unsigned_8 := 0;
+      Reserved1                           : Unsigned_32 := 0;
+      Hrd_Parameters                      : System.Address := System.Null_Address;
+   end record with Convention => C;
+
+   subtype Std_Encode_H264_Slice_Header_Flags is Unsigned_32;
+   Encode_H264_Slice_Header_Flags_Direct_Spatial_Mv_Pred_Flag : constant Unsigned_32 := 2 ** 0;
+   Encode_H264_Slice_Header_Flags_Num_Ref_Idx_Active_Override_Flag : constant Unsigned_32 := 2 ** 1;
+
+   type Std_Encode_H264_Slice_Header is record
+      Flags                         : Std_Encode_H264_Slice_Header_Flags := 0;
+      First_Mb_In_Slice             : Unsigned_32 := 0;
+      Slice_Type                    : Unsigned_32 := 0;
+      Slice_Alpha_C0_Offset_Div2    : Integer_8 := 0;
+      Slice_Beta_Offset_Div2        : Integer_8 := 0;
+      Slice_Qp_Delta                : Integer_8 := 0;
+      Reserved1                     : Unsigned_8 := 0;
+      Cabac_Init_Idc                : Unsigned_32 := 0;
+      Disable_Deblocking_Filter_Idc : Unsigned_32 := 0;
+      Weight_Table                  : System.Address := System.Null_Address;
+   end record with Convention => C;
+
+   subtype Std_Encode_H264_Picture_Info_Flags is Unsigned_32;
+   Encode_H264_Picture_Info_Flags_Idr_Pic_Flag : constant Unsigned_32 := 2 ** 0;
+   Encode_H264_Picture_Info_Flags_Is_Reference : constant Unsigned_32 := 2 ** 1;
+   Encode_H264_Picture_Info_Flags_No_Output_Of_Prior_Pics_Flag : constant Unsigned_32 := 2 ** 2;
+   Encode_H264_Picture_Info_Flags_Long_Term_Reference_Flag : constant Unsigned_32 := 2 ** 3;
+   Encode_H264_Picture_Info_Flags_Adaptive_Ref_Pic_Marking_Mode_Flag : constant Unsigned_32 := 2 ** 4;
+
+   type Unsigned_8_3 is array (0 .. 2) of Unsigned_8 with Convention => C;
+   type Std_Encode_H264_Picture_Info is record
+      Flags                : Std_Encode_H264_Picture_Info_Flags := 0;
+      Seq_Parameter_Set_Id : Unsigned_8 := 0;
+      Pic_Parameter_Set_Id : Unsigned_8 := 0;
+      Idr_Pic_Id           : Unsigned_16 := 0;
+      Primary_Pic_Type     : Unsigned_32 := 0;
+      Frame_Num            : Unsigned_32 := 0;
+      Pic_Order_Cnt        : Integer_32 := 0;
+      Temporal_Id          : Unsigned_8 := 0;
+      Reserved1            : Unsigned_8_3 := [others => 0];
+      Ref_Lists            : System.Address := System.Null_Address;
+   end record with Convention => C;
+
+   subtype Std_Encode_H264_Reference_Info_Flags is Unsigned_32;
+   Encode_H264_Reference_Info_Flags_Used_For_Long_Term_Reference : constant Unsigned_32 := 2 ** 0;
+
+   type Std_Encode_H264_Reference_Info is record
+      Flags               : Std_Encode_H264_Reference_Info_Flags := 0;
+      Primary_Pic_Type    : Unsigned_32 := 0;
+      Frame_Num           : Unsigned_32 := 0;
+      Pic_Order_Cnt       : Integer_32 := 0;
+      Long_Term_Pic_Num   : Unsigned_16 := 0;
+      Long_Term_Frame_Idx : Unsigned_16 := 0;
+      Temporal_Id         : Unsigned_8 := 0;
+   end record with Convention => C;
+
+   subtype Std_Encode_H264_Reference_Lists_Info_Flags is Unsigned_32;
+   Encode_H264_Reference_Lists_Info_Flags_Ref_Pic_List_Modification_Flag_L0 : constant Unsigned_32 := 2 ** 0;
+   Encode_H264_Reference_Lists_Info_Flags_Ref_Pic_List_Modification_Flag_L1 : constant Unsigned_32 := 2 ** 1;
+
+   type Std_Encode_H264_Ref_List_Mod_Entry is record
+      Modification_Of_Pic_Nums_Idc : Unsigned_32 := 0;
+      Abs_Diff_Pic_Num_Minus1      : Unsigned_16 := 0;
+      Long_Term_Pic_Num            : Unsigned_16 := 0;
+   end record with Convention => C;
+
+   type Unsigned_8_7 is array (0 .. 6) of Unsigned_8 with Convention => C;
+   type Std_Encode_H264_Reference_Lists_Info is record
+      Flags                        : Std_Encode_H264_Reference_Lists_Info_Flags := 0;
+      Num_Ref_Idx_L0_Active_Minus1 : Unsigned_8 := 0;
+      Num_Ref_Idx_L1_Active_Minus1 : Unsigned_8 := 0;
+      Ref_Pic_List0                : Unsigned_8_32 := [others => 0];
+      Ref_Pic_List1                : Unsigned_8_32 := [others => 0];
+      Ref_List0_Mod_Op_Count       : Unsigned_8 := 0;
+      Ref_List1_Mod_Op_Count       : Unsigned_8 := 0;
+      Ref_Pic_Marking_Op_Count     : Unsigned_8 := 0;
+      Reserved1                    : Unsigned_8_7 := [others => 0];
+      Ref_List0_Mod_Operations     : System.Address := System.Null_Address;
+      Ref_List1_Mod_Operations     : System.Address := System.Null_Address;
+      Ref_Pic_Marking_Operations   : System.Address := System.Null_Address;
+   end record with Convention => C;
+
    subtype Std_VP9_Color_Config_Flags is Unsigned_32;
    VP9_Color_Config_Flags_Color_Range : constant Unsigned_32 := 2 ** 0;
 
@@ -1380,8 +1740,6 @@ package Videolib.Internal.Vulkan.API is
    VP9_Segmentation_Flags_Segmentation_Update_Data : constant Unsigned_32 := 2 ** 2;
    VP9_Segmentation_Flags_Segmentation_Abs_Or_Delta_Update : constant Unsigned_32 := 2 ** 3;
 
-   type Unsigned_8_7 is array (0 .. 6) of Unsigned_8 with Convention => C;
-   type Unsigned_8_3 is array (0 .. 2) of Unsigned_8 with Convention => C;
    type Integer_16_8_4 is array (0 .. 7, 0 .. 3) of Integer_16 with Convention => C;
    type Std_VP9_Segmentation is record
       Flags                   : Std_VP9_Segmentation_Flags := 0;
@@ -1826,6 +2184,17 @@ package Videolib.Internal.Vulkan.API is
    type Cmd_Decode_Video_Call is access procedure
      (Command_Buffer : System.Address;
       Decode_Info    : System.Address)
+     with Convention => C;
+   type Cmd_Encode_Video_Call is access procedure
+     (Command_Buffer : System.Address;
+      Encode_Info    : System.Address)
+     with Convention => C;
+   type Get_Encoded_Video_Session_Parameters_Call is access function
+     (Device                        : System.Address;
+      Video_Session_Parameters_Info : System.Address;
+      Feedback_Info                 : System.Address;
+      Data_Size                     : System.Address;
+      Data                          : System.Address) return Result_Code
      with Convention => C;
    type Create_Shader_Module_Call is access function
      (Device        : System.Address;

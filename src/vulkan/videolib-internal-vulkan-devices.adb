@@ -135,6 +135,20 @@ package body Videolib.Internal.Vulkan.Devices is
       end loop;
    end Find_Memory;
 
+   procedure Settle (Item : in out Device; Line : API.Handle; Value : Unsigned_64) is
+      Order : aliased constant Handle := Line;
+      Until_Value : aliased constant Unsigned_64 := Value;
+      Info  : aliased constant Semaphore_Wait_Info :=
+        (Semaphore_Count => 1, Semaphores => Order'Address, Values => Until_Value'Address, others => <>);
+   begin
+      if Line /= 0 and then Value > 0
+        and then Item.D.Wait_Semaphores
+                   (Item.Logical, Info'Address, (if Item.Lost then 3_000_000_000 else 10_000_000_000)) /= Success
+      then
+         Item.Lost := True;
+      end if;
+   end Settle;
+
    procedure Submit
      (Item    : in out Device;
       Queue   : System.Address;
@@ -144,10 +158,13 @@ package body Videolib.Internal.Vulkan.Devices is
       Reaches : Unsigned_64;
       Good    : out Boolean;
       Also    : API.Handle := 0;
-      Also_Reaches : Unsigned_64 := 0)
+      Also_Reaches  : Unsigned_64 := 0;
+      Besides       : API.Handle := 0;
+      Besides_After : Unsigned_64 := 0)
    is
-      Wait   : aliased constant Semaphore_Submit_Info :=
-        (Semaphore => Order, Value => After, Stage_Mask => Pipeline_Stage_2_All_Commands, others => <>);
+      Wait   : aliased constant array (1 .. 2) of aliased Semaphore_Submit_Info :=
+        [(Semaphore => Order, Value => After, Stage_Mask => Pipeline_Stage_2_All_Commands, others => <>),
+         (Semaphore => Besides, Value => Besides_After, Stage_Mask => Pipeline_Stage_2_All_Commands, others => <>)];
       Signal : aliased constant array (1 .. 2) of aliased Semaphore_Submit_Info :=
         [(Semaphore => Order, Value => Reaches,
           Stage_Mask => Pipeline_Stage_2_All_Commands, others => <>),
@@ -155,12 +172,16 @@ package body Videolib.Internal.Vulkan.Devices is
           Stage_Mask => Pipeline_Stage_2_All_Commands, others => <>)];
       Work   : aliased constant Command_Buffer_Submit_Info := (Command_Buffer => Buffer, others => <>);
       Info   : aliased constant Submit_Info2 :=
-        (Wait_Semaphore_Info_Count => 1, Wait_Semaphore_Infos => Wait'Address,
+        (Wait_Semaphore_Info_Count => (if Besides = 0 then 1 else 2), Wait_Semaphore_Infos => Wait'Address,
          Command_Buffer_Info_Count => 1, Command_Buffer_Infos => Work'Address,
          Signal_Semaphore_Info_Count => (if Also = 0 then 1 else 2),
          Signal_Semaphore_Infos => Signal'Address, others => <>);
       Code   : Result_Code;
    begin
+      if Item.Lost then
+         Good := False;
+         return;
+      end if;
       Item.Queues.Take;
       Code := Item.D.Queue_Submit2 (Queue, 1, Info'Address, 0);
       Item.Queues.Give;
@@ -280,8 +301,9 @@ package body Videolib.Internal.Vulkan.Devices is
       Place   : System.Address := Null_Place;
       Worth   : Natural := 0;
       Codecs  : Codec_Flags := [others => False];
-      Decode, Compute : Unsigned_32 := 0;
-      Answers : Boolean := False;
+      Decode, Compute, Encode : Unsigned_32 := 0;
+      Encodes : Boolean := False;
+      Answers, Encode_Answers : Boolean := False;
       Paints  : Boolean := False;
       Shares  : Boolean := False;
    end record;
@@ -296,6 +318,7 @@ package body Videolib.Internal.Vulkan.Devices is
       List       : Extension_List;
       Extensions : Codec_Flags := [others => False];
       Queue_Extension, Decode_Extension, Memory_Extension, Semaphore_Extension : Boolean := False;
+      Encode_Extension, Encode_H264 : Boolean := False;
       Best       : Natural := 0;
       Video      : Boolean := False;
    begin
@@ -323,6 +346,8 @@ package body Videolib.Internal.Vulkan.Devices is
             begin
                Queue_Extension := Queue_Extension or else Name = "VK_KHR_video_queue";
                Decode_Extension := Decode_Extension or else Name = "VK_KHR_video_decode_queue";
+               Encode_Extension := Encode_Extension or else Name = "VK_KHR_video_encode_queue";
+               Encode_H264 := Encode_H264 or else Name = "VK_KHR_video_encode_h264";
                Memory_Extension := Memory_Extension or else Name = Memory_Sharing;
                Semaphore_Extension := Semaphore_Extension or else Name = Semaphore_Sharing;
                Extensions (H264) := Extensions (H264) or else Name = "VK_KHR_video_decode_h264";
@@ -332,6 +357,7 @@ package body Videolib.Internal.Vulkan.Devices is
       end if;
       Free (List);
       Result.Shares := Memory_Extension and then Semaphore_Extension;
+      Encode_H264 := Encode_H264 and then Encode_Extension and then Queue_Extension;
       if not Queue_Extension or else not Decode_Extension then
          Extensions := [others => False];
       end if;
@@ -365,6 +391,13 @@ package body Videolib.Internal.Vulkan.Devices is
                Result.Codecs := Able;
                Result.Answers := Answers (K).Query_Result_Status_Support /= 0;
             end if;
+            if Encode_H264 and then not Result.Encodes and then (Flags and Queue_Video_Encode) /= 0
+              and then (Videos (K).Video_Codec_Operations and Video_Codec_Operation_Encode_H264) /= 0
+            then
+               Result.Encodes := True;
+               Result.Encode := Unsigned_32 (K);
+               Result.Encode_Answers := Answers (K).Query_Result_Status_Support /= 0;
+            end if;
             --  A queue that only computes is free of the drawing that goes on.
             if (Flags and Queue_Compute) /= 0 and then Worth > Best then
                Best := Worth;
@@ -372,9 +405,9 @@ package body Videolib.Internal.Vulkan.Devices is
             end if;
          end;
       end loop;
-      if Best > 0 and then (Video or else Result.Paints) then
+      if Best > 0 and then (Video or else Result.Encodes or else Result.Paints) then
          Result.Worth :=
-           (if Video then 10 else 0)
+           (if Video then 10 else 0) + (if Result.Encodes then 5 else 0)
            + (case Properties.Properties.Device_Type is
                when Physical_Device_Type_Discrete_Gpu   => 3,
                when Physical_Device_Type_Integrated_Gpu => 2,
@@ -410,16 +443,16 @@ package body Videolib.Internal.Vulkan.Devices is
       end if;
       Item.Physical := Best.Place;
       Item.Codecs := Best.Codecs;
-      Item.Decode_Family := Best.Decode;
+      Item.Encodes := Best.Encodes;
       Item.Compute_Family := Best.Compute;
+      Item.Decode_Family := (if Best.Codecs = [Card_Codec => False] then Best.Compute else Best.Decode);
+      Item.Encode_Family := (if Best.Encodes then Best.Encode else Best.Compute);
       Item.Answers := Best.Answers;
+      Item.Encode_Answers := Best.Encode_Answers;
       Item.Paints := Best.Paints;
       Item.Shares := Best.Shares;
       Item.Handles :=
         (if Host.Has_Handles then External_Memory_Handle_Type_Opaque_Win32 else External_Memory_Handle_Type_Opaque_Fd);
-      if Best.Worth < 10 then
-         Item.Decode_Family := Item.Compute_Family;
-      end if;
       declare
          Marks      : aliased Physical_Device_ID_Properties;
          Driver     : aliased Physical_Device_Driver_Properties := (Next => Marks'Address, others => <>);
@@ -435,22 +468,26 @@ package body Videolib.Internal.Vulkan.Devices is
       Item.I.Get_Physical_Device_Memory_Properties (Item.Physical, Item.Memory'Address);
 
       declare
-         Names : constant array (1 .. 6) of Unbounded_String :=
+         Decodes : constant Boolean := Item.Codecs /= [Card_Codec => False];
+         Names : constant array (1 .. 8) of Unbounded_String :=
            [To_Unbounded_String ("VK_KHR_video_queue" & Character'Val (0)),
             To_Unbounded_String ("VK_KHR_video_decode_queue" & Character'Val (0)),
             To_Unbounded_String ("VK_KHR_video_decode_h264" & Character'Val (0)),
             To_Unbounded_String ("VK_KHR_video_decode_vp9" & Character'Val (0)),
             To_Unbounded_String (Memory_Sharing & Character'Val (0)),
-            To_Unbounded_String (Semaphore_Sharing & Character'Val (0))];
-         Wanted : constant array (1 .. 6) of Boolean :=
-           [Item.Codecs (H264) or else Item.Codecs (VP9), Item.Codecs (H264) or else Item.Codecs (VP9),
-            Item.Codecs (H264), Item.Codecs (VP9), Item.Shares, Item.Shares];
-         Texts  : aliased array (1 .. 6) of String (1 .. 32) := [others => [others => Character'Val (0)]];
-         Places : aliased array (1 .. 6) of System.Address := [others => Null_Place];
+            To_Unbounded_String (Semaphore_Sharing & Character'Val (0)),
+            To_Unbounded_String ("VK_KHR_video_encode_queue" & Character'Val (0)),
+            To_Unbounded_String ("VK_KHR_video_encode_h264" & Character'Val (0))];
+         Wanted : constant array (1 .. 8) of Boolean :=
+           [Decodes or else Item.Encodes, Decodes, Item.Codecs (H264), Item.Codecs (VP9), Item.Shares, Item.Shares,
+            Item.Encodes, Item.Encodes];
+         Texts  : aliased array (1 .. 8) of String (1 .. 32) := [others => [others => Character'Val (0)]];
+         Places : aliased array (1 .. 8) of System.Address := [others => Null_Place];
          Total  : Natural := 0;
 
          Priority : aliased constant IEEE_Float_32 := 1.0;
-         Queues   : aliased array (1 .. 2) of aliased Device_Queue_Create_Info;
+         Queues   : aliased array (1 .. 3) of aliased Device_Queue_Create_Info;
+         Families : Natural := 0;
          VP9_Features : aliased Physical_Device_Video_Decode_VP9_Features := (Video_Decode_VP9 => 1, others => <>);
          Timeline     : aliased Physical_Device_Timeline_Semaphore_Features :=
            (Timeline_Semaphore => 1,
@@ -463,6 +500,16 @@ package body Videolib.Internal.Vulkan.Devices is
          Made     : aliased System.Address := Null_Place;
          Found    : Boolean;
          function To_Finder is new Ada.Unchecked_Conversion (Get_Device_Proc_Addr_Call, Calls.Finder);
+
+         --  Ask for a queue of the family, once.
+         procedure Add_Queue (Family : Unsigned_32) is
+         begin
+            if not (for some Q of Queues (1 .. Families) => Q.Queue_Family_Index = Family) then
+               Families := Families + 1;
+               Queues (Families) :=
+                 (Queue_Family_Index => Family, Queue_Count => 1, Queue_Priorities => Priority'Address, others => <>);
+            end if;
+         end Add_Queue;
       begin
          for K in Names'Range loop
             if Wanted (K) then
@@ -471,13 +518,12 @@ package body Videolib.Internal.Vulkan.Devices is
                Places (Total) := Texts (Total)'Address;
             end if;
          end loop;
-         Queues := [(Queue_Family_Index => Item.Decode_Family, Queue_Count => 1,
-                     Queue_Priorities => Priority'Address, others => <>),
-                    (Queue_Family_Index => Item.Compute_Family, Queue_Count => 1,
-                     Queue_Priorities => Priority'Address, others => <>)];
+         Add_Queue (Item.Decode_Family);
+         Add_Queue (Item.Compute_Family);
+         Add_Queue (Item.Encode_Family);
          Info :=
            (Next                    => Barriers'Address,
-            Queue_Create_Info_Count => (if Item.Decode_Family = Item.Compute_Family then 1 else 2),
+            Queue_Create_Info_Count => Unsigned_32 (Families),
             Queue_Create_Infos      => Queues'Address,
             Enabled_Extension_Count => Unsigned_32 (Total),
             Enabled_Extension_Names => Places'Address,
@@ -491,7 +537,10 @@ package body Videolib.Internal.Vulkan.Devices is
          Calls.Load (To_Finder (Item.I.Get_Device_Proc_Addr), Item.Logical, Item.D, Found);
          --  The entry points for video are there with their extensions only.
          if not Found
-           or else (Item.Codecs /= [Card_Codec => False]
+           or else (Decodes and then Item.D.Cmd_Decode_Video = null)
+           or else (Item.Encodes and then (Item.D.Cmd_Encode_Video = null
+                                           or else Item.D.Get_Encoded_Video_Session_Parameters = null))
+           or else ((Decodes or else Item.Encodes)
                     and then (Item.D.Create_Video_Session = null or else Item.D.Destroy_Video_Session = null
                               or else Item.D.Get_Video_Session_Memory_Requirements = null
                               or else Item.D.Bind_Video_Session_Memory = null
@@ -500,8 +549,7 @@ package body Videolib.Internal.Vulkan.Devices is
                               or else Item.D.Update_Video_Session_Parameters = null
                               or else Item.D.Cmd_Begin_Video_Coding = null
                               or else Item.D.Cmd_End_Video_Coding = null
-                              or else Item.D.Cmd_Control_Video_Coding = null
-                              or else Item.D.Cmd_Decode_Video = null))
+                              or else Item.D.Cmd_Control_Video_Coding = null))
          then
             Reason := To_Unbounded_String ("the graphics driver lacks entry points");
             return;
@@ -512,6 +560,8 @@ package body Videolib.Internal.Vulkan.Devices is
       begin
          Item.D.Get_Device_Queue (Item.Logical, Item.Decode_Family, 0, Queue'Address);
          Item.Decode_Queue := Queue;
+         Item.D.Get_Device_Queue (Item.Logical, Item.Encode_Family, 0, Queue'Address);
+         Item.Encode_Queue := Queue;
          Item.D.Get_Device_Queue (Item.Logical, Item.Compute_Family, 0, Queue'Address);
          Item.Compute_Queue := Queue;
       end;
@@ -545,7 +595,7 @@ package body Videolib.Internal.Vulkan.Devices is
    Door   : Turn;
    Shared : Device_Access := null;
 
-   procedure Acquire (Item : out Device_Access; Reason : out Unbounded_String; For_Video : Boolean := True) is
+   procedure Acquire (Item : out Device_Access; Reason : out Unbounded_String; Wanted : Purpose := Decoding) is
    begin
       Reason := Null_Unbounded_String;
       Door.Take;
@@ -558,11 +608,20 @@ package body Videolib.Internal.Vulkan.Devices is
          Item := Shared;
          if Item /= null then
             Item.Users := Item.Users + 1;
-            if For_Video and then Item.Codecs = [Card_Codec => False] then
-               Reason := To_Unbounded_String ("no graphics card offers video decoding through Vulkan");
-            elsif not For_Video and then not Item.Paints then
-               Reason := To_Unbounded_String ("the graphics card does not compute with 64 bits");
-            end if;
+            case Wanted is
+               when Decoding =>
+                  if Item.Codecs = [Card_Codec => False] then
+                     Reason := To_Unbounded_String ("no graphics card offers video decoding through Vulkan");
+                  end if;
+               when Encoding =>
+                  if not Item.Encodes then
+                     Reason := To_Unbounded_String ("no graphics card offers H.264 encoding through Vulkan");
+                  end if;
+               when Painting =>
+                  if not Item.Paints then
+                     Reason := To_Unbounded_String ("the graphics card does not compute with 64 bits");
+                  end if;
+            end case;
          end if;
       exception
          when others =>

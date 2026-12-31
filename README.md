@@ -89,7 +89,7 @@ HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what 
   rows, on a bounded set of helper tasks (`Workers`, `Decode_Workers`; four tasks by default)
   with exactly the serial decode's results; measured per codec and
   resolution in [BENCHMARKS.md](docs/BENCHMARKS.md), where the targets not reached are marked.
-- Decodes H.264 and renders on the graphics card through Vulkan when asked (`Videolib.Cards`, off by default), with the
+- Decodes and encodes H.264 and renders on the graphics card through Vulkan when asked (`Videolib.Cards`, off by default), with the
   processor for everything the card does not do ([GRAPHICS_CARD.md](docs/GRAPHICS_CARD.md)).
 - Plays video from the network (`Videolib.Network`): files over HTTP and HTTPS, HLS, MPEG-DASH, and RTSP cameras, within
   rules on hosts and limits that the program sets ([NETWORK.md](docs/NETWORK.md)).

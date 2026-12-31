@@ -152,6 +152,8 @@ layouts and 5 of the scene gave exactly the source. The raw form of 35 layouts h
 streams, FFmpeg gives the same pixels as videolib for GIF and samples at most 2 apart for Motion JPEG, where two inverse
 transforms may differ. The digests of all of them are in the tests, which compare them with 1, 2 and 5 workers.
 
+H.264 on the graphics card (M38) is described in [GRAPHICS_CARD.md](GRAPHICS_CARD.md).
+
 M37-01 compares, sample for sample, what videolib's decoders show with what the encoders expected: 17 settings on the scene, seven
 sizes from 1x1 to 66x450 with a cut in each effort, and pictures wide enough for tiles. The decoders are the ones that decode
 the ITU's and libvpx's conformance streams exactly. FFmpeg 6.1.1 decoded the 17 streams of the scene to the same samples

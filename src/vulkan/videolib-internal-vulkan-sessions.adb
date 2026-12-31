@@ -15,8 +15,9 @@ package body Videolib.Internal.Vulkan.Sessions is
    --  How long to wait for the card, in nanoseconds. One that takes longer hangs.
    Patience : constant := 10_000_000_000;
 
-   --  A picture that came back may be converted on the card (Painters).
-   Back_Usage : constant Unsigned_32 := Buffer_Usage_Transfer_Dst or Buffer_Usage_Storage_Buffer;
+   --  A picture that came back may be converted on the card (Painters) or encoded there.
+   Back_Usage : constant Unsigned_32 :=
+     Buffer_Usage_Transfer_Dst or Buffer_Usage_Transfer_Src or Buffer_Usage_Storage_Buffer;
 
    Decode_Access : constant Unsigned_64 := Access_2_Video_Decode_Read or Access_2_Video_Decode_Write;
 
@@ -44,73 +45,6 @@ package body Videolib.Internal.Vulkan.Sessions is
    ---------------------------------------------------------------------------------------------------------------
    --  Memory.
 
-   --  Take memory on the card and charge it.
-   procedure Allocate
-     (Item   : in out Session;
-      Needs  : Memory_Requirements;
-      Wanted : Unsigned_32;
-      Liked  : Unsigned_32;
-      Memory : out Handle;
-      Bytes  : out Byte_Count;
-      Result : out Verdict)
-   is
-      Kind   : Unsigned_32;
-      Found  : Boolean;
-      Status : Status_Code;
-      Made   : aliased Handle := 0;
-   begin
-      Memory := 0;
-      Bytes := 0;
-      Result := Refused;
-      Find_Memory (Item.Device.all, Needs.Memory_Type_Bits, Wanted, Liked, Kind, Found);
-      if not Found or else Needs.Size > 2 ** 40 then
-         return;
-      end if;
-      Memory_Budget.Reserve (Item.Account, Byte_Count (Needs.Size), Status);
-      if Status /= Ok then
-         Result := No_Room;
-         return;
-      end if;
-      declare
-         Info : aliased constant Memory_Allocate_Info :=
-           (Allocation_Size => Needs.Size, Memory_Type_Index => Kind, others => <>);
-         Code : constant Result_Code :=
-           Item.Device.D.Allocate_Memory (Item.Device.Logical, Info'Address, Null_Place, Made'Address);
-      begin
-         if Good (Item, Code) then
-            Memory := Made;
-            Bytes := Byte_Count (Needs.Size);
-            Result := Fine;
-         else
-            Memory_Budget.Release (Item.Account, Byte_Count (Needs.Size));
-            Result :=
-              (if Code in Error_Out_Of_Device_Memory | Error_Out_Of_Host_Memory then No_Room else Worse (Item));
-         end if;
-      end;
-   end Allocate;
-
-   procedure Free (Item : in out Session; Memory : in out Handle; Bytes : in out Byte_Count) is
-   begin
-      if Memory /= 0 then
-         Item.Device.D.Free_Memory (Item.Device.Logical, Memory, Null_Place);
-         Memory_Budget.Release (Item.Account, Bytes);
-      end if;
-      Memory := 0;
-      Bytes := 0;
-   end Free;
-
-   procedure Free (Item : in out Session; Area : in out Image) is
-   begin
-      if Area.View /= 0 then
-         Item.Device.D.Destroy_Image_View (Item.Device.Logical, Area.View, Null_Place);
-      end if;
-      if Area.Object /= 0 then
-         Item.Device.D.Destroy_Image (Item.Device.Logical, Area.Object, Null_Place);
-      end if;
-      Free (Item, Area.Memory, Area.Bytes);
-      Area := (others => <>);
-   end Free;
-
    function Usage_Of_References (Item : Session) return Unsigned_32 is
      (if Item.Together
       then Image_Usage_Video_Decode_Dpb or Image_Usage_Video_Decode_Dst or Image_Usage_Transfer_Src
@@ -119,12 +53,12 @@ package body Videolib.Internal.Vulkan.Sessions is
    Usage_Of_Output : constant Unsigned_32 := Image_Usage_Video_Decode_Dst or Image_Usage_Transfer_Src;
 
    procedure Make
-     (Item : in out Session; Layers : Positive; Usage : Unsigned_32; Area : out Image; Result : out Verdict)
+     (Item : in out Session; Layers : Positive; Usage : Unsigned_32; Area : out Stores.Image; Result : out Verdict)
    is
       Shared : constant Boolean :=
         (Usage and Image_Usage_Transfer_Src) /= 0
         and then Item.Device.Decode_Family /= Item.Device.Compute_Family;
-      Info   : aliased constant Image_Create_Info :=
+      Info   : constant Image_Create_Info :=
         (Next                     => Item.Profiles'Address,
          Image_Type               => Image_Type_2d,
          Format                   => Item.Format,
@@ -139,46 +73,10 @@ package body Videolib.Internal.Vulkan.Sessions is
          Queue_Family_Indices     => Item.Families'Address,
          Initial_Layout           => Image_Layout_Undefined,
          others                   => <>);
-      Made   : aliased Handle := 0;
-      View   : aliased Handle := 0;
-      Needs  : aliased Memory_Requirements;
    begin
-      Area := (others => <>);
-      if not Good (Item, Item.Device.D.Create_Image (Item.Device.Logical, Info'Address, Null_Place, Made'Address)) then
-         Result := Worse (Item);
-         return;
-      end if;
-      Area.Object := Made;
-      Item.Device.D.Get_Image_Memory_Requirements (Item.Device.Logical, Made, Needs'Address);
-      Allocate (Item, Needs, 0, Memory_Property_Device_Local, Area.Memory, Area.Bytes, Result);
-      if Result = Fine
-        and then not Good (Item, Item.Device.D.Bind_Image_Memory (Item.Device.Logical, Made, Area.Memory, 0))
-      then
-         Result := Worse (Item);
-      end if;
-      if Result = Fine then
-         declare
-            Of_Video  : aliased constant Image_View_Usage_Create_Info :=
-              (Usage => Usage and (Image_Usage_Video_Decode_Dpb or Image_Usage_Video_Decode_Dst), others => <>);
-            View_Info : aliased constant Image_View_Create_Info :=
-              (Next              => Of_Video'Address,
-               Image             => Made,
-               View_Type         => (if Layers = 1 then Image_View_Type_2d else Image_View_Type_2d_Array),
-               Format            => Item.Format,
-               Subresource_Range => (Image_Aspect_Color, 0, 1, 0, Unsigned_32 (Layers)),
-               others            => <>);
-         begin
-            if not Good
-              (Item, Item.Device.D.Create_Image_View (Item.Device.Logical, View_Info'Address, Null_Place, View'Address))
-            then
-               Result := Worse (Item);
-            end if;
-            Area.View := View;
-         end;
-      end if;
-      if Result /= Fine then
-         Free (Item, Area);
-      end if;
+      Stores.Make
+        (Item.Device.all, Item.Account, Info, Usage and (Image_Usage_Video_Decode_Dpb or Image_Usage_Video_Decode_Dst),
+         Area, Result);
    end Make;
 
    ---------------------------------------------------------------------------------------------------------------
@@ -208,21 +106,18 @@ package body Videolib.Internal.Vulkan.Sessions is
    --  Opening and closing.
 
    procedure Close (Item : in out Session) is
-      Ignored : Verdict;
    begin
       if Item.Device = null then
          return;
       end if;
-      if Item.Order /= 0 and then not Item.Device.Lost then
-         Wait (Item, Item.Submitted, Ignored);
-      end if;
+      Settle (Item.Device.all, Item.Order, Item.Submitted);
       for Pic of Item.Pictures loop
-         Free (Item, Pic.Kept);
-         Free (Item, Pic.Shown);
+         Stores.Free (Item.Device.all, Item.Account, Pic.Kept);
+         Stores.Free (Item.Device.all, Item.Account, Pic.Shown);
          Stores.Free (Item.Device.all, Item.Account, Pic.Back);
          Pic := (others => <>);
       end loop;
-      Free (Item, Item.Layers);
+      Stores.Free (Item.Device.all, Item.Account, Item.Layers);
       for S of Item.Ring loop
          Stores.Free (Item.Device.all, Item.Account, S.Data);
          S := (others => <>);
@@ -309,8 +204,9 @@ package body Videolib.Internal.Vulkan.Sessions is
          return;
       end if;
       for K in 0 .. Integer (Count) - 1 loop
-         Allocate
-           (Item, Needs (K).Own_Memory_Requirements, 0, Memory_Property_Device_Local, Item.Memories (K), Bytes, Result);
+         Stores.Allocate
+           (Item.Device.all, Item.Account, Needs (K).Own_Memory_Requirements, 0, Memory_Property_Device_Local,
+            Item.Memories (K), Bytes, Result);
          if Result /= Fine then
             return;
          end if;
@@ -640,7 +536,7 @@ package body Videolib.Internal.Vulkan.Sessions is
    ---------------------------------------------------------------------------------------------------------------
    --  Decoding.
 
-   function Image_Of (Item : Session; Picture : Picture_Id) return Image is
+   function Image_Of (Item : Session; Picture : Picture_Id) return Stores.Image is
      (if Item.Apart then Item.Pictures (Picture).Kept else Item.Layers);
    function Layer_Of (Item : Session; Picture : Picture_Id) return Unsigned_32 is
      (if Item.Apart then 0 else Unsigned_32 (Picture));

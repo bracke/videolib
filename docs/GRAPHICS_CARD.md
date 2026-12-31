@@ -1,6 +1,7 @@
 # The graphics card
 
-videolib can decode H.264 and render pictures on the graphics card, through the system's Vulkan library (M33). It is
+videolib can decode and encode H.264 and render pictures on the graphics card, through the system's Vulkan library
+(M33, M38). It is
 **off by default**, and nothing depends on it: what the card does not do, the processor does.
 
 ## Using it
@@ -10,6 +11,8 @@ videolib can decode H.264 and render pictures on the graphics card, through the 
 | `Decoders.Configure (…, Card => …)` | `Off` (default), `Prefer`, `Require`; `On_Card` tells whether the card is in use |
 | `Playback.Session_Options.Card` | the same for a session |
 | `Players.Play_File`, `Play_Memory` (`Card`) | the same for a player |
+| `Encoders.Configure (…, Card => …)` | the same for an encoder; `On_Card` tells whether the card is in use |
+| `Converting.Convert_Options.Encoding_Card` | the same for converting files; `convert_video` has `card=decode`, `encode` and `both` |
 | `Videolib.Card_Rendering.Renderer` | converts, scales and tone maps frames; `Render_To` gives RGBA bytes, `Render_Image` an image that stays on the card |
 | `Videolib.Cards.Report` | the card, its driver, what it does, and why it does not decode |
 | `Capabilities.Card_Support`, `Card_Profile` | the codecs, apart from those of the processor |
@@ -40,6 +43,26 @@ Drivers decide. Mesa's driver for the AMD card tested here offers decoding only 
 `RADV_EXPERIMENTAL=video_decode`; videolib never sets it. macOS has no
 Vulkan video decoding.
 
+## What it encodes
+
+- H.264, 8-bit 4:2:0, progressive, Baseline, Main and High, of the sizes that the driver offers; everything else is encoded
+  on the processor, or refused with `Require`.
+- With a quality or an average bit rate. Key pictures come at `Key_Interval` only: cuts are not looked for.
+- Frames from memory, and frames that the card decoded, which are not copied to memory in between.
+- The stream carries two sets of parameters from the start: the second is for the encoder on the processor, which goes on
+  with a key picture when the device is lost (`codec_card_lost`). No picture is missing then. With `Require` it stops with
+  `Io_Error`.
+- Mesa's driver for the AMD card tested here offers encoding only when the user sets
+  `RADV_EXPERIMENTAL=video_encode`; videolib never sets it.
+
+**Encoding on the card can disturb the whole desktop on some systems.** On the AMD card named below, Linux 7.0 logged page
+faults of the card's video unit in every run with four encoders at once, and once with a single encoder, while a browser had
+that unit in use as well. The encoded streams were right, but in the same minutes the unit hung once, and the desktop lost its
+connection to the card once and closed other programs' windows. FFmpeg's VAAPI encoder, which shares no code with videolib,
+caused the same faults when four of them ran, and the validation layer found nothing wrong in videolib's calls. The cause is
+therefore thought to be the driver or the firmware when several programs use the unit; this is not proven. Save open work before
+trying it on such a card, and look at the system's log.
+
 ## Limits
 
 - After a lost device the decoder goes on by itself on the processor (`codec_card_lost`), from the next picture that decoding
@@ -54,6 +77,14 @@ Vulkan video decoding.
 - Handles to images are tested on Linux. On Windows they are written to the specification and untested.
 
 ## Recorded results
+
+**M38**, the same card and software, 2026-12-30, with `RADV_EXPERIMENTAL=video_decode,video_encode`: 20 of 20 streams of the
+settings test were encoded on the card; bit rates of 300, 1000 and 3000 kbit/s came out between 277 and 314, 914 and 981, 2756
+and 2851; the device was lost 19 times on purpose without a missing picture; the validation layer reported nothing.
+On one clip of 352x288 the card needed 19 % more bits than `Videolib.Encoders` with `Normal` effort for the same PSNR and
+10 % more for the same SSIM. Further settings were not compared, because of the faults described above.
+
+**M33:**
 
 AMD Radeon 780M (RADV PHOENIX), Mesa 26.1.6, Linux, 2026-12-30, with `RADV_EXPERIMENTAL=video_decode`:
 

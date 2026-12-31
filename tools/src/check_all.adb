@@ -39,7 +39,7 @@ procedure Check_All is
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
    Completed : constant String :=
      "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M13 M14 M15 M16 M17 M18 M22 M23 M24 M25 M26 M27 M28 M29 M30"
-     & " M31 M32 M33 M34 M35 M36 M37";
+     & " M31 M32 M33 M34 M35 M36 M37 M38";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks; M14 and
    --  M23 to M39 follow it too, see docs/ROADMAP.md).

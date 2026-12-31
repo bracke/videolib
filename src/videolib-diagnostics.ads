@@ -146,8 +146,8 @@ is
    --  @enum Codec_Checksum_Mismatch A normative checksum does not match.
    --  @enum Codec_Dimension_Change The coded size changed.
    --  @enum Codec_Format_Changed The output format changed (Receive reports it).
-   --  @enum Codec_Card_Not_Used The graphics card was asked for and does not decode the video; the reason is told.
-   --  @enum Codec_Card_Lost The graphics card stopped working; decoding goes on at the next starting point.
+   --  @enum Codec_Card_Not_Used The graphics card was asked for and does not code the video; the reason is told.
+   --  @enum Codec_Card_Lost The graphics card stopped working; the processor goes on, or the work stops.
    --  @enum Encode_Unsupported The codec cannot hold such pictures, or not without losing what the caller did not
    --  agree to lose.
    --  @enum Encode_Not_Like A picture differs in kind from the one the encoder was configured with.

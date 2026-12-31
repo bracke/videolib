@@ -109,7 +109,8 @@ package body Videolib.Capabilities is
          when Packet_Reading | Packet_Seeking | Frame_Seeking | Thumbnails | RGBA_Rendering | Synchronous_Playback
             | Asynchronous_Playback | Subtitle_Cues | Styled_Subtitles | Picture_Subtitles | Subtitle_Drawing
             | Audio_Packets | Audio_Decoding | Fragmented_MP4 | Parallel_Decoding | Writing | Encoding => Verified,
-         when Card_Decoding | Card_Rendering | Card_Images => Card_Level);
+         when Card_Decoding | Card_Rendering | Card_Images => Card_Level,
+         when Card_Encoding => Card_Support (AVC));
 
    function Card_Support (Codec : Codec_Id) return Support_Level is
      (case Codec is

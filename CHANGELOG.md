@@ -83,6 +83,10 @@
   `Decoders.Configure`, `Session_Options` and `Players`, and `Videolib.Card_Rendering`. Off by default; `Prefer` falls
   back to the processor, `Require` refuses with the reason. `Videolib.Cards.Report` describes the card.
 - Rendered images can be handed to another Vulkan device of the program without copying them through memory.
+- H.264 can be encoded on the graphics card: `Card` in `Encoders.Configure` and `Encoding_Card` in
+  `Converting.Convert_Options`, off by default. After a lost device the processor finishes the stream. On some systems encoding
+  on the card disturbs other programs; docs/GRAPHICS_CARD.md says what was seen.
+- `Capabilities.Card_Encoding` is a new `Feature` value.
 - VP9 on the graphics card is written for drivers that offer it, but unverified.
 - The build option `VIDEOLIB_VULKAN=disabled` leaves all of it out.
 - VP9: error-resilient pictures that are not key frames use the sign biases of their header; they were taken as zero.

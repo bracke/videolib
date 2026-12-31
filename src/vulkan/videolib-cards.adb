@@ -13,7 +13,10 @@ package body Videolib.Cards is
       Devices.Acquire (Card, Answer.Reason);
       if Card = null then
          --  One that does not decode may still draw.
-         Devices.Acquire (Card, Other, For_Video => False);
+         Devices.Acquire (Card, Other, Devices.Painting);
+      end if;
+      if Card = null then
+         Devices.Acquire (Card, Other, Devices.Encoding);
       end if;
       if Card /= null then
          Answer.Found := True;
@@ -21,6 +24,7 @@ package body Videolib.Cards is
          Answer.Driver := Card.Driver;
          Answer.Decodes_AVC := Card.Codecs (Devices.H264) and then Videolib.Internal.AVC_Flag.Enabled;
          Answer.Decodes_VP9 := Card.Codecs (Devices.VP9);
+         Answer.Encodes_AVC := Card.Encodes and then Videolib.Internal.AVC_Flag.Enabled;
          Answer.Renders := Card.Paints;
          Answer.Shares_Images := Card.Paints and then Card.Shares;
          Devices.Release (Card);

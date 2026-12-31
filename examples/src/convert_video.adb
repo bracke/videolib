@@ -4,6 +4,7 @@ with Ada.Text_IO;
 with Audiolib.Encoders;
 with Videolib;
 with Videolib.Audio;
+with Videolib.Cards;
 with Videolib.Converting;
 with Videolib.Encoders;
 with Videolib.Filters;
@@ -19,6 +20,7 @@ with Videolib.Timestamps;
 --     quality=1..100        abr=BITS PER SECOND            channels=stereo|mono
 --     vbr=BITS PER SECOND   effort=fast|normal|best        size=WIDTHxHEIGHT
 --     from=SECONDS          to=SECONDS                     subtitles=no
+--     card=decode|encode|both: work that the graphics card shall do, or nothing is converted
 --
 --  TARGET appears when it is complete, and one that is there is not replaced.
 procedure Convert_Video is
@@ -90,6 +92,9 @@ procedure Convert_Video is
          Options.First := Seconds (Value);
       elsif Key = "to" then
          Options.Last := Seconds (Value);
+      elsif Key = "card" and then Value in "decode" | "encode" | "both" then
+         Options.Card := (if Value = "encode" then Videolib.Cards.Off else Videolib.Cards.Require);
+         Options.Encoding_Card := (if Value = "decode" then Videolib.Cards.Off else Videolib.Cards.Require);
       elsif Key = "subtitles" and then Value = "no" then
          Options.Subtitles := False;
       else

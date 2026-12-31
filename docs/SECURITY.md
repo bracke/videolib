@@ -177,7 +177,7 @@ queue, waits for the worker's exit and joins it; a caller-supplied source adapte
 one case Close cannot bound. An exception in the worker is a programming error: it is kept and raised again
 on the caller's next operation, never turned into a status.
 
-## The graphics card (M33)
+## The graphics card (M33, M38)
 
 Off unless the application asks. It adds the system's Vulkan loader and the card's driver, which run in the process and are
 not written in Ada, to what must be trusted with a video's data. videolib's parser checks parameter sets, headers and
@@ -185,6 +185,7 @@ references before the driver sees a picture, and refuses what the driver does no
 to the card unchecked. Memory on the card and shared with it is charged to `Max_Session_Memory` before it is allocated.
 Every wait has a time limit, after which the device counts as lost. No setting of a driver or loader is changed. For
 untrusted files where the driver is not trusted, leave the card off or build with `VIDEOLIB_VULKAN=disabled`.
+Faults of the card's video unit can reach other programs; one card did so while encoding (GRAPHICS_CARD.md).
 
 ## The network (M34)
 

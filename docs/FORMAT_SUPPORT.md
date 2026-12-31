@@ -278,6 +278,7 @@ playable video track do not open (`Videolib.Readers`); other tracks beside one a
 | card_decoding | verified |
 | card_rendering | verified |
 | card_images | verified |
+| card_encoding | verified |
 | writing | verified |
 | encoding | verified |
 
