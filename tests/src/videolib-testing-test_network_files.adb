@@ -332,6 +332,21 @@ package body Videolib.Testing.Test_Network_Files is
       Try ("/elsewhere", Invalid_Argument, Set => (Quick with delta Allow_Other_Hosts => False));
       Try ("/missing", Unreadable);
       Try ("/error", Io_Error);
+      --  A caller that takes its time is not a slow server.
+      declare
+         Item   : Videolib.Internal.Network.Fetches.Fetch;
+         Buffer : Byte_Array (1 .. 100);
+         Last   : Byte_Offset;
+         S      : Status_Code;
+      begin
+         Videolib.Internal.Network.Fetches.Open (Item, Server.Address ("/good"), Quick, S);
+         Assert (S = Ok, "/good opens: " & S'Image);
+         for Turn in 1 .. 3 loop
+            Videolib.Internal.Network.Fetches.Read (Item, Buffer, Last, S);
+            Assert (S = Ok and then Last >= 1, "read" & Turn'Image & " of a slow caller: " & S'Image);
+            delay 1.2;
+         end loop;
+      end;
       Server.Stop;
    end Hostile;
 

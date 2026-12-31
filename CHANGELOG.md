@@ -2,6 +2,20 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Corrections after a review
+
+- **An RTSP password goes only to the host and port that the caller named**, not to a server that the first one redirects to.
+- RTSP: blank lines before a packet are accepted, and a seek ends when the server refuses to play.
+- A program that reads slowly is no longer taken for a slow server, and cancelled transfers of a stream end properly.
+- Damaged or hostile files can no longer make these cost much time or memory: compressed Matroska frames, MXF tables, VobSub
+  tracks, TTML styles and times, FLAC headers in Ogg, dates in playlists, long recordings with `Videolib.Writers`.
+- MP4: plain sound keeps its length and its gaps, also in fragments; an empty `dvc1` and short sound entries end in a status.
+- Playlists: a protection system named after a key counts for the segments that follow only.
+- Ogg: a page that has come only in part from a live source is waited for.
+- Sound goes on after headers that the decoder refuses.
+- Conversions with `Restore_Film` or field-rate deinterlacing keep the times when only a part of the video is film.
+- Files that are joined with another time base keep the right amount of discarded sound.
+
 ### 3D and scalable H.264
 
 - New `Videolib.Layers.Layer_Choice`, the parameter `Layers` of `Decoders.Configure`: all views of Multiview High and Stereo High

@@ -438,7 +438,6 @@ package body Videolib.Copying is
             if Info.Duration.Known then
                Info.Duration.Value := Convert (Info.Duration.Value, Info.Time_Base, T.First_Info.Time_Base);
             end if;
-            Info.Discard_Padding := Convert (Info.Discard_Padding, Info.Time_Base, T.First_Info.Time_Base);
             Info.Time_Base := T.First_Info.Time_Base;
          end if;
          if Work.Piece < Work.Files.Last_Index then

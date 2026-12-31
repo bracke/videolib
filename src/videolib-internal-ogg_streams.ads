@@ -29,6 +29,7 @@ package Videolib.Internal.Ogg_Streams is
 
    --  @field Wanted How many more header packets come.
    --  @field Headers Those that came.
+   --  @field Total Their bytes.
    --  @field Track What it is as a track, without its number; Codec_Private holds the headers.
    --  @field Decoder Of sound: it tells the lengths of packets.
    --  @field Shift, Revised For Theora: the bits of a position that count pictures since the key picture, and whether
@@ -37,6 +38,7 @@ package Videolib.Internal.Ogg_Streams is
       Kind     : Stream_Kind := Unknown;
       Wanted   : Natural := 0;
       Headers  : Packet_Lists.Vector;
+      Total    : Byte_Count := 0;
       Track    : Videolib.Tracks.Track_Info;
       Decoder  : Decoder_Access;
       Shift    : Natural range 0 .. 31 := 0;

@@ -292,7 +292,12 @@ package body Videolib.Writers is
                T.Queue.Clear;
                T.Next := 1;
             elsif T.Next > 256 then
-               T.Queue.Delete_First (Ada.Containers.Count_Type (T.Next - 1));
+               --  Packets are moved rather than deleted: the vector would keep them in the freed places.
+               for K in T.Next .. T.Queue.Last_Index loop
+                  T.Queue.Replace_Element (K - T.Next + 1, T.Queue.Element (K));
+                  T.Queue.Replace_Element (K, Videolib.Packets.Null_Packet);
+               end loop;
+               T.Queue.Delete_Last (Ada.Containers.Count_Type (T.Next - 1));
                T.Next := 1;
             end if;
             Item.Waiting := Item.Waiting - Videolib.Packets.Size (Next);

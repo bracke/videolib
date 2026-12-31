@@ -632,6 +632,98 @@ package body Videolib.Testing.Test_Converting is
       end;
    end Shapes;
 
+   --  Video in which film begins after a while: the filters give pictures with two kinds of times.
+   procedure Mixed_Film (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Wide    : constant := 64;
+      High    : constant := 48;
+      Video   : constant := 10;   --  frames before the film
+      Film    : constant := 24;   --  its pictures, in 30 frames
+      Step    : constant Tick := 40 * Milli;
+      Target  : aliased Videolib.Outputs.Output;
+      Writer  : Videolib.Writers.Writer;
+      Track   : Videolib.Tracks.Track_Info := Raw_Track (Wide, High);
+      Number  : Track_Id;
+      Written : Natural := 0;
+      Status  : Status_Code;
+      Options : Convert_Options := Fast (VP9);
+      Report  : Convert_Report;
+
+      --  A block that moves, on a pattern. The upper field is of one moment and the lower of another.
+      procedure Put_Frame (Upper, Lower : Natural) is
+         Data   : Byte_Array (1 .. Wide * High * 3 / 2) := [others => 128];
+         Packet : Videolib.Packets.Packet;
+         Moment : Natural;
+      begin
+         for Y in 0 .. High - 1 loop
+            Moment := (if Y mod 2 = 0 then Upper else Lower);
+            for X in 0 .. Wide - 1 loop
+               Data (Byte_Offset (Y * Wide + X + 1)) :=
+                 Byte (if Y in 8 .. 39 and then X in Moment mod 40 .. Moment mod 40 + 15 then 200
+                       else 40 + X / 2 + Y / 2);
+            end loop;
+         end loop;
+         Videolib.Packets.Create
+           (Packet,
+            (Track => Number, PTS => At_Tick (Tick (Written) * Step), DTS => At_Tick (Tick (Written) * Step),
+             Duration => At_Tick (Step), Keyframe => True, Random_Access => True, others => <>),
+            Data, 2 ** 24, Status);
+         Videolib.Writers.Write (Writer, Packet, Status);
+         Check_Status (Status, Ok, "a frame of two fields");
+         Written := Written + 1;
+      end Put_Frame;
+
+      Fields : array (0 .. 5 * Film / 2 - 1) of Natural;
+      Next   : Natural := 0;
+   begin
+      Track.Video.Scan := Videolib.Tracks.Interlaced;
+      Track.Video.Top_First := True;
+      Videolib.Outputs.Open_Memory (Target, Status);
+      Videolib.Writers.Open (Writer, Target'Access, Matroska, Status);
+      Videolib.Writers.Add_Track (Writer, Track, Number, Status);
+      Check_Status (Status, Ok, "an interlaced track");
+      for N in 0 .. Video - 1 loop
+         Put_Frame (2 * N, 2 * N + 1);
+      end loop;
+      for P in 0 .. Film - 1 loop
+         for Copy in 1 .. (if P mod 2 = 0 then 2 else 3) loop
+            Fields (Next) := 20 + P;
+            Next := Next + 1;
+         end loop;
+      end loop;
+      for N in 0 .. Next / 2 - 1 loop
+         Put_Frame (Fields (2 * N), Fields (2 * N + 1));
+      end loop;
+      Videolib.Writers.Finish (Writer, Status);
+      Check_Status (Status, Ok, "video and film");
+      declare
+         Input  : aliased Videolib.Sources.Source;
+         Reader : Videolib.Readers.Reader;
+      begin
+         Videolib.Sources.Open_Memory (Input, Videolib.Outputs.Contents (Target), Bounds, Status);
+         Videolib.Readers.Open (Reader, Input, Videolib.Readers.Default_Options, Bounds, Status);
+         Check_Status (Status, Ok, "the file of video and film");
+         Check (Videolib.Tracks."="
+                  (Videolib.Readers.Inspect (Reader).Tracks.First_Element.Video.Scan, Videolib.Tracks.Interlaced),
+                "the file says that it is interlaced");
+      end;
+      --  In place of the deinterlacer that is there from the beginning: after it no film is seen.
+      Options.Filters.Clear;
+      Options.Filters.Append (Videolib.Filters.Filter'(Kind => Videolib.Filters.Restore_Film));
+      Options.Filters.Append (Videolib.Filters.Filter'(Kind => Videolib.Filters.Deinterlace, others => <>));
+      declare
+         Seen : constant View :=
+           Look (Converted (Videolib.Outputs.Contents (Target), WebM, Options, Report, "film after video"),
+                 "film after video");
+      begin
+         Check (Seen.Pictures in Video + Film - 1 .. Video + Film + 2,
+                "the pictures of the film are found:" & Seen.Pictures'Image & " of" & Report.Pictures'Image
+                & ", left out" & Report.Pictures_Left_Out'Image & ", until" & Seen.Picture_End'Image);
+         Check (abs (Seen.Picture_End - Tick (Written) * Step) <= 50 * Milli,
+                "it is as long as before:" & Seen.Picture_End'Image);
+      end;
+   end Mixed_Film;
+
    --  Titles, tags, chapters, subtitles and files.
    procedure Extras (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -923,6 +1015,7 @@ package body Videolib.Testing.Test_Converting is
       Register_Routine (T, Parts'Access, "M37-03 parts begin and end where they should");
       Register_Routine (T, Broken_Sound'Access, "M37-03 sound that is late or has holes keeps its place");
       Register_Routine (T, Shapes'Access, "M37-03 odd sizes, other sizes and other rates");
+      Register_Routine (T, Mixed_Film'Access, "M37-03 film that begins after video is restored");
       Register_Routine (T, Extras'Access, "M37-03 titles, tags, chapters, subtitles and files");
       Register_Routine (T, Mixtures'Access, "M37-03 copied pictures, sound alone and pictures alone");
       Register_Routine (T, Repeated'Access, "M37-03 the same settings give the same file");

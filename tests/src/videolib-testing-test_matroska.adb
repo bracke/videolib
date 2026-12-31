@@ -869,6 +869,50 @@ package body Videolib.Testing.Test_Matroska is
          end loop;
       end;
 
+      --  A compressed frame larger than the stack of the task that reads it: zeros in stored blocks.
+      declare
+         Blocks : constant := 40;
+         Block  : constant := 65_535;
+         Sum    : constant Natural := Blocks * Block mod 65_521;
+         Coded  : Builder;
+         Seen   : Byte_Count := 0;
+         Result : Status_Code := Invalid_State;
+
+         task type Small_Reader is
+            pragma Storage_Size (512 * 1024);
+         end Small_Reader;
+
+         task body Small_Reader is
+            P : Videolib.Packets.Packet;
+         begin
+            Videolib.Readers.Next_Packet (R, P, Result);
+            Seen := Videolib.Packets.Size (P);
+         exception
+            when Storage_Error =>
+               Result := Invalid_State;
+         end Small_Reader;
+      begin
+         Coded.Bytes ([16#78#, 16#01#]);
+         for K in 1 .. Blocks loop
+            Coded.Bytes ([(if K = Blocks then 1 else 0), 255, 255, 0, 0]);
+            for I in 1 .. Block loop
+               Coded.U8 (0);
+            end loop;
+         end loop;
+         Coded.Bytes ([Byte (Sum / 256), Byte (Sum mod 256), 0, 1]);
+         Open (R, Simple_File (Cluster (0, Simple (1, 0, Coded)),
+                               Extra => Encoding (Element (Compression_Id, UInt (Comp_Algo_Id, 0)))), S);
+         Check_Status (S, Ok, "a large compressed frame: open");
+         declare
+            Reader : Small_Reader;
+            pragma Unreferenced (Reader);
+         begin
+            null;
+         end;
+         Check_Status (Result, Ok, "a large compressed frame, read with a small stack");
+         Check (Seen = Blocks * Block, "its size" & Seen'Image);
+      end;
+
       --  Header stripping of a raw track works like any other.
       declare
          Pic : constant Byte_Array := Bytes (Picture (0));

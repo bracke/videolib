@@ -86,6 +86,12 @@ package body Videolib.Testing.Test_Playlists is
             & "|#EXTINF:1,|a", P);
       Assert (P.Start_Given and then P.Start_At = -2_500_000_000 and then P.Start_Exact, "where to start");
       Assert (P.Segments (1).Encryption = Not_Supported, "a protection system");
+      --  One that comes after segments with a usable key takes its place.
+      Read ("#EXT-X-TARGETDURATION:4|#EXT-X-KEY:METHOD=AES-128,URI=""k""|#EXTINF:1,|a"
+            & "|#EXT-X-KEY:METHOD=SAMPLE-AES,URI=""skd://x"",KEYFORMAT=""com.apple.streamingkeydelivery"""
+            & "|#EXTINF:1,|b", P);
+      Assert (P.Segments (1).Encryption = Whole_Segment and then P.Segments (2).Encryption = Not_Supported,
+              "a protection system after a key: " & P.Segments (2).Encryption'Image);
       --  Lines that end with CR LF.
       declare
          CR : constant String := [Ada.Characters.Latin_1.CR];
@@ -153,6 +159,16 @@ package body Videolib.Testing.Test_Playlists is
       Refused ("#EXT-X-STREAM-INF:BANDWIDTH=1");
       Refused ("#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=""s"",NAME=""n""");
       Refused (Head & "#EXT-X-MEDIA-SEQUENCE:9223372036854775807|#EXTINF:1,|a|#EXTINF:1,|b", Over_Limit);
+      --  The last date that fits is in April 2262: years of segments after the last date that is read.
+      declare
+         List : Unbounded_String := To_Unbounded_String
+           ("#EXT-X-TARGETDURATION:86400|#EXT-X-PROGRAM-DATE-TIME:2200-01-01T00:00:00.000Z");
+      begin
+         for Year in 1 .. 70 loop
+            Append (List, "|#EXTINF:31622400,|a");
+         end loop;
+         Refused (To_String (List), Over_Limit);
+      end;
    end Refusals;
 
    --  Changed bytes end in a status and nothing else.

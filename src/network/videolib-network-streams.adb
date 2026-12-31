@@ -1001,7 +1001,12 @@ package body Videolib.Network.Streams is
          --  A failure: try again, skip in a live stream, or give up.
          procedure Handle (Why : Status_Code) is
          begin
-            if Why = Cancelled or else not Shared.Is_Current (Mine) then
+            if not Shared.Is_Current (Mine) then
+               return;
+            elsif Why = Cancelled then
+               --  Nobody waits for this job any longer, and no other has begun.
+               Shared.Fail (Mine, Timed_Out);
+               L.Done := True;
                return;
             end if;
             L.Attempts := L.Attempts + 1;

@@ -200,7 +200,8 @@ Documents, segments, keys, redirects, retries, waiting times and the least speed
 loaded ahead has limits of time and bytes in the options of a stream. Playlists and manifests have limits on their
 length, depth and entries; XML with a document type is refused, so no entity is expanded. AES-128 (HLS) decrypts what the
 publisher's key opens; streams under a protection system are refused with `Protected_Content`. Certificates are checked by
-httpclient and ssllib. A password for RTSP goes out only as a digest unless `Allow_Plain_Password` says otherwise; RTSP
+httpclient and ssllib. A password for RTSP goes only to the host and port that the caller named, not where a redirect leads,
+and only as a digest unless `Allow_Plain_Password` says otherwise; RTSP
 itself is not encrypted. RTP over UDP is accepted only from the server of the connection.
 
 `Close` returns at once. A task that waits for a silent server ends within `Stall_Limit`; looking up a name cannot be

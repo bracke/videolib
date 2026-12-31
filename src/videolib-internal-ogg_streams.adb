@@ -254,9 +254,9 @@ package body Videolib.Internal.Ogg_Streams is
         and then At_Byte (Data, 5) = 1 and then Has (Data, 9, "fLaC")
       then
          Is_Sound (FLAC, Videolib.FLAC, "A_FLAC");
-         --  Where their number is not said (0), the last metadata block is marked.
+         --  Where their number is not said (0), the last metadata block is marked. No more come than could be said.
          Item.Wanted := (if At_Byte (Data, 13) >= 128 then 0
-                         elsif Big (Data, 7, 2) = 0 then Natural'Last else Natural (Big (Data, 7, 2)));
+                         elsif Big (Data, 7, 2) = 0 then 65_535 else Natural (Big (Data, 7, 2)));
       elsif Has (Data, 0, "Speex   ") and then Data'Length >= 80 then
          Is_Sound (Speex, Videolib.Speex, "speex");
          Item.Wanted := 1 + Natural (Natural_64'Min (Little (Data, 68, 4), 255));
@@ -264,6 +264,7 @@ package body Videolib.Internal.Ogg_Streams is
          Item.Kind := Skeleton;
       end if;
       Item.Headers.Append (Packet);
+      Item.Total := Packet.Length;
       if Item.Wanted = 0 then
          Finish (Item, Diagnostics);
       end if;
@@ -275,12 +276,9 @@ package body Videolib.Internal.Ogg_Streams is
       Bounds      : Videolib.Limits.Limit_Set;
       Diagnostics : in out Videolib.Diagnostics.Diagnostic_List)
    is
-      Total : Byte_Count := Packet.Length;
    begin
-      for Earlier of Item.Headers loop
-         Total := Total + Earlier.Length;
-      end loop;
-      if Total > Bounds.Max_Metadata_Bytes then
+      Item.Total := Item.Total + Packet.Length;
+      if Item.Total > Bounds.Max_Metadata_Bytes then
          Add (Diagnostics, Metadata_Limit, Detail => "Ogg: headers larger than Max_Metadata_Bytes");
          Item.Track.Support := Over_Limit;
          Item.Wanted := 0;

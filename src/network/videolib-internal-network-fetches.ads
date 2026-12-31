@@ -118,8 +118,8 @@ private
       Has_Total : Boolean := False;
       Ranges    : Boolean := False;
       Tried     : Natural := 0;
-      --  The current stretch over which the speed is measured.
-      Since     : Ada.Real_Time.Time := Ada.Real_Time.Time_First;
+      --  The current stretch over which the speed is measured: the time spent waiting for bytes, and how many came.
+      Spent     : Ada.Real_Time.Time_Span := Ada.Real_Time.Time_Span_Zero;
       Got       : Videolib.Byte_Count := 0;
    end record;
 

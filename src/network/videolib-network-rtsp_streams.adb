@@ -313,6 +313,7 @@ package body Videolib.Network.RTSP_Streams is
       Digest     : Boolean := False;
       Basic      : Boolean := False;
       Uses       : Natural := 0;         --  of the challenge
+      Is_Home    : Boolean := True;      --  the server is the one that the caller named, and may ask for the password
       Home       : Unbounded_String;     --  what names the whole presentation in requests
       Offer      : Descriptions.Description;
       Over_UDP   : Boolean := False;
@@ -486,7 +487,7 @@ package body Videolib.Network.RTSP_Streams is
       Plain : Boolean := False;
    begin
       Good := False;
-      if E.Options.User = Null_Unbounded_String then
+      if E.Options.User = Null_Unbounded_String or else not E.Is_Home then
          return;
       end if;
       for K in 1 .. 8 loop
@@ -819,8 +820,13 @@ package body Videolib.Network.RTSP_Streams is
          exit when Status /= Unreadable or else E.Back > 4 or else E.Wanted.Choice = Videolib.Feeds.At_Or_After;
       end loop;
       if Status /= Ok then
+         Status := (if Status = Unreadable then End_Of_Stream else Status);
          E.Seeking := False;
-         E.Shared.Set_Landed (TS.Unknown, (if Status = Unreadable then End_Of_Stream else Status));
+         E.Shared.Set_Landed (TS.Unknown, Status);
+         if E.State = Over then
+            --  Clear has taken back that it ended.
+            E.Shared.Finish (Status);
+         end if;
       end if;
    end Search;
 
@@ -965,6 +971,13 @@ package body Videolib.Network.RTSP_Streams is
             Status := Invalid_Argument;
             return;
          end if;
+         --  What one server was told is not for the next.
+         E.Digest := False;
+         E.Basic := False;
+         E.Uses := 0;
+         E.Is_Home := Port = Addresses.Port (To_String (E.Address), 554)
+           and then Ada.Characters.Handling.To_Lower (Addresses.Host (To_String (Address)))
+                    = Ada.Characters.Handling.To_Lower (Addresses.Host (To_String (E.Address)));
          RTSP_Connections.Open
            (E.Link, Addresses.Host (To_String (Address)), Port, Duration (Integer'Min (E.Set.Connect_Limit, 3_600)),
             Status);

@@ -109,7 +109,7 @@ package body Videolib.Internal.Network.RTSP_Connections is
 
    --  Take what is complete out of the buffer.
    procedure Take_Buffered (Item : in out Connection; Packet : in out Packet_Bytes; Result : in out Event) is
-      Count : constant Byte_Offset := Item.Last - Item.First + 1;
+      Count : Byte_Offset;
       Size  : Byte_Offset;
       Stop  : Byte_Offset := 0;
    begin
@@ -117,6 +117,7 @@ package body Videolib.Internal.Network.RTSP_Connections is
       while Item.First <= Item.Last and then Item.Buffer (Item.First) in 10 | 13 loop
          Item.First := Item.First + 1;
       end loop;
+      Count := Item.Last - Item.First + 1;
       if Item.First > Item.Last then
          return;
       elsif Item.Buffer (Item.First) = 16#24# then

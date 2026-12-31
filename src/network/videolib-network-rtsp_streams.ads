@@ -34,7 +34,8 @@ package Videolib.Network.RTSP_Streams is
    type Transport_Choice is (TCP_Then_UDP, TCP_Only, UDP_Only);
 
    --  What a stream is opened with.
-   --  @field User The name for a server that asks for one. Addresses with a name in them are refused.
+   --  @field User The name for a server that asks for one. Addresses with a name in them are refused. Name and password
+   --  are for the host and port of the address given to Open; a server that it leads to elsewhere does not get them.
    --  @field Password The password that goes with it.
    --  @field Allow_Plain_Password Whether the password may be sent as it is, over a connection that others can read, to
    --  a server that knows no better way.

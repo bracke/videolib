@@ -1,4 +1,5 @@
 with Ada.Strings.Unbounded;
+with Ada.Unchecked_Deallocation;
 with Videolib.Internal.Video_Tags;
 with Videolib.Internal.Wave_Formats;
 with Videolib.Colour;
@@ -2166,17 +2167,25 @@ package body Videolib.Internal.Containers.Matroska is
      (Env : in out Environment; Coded : Byte_Array; Result : out Buffers.Shared_Buffer; Status : out Status_Code)
    is
       use type Zlib.Status_Code;
-      Input : Zlib.Byte_Array (1 .. Coded'Length);
+      type Input_Access is access Zlib.Byte_Array;
+      procedure Free is new Ada.Unchecked_Deallocation (Zlib.Byte_Array, Input_Access);
+      Input : Input_Access;
       Code  : Zlib.Status_Code;
    begin
-      Status := Ok;
+      --  A frame can be larger than the stack of the task that reads.
+      Memory_Budget.Reserve (Env.Account, Coded'Length, Status);
+      if Status /= Ok then
+         return;
+      end if;
+      Input := new Zlib.Byte_Array (1 .. Coded'Length);
       for I in Input'Range loop
          Input (I) := Zlib.Byte (Coded (Coded'First + Byte_Offset (I) - 1));
       end loop;
       declare
          Output : constant Zlib.Byte_Array :=
-           Zlib.Inflate_Limited (Input, Zlib.Zlib_Header, Natural (Env.Bounds.Max_Packet_Bytes), Code);
+           Zlib.Inflate_Limited (Input.all, Zlib.Zlib_Header, Natural (Env.Bounds.Max_Packet_Bytes), Code);
       begin
+         Free (Input);
          if Code = Zlib.Insufficient_Memory then
             Add (Env.Diagnostics, Packet_Limit, Detail => "compressed frame larger than Max_Packet_Bytes");
             Status := Over_Limit;
@@ -2194,6 +2203,12 @@ package body Videolib.Internal.Containers.Matroska is
             end if;
          end if;
       end;
+      Memory_Budget.Release (Env.Account, Coded'Length);
+   exception
+      when Storage_Error =>
+         Free (Input);
+         Memory_Budget.Release (Env.Account, Coded'Length);
+         Status := Out_Of_Memory;
    end Expand;
 
    overriding procedure Next_Packet

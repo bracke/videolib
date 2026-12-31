@@ -11,6 +11,7 @@ with Videolib.Metadata;
 with Videolib.Packets;
 with Videolib.Pixel_Formats;
 with Videolib.Readers;
+with Videolib.Sources;
 with Videolib.Testing.Support;
 with Videolib.Timestamps;
 with Videolib_Fixtures.Flash;
@@ -323,6 +324,41 @@ package body Videolib.Testing.Test_Ogg_Flash is
            (Play (Pages.Join (Many), Bounds => (Defaults with delta Max_Tracks => 4)).Opened, Over_Limit,
             "more streams than tracks are allowed");
          Check_Status (Play (Pages.Join (Many)).Opened, Ok, "as many as there are");
+      end;
+      --  A page that has come only in part is waited for, not passed over.
+      declare
+         First   : constant Byte_Array := Parts (1);
+         Cut     : constant Byte_Offset := First'Length + 40;
+         Adapter : aliased Chunked_Adapter (Cut);
+         Source  : aliased Videolib.Sources.Source;
+         Reader  : Readers.Reader;
+         Status  : Status_Code;
+      begin
+         Adapter.Data := File (File'First .. File'First + Cut - 1);
+         Adapter.Chunk := 1_000;
+         Adapter.Live := True;
+         Videolib.Sources.Open_Adapter (Source, Adapter'Access, (others => <>), Defaults, Status);
+         Check_Status (Status, Ok, "a source that is still written");
+         Readers.Open (Reader, Source, Readers.Default_Options, Defaults, Status);
+         Check (Status in Need_Input | Would_Block, "half a page: " & Status'Image);
+         Check (not Contains (Readers.Diagnostics (Reader), Ogg_Sync_Lost)
+                and then not Contains (Readers.Diagnostics (Reader), Generic_Truncated), "half a page is no damage");
+         Readers.Close (Reader);
+      end;
+      --  FLAC that does not say how many headers it has, and then has only empty ones.
+      declare
+         Head  : Byte_Array (1 .. 51) := [others => 0];
+         Empty : constant Byte_Array (1 .. 0) := [];
+         Many  : Builder;
+      begin
+         Head (1 .. 13) := [16#7F#, 16#46#, 16#4C#, 16#41#, 16#43#, 1, 0, 0, 0, 16#66#, 16#4C#, 16#61#, 16#43#];
+         Head (17) := 34;
+         Many.Bytes (Pages.Page (7, 0, 0, True, False, Head));
+         for K in 1 .. 70_000 loop
+            Many.Bytes (Pages.Page (7, Interfaces.Unsigned_32 (K), 0, False, False, Empty));
+         end loop;
+         Got := Play (Many.To_Array, Require_Video => False);
+         Check (Got.Opened /= Invalid_State, "FLAC with empty headers: " & Got.Opened'Image);
       end;
       Got := Play (File, Bounds => (Defaults with delta Max_Side => 64));
       Check (Got.Seen.Is_Empty, "pictures larger than the limit are not decoded");

@@ -1099,6 +1099,72 @@ package body Videolib.Testing.Test_Writing is
       end;
    end Refusals;
 
+   --  Plain sound in MP4 keeps its length, and its place after a gap, in every layout.
+   procedure Plain_Sound (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use type Videolib.Timestamps.Timestamp;
+      Step : constant Tick := Second / 25;
+   begin
+      for Layout in Writers.Movie_Layout loop
+         for Gap in Boolean loop
+            declare
+               What   : constant String := Layout'Image & (if Gap then " with a gap" else "");
+               Target : aliased Videolib.Outputs.Output;
+               Writer : Writers.Writer;
+               Track  : Videolib.Tracks.Track_Info;
+               Number : Track_Id;
+               Packet : Videolib.Packets.Packet;
+               S      : Status_Code;
+               Got    : Content;
+               Data   : Byte_Array (1 .. 4 * 1_920);
+               Seen   : Natural := 0;
+            begin
+               Track.Kind := Videolib.Tracks.Audio_Track;
+               Track.Codec := PCM_Audio;
+               Track.Codec_Tag := +"A_PCM/INT/LIT";
+               Track.Audio := (Rate_Known => True, Sample_Rate => 48_000, Channels_Known => True, Channels => 2,
+                               Bits_Known => True, Bits_Per_Sample => 16, others => <>);
+               Videolib.Outputs.Open_Memory (Target, S);
+               Writers.Open (Writer, Target'Access, MP4, S, (Layout => Layout, others => <>));
+               Writers.Add_Track (Writer, Track, Number, S);
+               Assert (S = Ok, What & ": a track: " & S'Image);
+               for K in 0 .. 24 loop
+                  if not Gap or else K not in 10 .. 14 then
+                     Data := [others => Byte (K + 1)];
+                     Videolib.Packets.Create
+                       (Packet,
+                        (Track => Number, PTS => Videolib.Timestamps.At_Tick (Tick (K) * Step),
+                         DTS => Videolib.Timestamps.At_Tick (Tick (K) * Step),
+                         Duration => Videolib.Timestamps.At_Tick (Step), Keyframe => True, Random_Access => True,
+                         others => <>),
+                        Data, 100_000, S);
+                     Writers.Write (Writer, Packet, S);
+                     Assert (S = Ok, What & ": packet" & K'Image & ": " & S'Image);
+                  end if;
+               end loop;
+               Writers.Finish (Writer, S);
+               Assert (S = Ok, What & ": finished: " & S'Image);
+               Got := Of_Bytes (Videolib.Outputs.Contents (Target), What);
+               Assert (Got.Samples = (if Gap then 38_400 else 48_000), What & ": samples" & Got.Samples'Image);
+               for P of Got.Sound loop
+                  --  Everything after the gap is 200 ms later than it would be without.
+                  Seen := Seen + Boolean'Pos (abs (P.From - 15 * Step) < Second / 1_000);
+                  Assert (not Gap or else P.From < 10 * Step or else P.From > 15 * Step - Second / 1_000,
+                          What & ": sound in the gap at" & P.From'Image);
+               end loop;
+               --  A packet may be as short as one frame.
+               Assert (not Gap or else Seen >= 1, What & ": sound begins again where it should");
+               if Layout /= Writers.Fragments then
+                  Assert (Got.Info.Tracks (1).Duration /= Videolib.Timestamps.Unknown
+                          and then abs (In_Nanoseconds (Got.Info.Tracks (1).Duration.Value,
+                                                        Got.Info.Tracks (1).Time_Base) - Second) < Second / 1_000,
+                          What & ": the length" & Got.Info.Tracks (1).Duration.Value'Image);
+               end if;
+            end;
+         end loop;
+      end loop;
+   end Plain_Sound;
+
    overriding function Name (T : Test_Case) return AUnit.Message_String is (AUnit.Format ("writing"));
 
    overriding procedure Register_Tests (T : in out Test_Case) is
@@ -1116,6 +1182,7 @@ package body Videolib.Testing.Test_Writing is
       Register_Routine (T, Into_Y4M'Access, "M35-01 every sample in Y4M");
       Register_Routine (T, Extras'Access, "M35-01 added and left out tracks, subtitles, chapters, tags and files");
       Register_Routine (T, Turns'Access, "M35-01 turned and mirrored pictures stay so");
+      Register_Routine (T, Plain_Sound'Access, "M35-01 plain sound in MP4 keeps its length and its gaps");
       Register_Routine (T, Cuts'Access, "M35-02 cuts play without a gap");
       Register_Routine (T, Joins'Access, "M35-02 joins play without a gap");
       Register_Routine (T, Sinks'Access, "M35-02 full and failing sinks");

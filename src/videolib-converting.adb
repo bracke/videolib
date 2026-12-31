@@ -48,6 +48,8 @@ package body Videolib.Converting is
    --  @field Fit Brings pictures to the size that the encoder was made for: Width by Height. It was made for pictures
    --  of Fit_Width by Fit_Height.
    --  @field Held The first picture, while the rate is looked for.
+   --  @field Base The time base of the pictures that are encoded. Filters that make several pictures of one count the
+   --  time of these in smaller units than that of the others.
    --  @field Out_End Where it ends in the new file.
    type Lane is limited record
       Kind       : Lane_Kind := Copied;
@@ -71,6 +73,7 @@ package body Videolib.Converting is
       Seen       : Boolean := False;
       Held       : Videolib.Frames.Frame;
       Last_Time  : Tick := Tick'First;
+      Base       : Time_Base := Nanoseconds;
       Sound      : Sound_Coding.Coder;
       Sound_Open : Boolean := False;
       Out_End    : Tick := 0;
@@ -261,6 +264,32 @@ package body Videolib.Converting is
          return Result;
       end Rate_After;
 
+      --  The finest time base that the filters make of one.
+      function Base_After (Base : Time_Base) return Time_Base is
+         Most   : constant := 2 ** 56;
+         Result : Time_Base := Base;
+      begin
+         for F of Options.Filters loop
+            case F.Kind is
+               when Videolib.Filters.Deinterlace =>
+                  if F.Rate = Videolib.Filters.Field_Rate and then F.Method /= Videolib.Filters.Blend
+                    and then Result.Denominator <= Most
+                  then
+                     Result := Make (Result.Numerator, 2 * Result.Denominator);
+                  end if;
+               when Videolib.Filters.Restore_Film =>
+                  if Result.Denominator <= Most then
+                     Result := Make (Result.Numerator, 4 * Result.Denominator);
+                  end if;
+               when Videolib.Filters.Change_Rate =>
+                  Result := Nanoseconds;
+               when others =>
+                  null;
+            end case;
+         end loop;
+         return Result;
+      end Base_After;
+
       --  Make the encoder with the first picture. Step is the time to the next one, or 0.
       procedure Start_Encoder
         (L : in out Lane; Like : Videolib.Frames.Frame_Info; Step : Tick; Status : out Status_Code)
@@ -364,10 +393,21 @@ package body Videolib.Converting is
 
       --  Encode a picture that comes from the filters.
       procedure Take_Filtered (L : in out Lane; Frame : Videolib.Frames.Frame; Status : out Status_Code) is
-         Info : constant Videolib.Frames.Frame_Info := Frame.Info;
-         Step : Tick := 0;
+         Info  : Videolib.Frames.Frame_Info := Frame.Info;
+         Timed : Videolib.Frames.Frame := Frame;
+         Step  : Tick := 0;
       begin
          Status := Ok;
+         if Info.Time_Base /= L.Base then
+            if Info.PTS.Known then
+               Info.PTS.Value := Convert (Info.PTS.Value, Info.Time_Base, L.Base);
+            end if;
+            if Info.Duration.Known then
+               Info.Duration.Value := Convert (Info.Duration.Value, Info.Time_Base, L.Base);
+            end if;
+            Info.Time_Base := L.Base;
+            Frame_Bridge.Update (Timed, Info);
+         end if;
          if Info.PTS.Known then
             if L.Last_Time > Tick'First and then Info.PTS.Value <= L.Last_Time then
                Report.Pictures_Left_Out := Report.Pictures_Left_Out + 1;
@@ -384,7 +424,7 @@ package body Videolib.Converting is
                   Start_Encoder (L, Info, Info.Duration.Value, Status);
                else
                   --  The next picture shows the rate.
-                  L.Held := Frame;
+                  L.Held := Timed;
                   return;
                end if;
             else
@@ -396,7 +436,7 @@ package body Videolib.Converting is
             end if;
          end if;
          if Status = Ok then
-            Fit_Picture (L, Frame, Status);
+            Fit_Picture (L, Timed, Status);
          end if;
       end Take_Filtered;
 
@@ -424,6 +464,7 @@ package body Videolib.Converting is
          if not L.Seen then
             L.Seen := True;
             L.Interlaced := Info.Interlaced;
+            L.Base := Base_After (Info.Time_Base);
          end if;
          if Info.PTS.Known then
             Begins := In_Nanoseconds (Info.PTS.Value, Info.Time_Base);

@@ -130,6 +130,9 @@ package body Videolib.Internal.Containers.Ogg is
             D.Position := D.Position + Byte_Count (Ogg_Pages.Length (Item));
             Status := Ok;
             return;
+         elsif Result = Ogg_Pages.Short and then Status /= Ok then
+            --  The rest of the page has not come yet.
+            return;
          end if;
          if not Told then
             Told := True;

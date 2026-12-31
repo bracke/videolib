@@ -1,5 +1,6 @@
 with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
+with Ada.Unchecked_Deallocation;
 
 package body Videolib.Subtitles.Scripts.Reading is
 
@@ -132,9 +133,11 @@ package body Videolib.Subtitles.Scripts.Reading is
       Wide  : constant Boolean := Data'Length >= 2 and then
         ((Data (Data'First) = 16#FF# and then Data (Data'First + 1) = 16#FE#)
          or else (Data (Data'First) = 16#FE# and then Data (Data'First + 1) = 16#FF#));
+      type Text_Access is access String;
+      procedure Free is new Ada.Unchecked_Deallocation (String, Text_Access);
       I      : Byte_Offset := Data'First;
-      --  Every byte gives two at most, and every pair three.
-      Result : String (1 .. 2 * Data'Length + 4);
+      --  Every byte gives two at most, and every pair three. Files with fonts in them are too large for a stack.
+      Result : Text_Access := new String (1 .. 2 * Data'Length + 4);
       Last   : Natural := 0;
 
       procedure Put (Text : String) is
@@ -206,7 +209,10 @@ package body Videolib.Subtitles.Scripts.Reading is
             end if;
          end loop;
       end if;
-      return Result (1 .. Last);
+      return Text : String (1 .. Last) do
+         Text := Result (1 .. Last);
+         Free (Result);
+      end return;
    end To_UTF_8;
 
    procedure Next_Line (Text : String; Next : in out Positive; First : out Positive; Last : out Natural) is

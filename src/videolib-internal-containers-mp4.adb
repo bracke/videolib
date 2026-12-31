@@ -1365,7 +1365,8 @@ package body Videolib.Internal.Containers.MP4 is
             Bytes  : Natural_64 := 34 * Natural_64 (Track.Audio.Channels);
          begin
             if Format /= "ima4" then
-               if Version /= 1 then
+               --  Files that are not QuickTime's may have the version without its fields.
+               if Version /= 1 or else not Has (48) then
                   return;
                end if;
                Frames := BE (Data, 36, 4);
@@ -1403,7 +1404,10 @@ package body Videolib.Internal.Containers.MP4 is
                Set_Private (Track, Data, First, Last);
             elsif Kind = "dvc1" and then Format = "vc-1" and then Track.Codec_Private.Is_Empty then
                --  SMPTE RP 2025 section 8: STRUCT_C, or the headers of the advanced profile after seven bytes.
-               if Data (First) / 16 = 12 then
+               if First > Last then
+                  Bad ("dvc1 too short");
+                  return;
+               elsif Data (First) / 16 = 12 then
                   if First + 7 <= Last then
                      Set_Private (Track, Data, First + 7, Last);
                   end if;

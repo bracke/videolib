@@ -181,7 +181,7 @@ package body Videolib.Internal.Network.Fetches is
                   end if;
                   Item.Final := Address;
                   Item.Mark := To_Unbounded_String (Version);
-                  Item.Since := Ada.Real_Time.Clock;
+                  Item.Spent := Ada.Real_Time.Time_Span_Zero;
                   Item.Got := 0;
                   Item.Active := True;
                else
@@ -294,21 +294,21 @@ package body Videolib.Internal.Network.Fetches is
          if Result = Net.Errors.Ok and then Last >= Buffer'First then
             declare
                Count : constant Byte_Count := Byte_Count (Last - Buffer'First + 1);
-               Now   : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
             begin
                Item.Next := Item.Next + Count;
                Item.Got := Item.Got + Count;
+               Item.Spent := Item.Spent + (Ada.Real_Time.Clock - Asked);
                Status := Ok;
-               if Now - Item.Since < Window then
+               if Item.Spent < Window then
                   return;
                elsif Item.Got >= Byte_Count (Item.Set.Least_Speed) * Byte_Count (Item.Set.Stall_Limit) then
-                  Item.Since := Now;
+                  Item.Spent := Ada.Real_Time.Time_Span_Zero;
                   Item.Got := 0;
                   --  It goes well again: what failed earlier no longer counts.
                   Item.Tried := 0;
                   return;
                end if;
-               --  Too slow. What came is good; the next call finds the transfer ended.
+               --  Too slow: the transfer ends, and what came last is not given out.
                Close (Item);
                Last := Buffer'First - 1;
                Status := Timed_Out;

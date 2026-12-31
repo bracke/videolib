@@ -1,3 +1,4 @@
+with Ada.Containers.Ordered_Maps;
 with Ada.Strings.Unbounded;
 with Videolib.Colour;
 with Videolib.Pixel_Formats;
@@ -92,6 +93,7 @@ package body Videolib.Internal.MXF_Structure is
       Bytes : Slice;
    end record;
    package Set_Vectors is new Ada.Containers.Vectors (Positive, Set);
+   package Place_Maps is new Ada.Containers.Ordered_Maps (Label, Positive);
 
    --  Find a property of a set by its tag.
    function Property (Data : Byte_Array; Bytes : Slice; Tag : Natural_64) return Slice is
@@ -172,8 +174,13 @@ package body Videolib.Internal.MXF_Structure is
    --  The most sets that are looked at.
    Max_Sets : constant := 20_000;
 
+   --  The most properties, in sets of a common size, that are looked up. Real files need some thousands.
+   Max_Lookups : constant := 10_000_000;
+
    procedure Read_Metadata (Data : Byte_Array; Most : Positive; Result : out Description) is
       Sets       : Set_Vectors.Vector;
+      Places     : Place_Maps.Map;       --  of the sets, by their identifiers
+      Lookups    : Natural_64 := 0;
       Primer_Tag : Slice;
 
       --  The tag that this file gives a property, or 0.
@@ -191,7 +198,15 @@ package body Videolib.Internal.MXF_Structure is
          return 0;
       end Tag_Of;
 
-      function Get (Item : Set; Tag : Natural_64) return Slice is (Property (Data, Item.Bytes, Tag));
+      --  A property; nothing any more once a file has asked for too much.
+      function Get (Item : Set; Tag : Natural_64) return Slice is
+      begin
+         if Lookups >= Max_Lookups then
+            return (others => <>);
+         end if;
+         Lookups := Lookups + 1 + Natural_64 (Byte_Offset'Max (Size_Of (Item.Bytes), 0)) / 256;
+         return Property (Data, Item.Bytes, Tag);
+      end Get;
 
       --  A number of Size bytes, or Default.
       function Number (Item : Set; Tag : Natural_64; Size : Positive; Default : Natural_64 := 0) return Natural_64 is
@@ -208,25 +223,21 @@ package body Videolib.Internal.MXF_Structure is
 
       --  The set with an identifier; its kind is 0 when there is none.
       function Find (Id : Label) return Set is
+         Place : constant Place_Maps.Cursor := Places.Find (Id);
       begin
-         for Item of Sets loop
-            if Item.Id = Id then
-               return Item;
-            end if;
-         end loop;
-         return (others => <>);
+         return (if Place_Maps.Has_Element (Place) then Sets (Place_Maps.Element (Place)) else (others => <>));
       end Find;
 
       --  The K-th member of a list of identifiers, from 0; its kind is 0 after the last one.
-      function Member (Item : Set; Tag : Natural_64; K : Natural) return Set is
-         P : constant Slice := Get (Item, Tag);
-         F : constant Byte_Offset := P.First + 8 + 16 * Byte_Offset (K);
+      function Member (List : Slice; K : Natural) return Set is
+         F : constant Byte_Offset := List.First + 8 + 16 * Byte_Offset (K);
       begin
-         return (if Size_Of (P) < 24 or else F + 15 > P.Last then (others => <>) else Find (Data (F .. F + 15)));
+         return
+           (if Size_Of (List) < 24 or else F + 15 > List.Last then (others => <>) else Find (Data (F .. F + 15)));
       end Member;
 
-      function Members (Item : Set; Tag : Natural_64) return Natural is
-        (Natural (Byte_Offset'Max (0, Size_Of (Get (Item, Tag)) - 8) / 16));
+      function Members (List : Slice) return Natural is
+        (Natural (Byte_Offset'Max (0, Size_Of (List) - 8) / 16));
 
       --  A text in UTF-16.
       function Text (Item : Set; Tag : Natural_64) return Ada.Strings.Unbounded.Unbounded_String is
@@ -520,9 +531,9 @@ package body Videolib.Internal.MXF_Structure is
             Headers := Tag_Of (FFV1_Record);
             Beside := Tag_Of (Beside_Sets);
             if Headers > 0 and then Beside > 0 then
-               for M in 0 .. Integer'Min (Members (Item, Beside), 16) - 1 loop
+               for M in 0 .. Integer'Min (Members (Get (Item, Beside)), 16) - 1 loop
                   declare
-                     Next : constant Set := Member (Item, Beside, M);
+                     Next : constant Set := Member (Get (Item, Beside), M);
                      P    : constant Slice := (if Next.Kind = 0 then (others => <>) else Get (Next, Headers));
                   begin
                      if Size_Of (P) in 5 .. 65_536 then
@@ -639,10 +650,12 @@ package body Videolib.Internal.MXF_Structure is
          Found : Boolean := False;
       begin
          for Material of Sets when Material.Kind = Material_Set loop
-            for K in 0 .. Members (Material, 16#4403#) - 1 loop
+            for K in 0 .. Members (Get (Material, 16#4403#)) - 1 loop
+               exit when Lookups >= Max_Lookups;
                declare
-                  Timeline : constant Set := Member (Material, 16#4403#, K);
+                  Timeline : constant Set := Member (Get (Material, 16#4403#), K);
                   Sequence : constant Set := Find (Label_Of (Timeline, 16#4803#));
+                  Parts    : constant Slice := Get (Sequence, 16#1001#);
 
                   procedure Look (Clip : Set) is
                      Source : constant Slice := Get (Clip, 16#1101#);
@@ -663,8 +676,9 @@ package body Videolib.Internal.MXF_Structure is
                   end Look;
                begin
                   if Sequence.Kind = Sequence_Set then
-                     for J in 0 .. Members (Sequence, 16#1001#) - 1 loop
-                        Look (Member (Sequence, 16#1001#, J));
+                     for J in 0 .. Members (Parts) - 1 loop
+                        exit when Lookups >= Max_Lookups;
+                        Look (Member (Parts, J));
                      end loop;
                   else
                      Look (Sequence);
@@ -680,14 +694,15 @@ package body Videolib.Internal.MXF_Structure is
       --  The descriptor of a track: one of several, or the only one.
       function Descriptor_Of (Source : Set; Track_Id : Natural_64; Kind : Track_Kind) return Set is
          Whole : constant Set := Find (Label_Of (Source, 16#4701#));
+         Parts : constant Slice := Get (Whole, 16#3F01#);
          Part  : Set;
          Best  : Set;
       begin
          if Whole.Kind /= Multiple_Set then
             return Whole;
          end if;
-         for K in 0 .. Members (Whole, 16#3F01#) - 1 loop
-            Part := Member (Whole, 16#3F01#, K);
+         for K in 0 .. Members (Parts) - 1 loop
+            Part := Member (Parts, K);
             if Number (Part, 16#3006#, 4) = Track_Id then
                return Part;
             elsif Best.Kind = 0 and then Size_Of (Get (Part, 16#3006#)) = 0
@@ -705,7 +720,10 @@ package body Videolib.Internal.MXF_Structure is
          Body_SID   : Natural_64 := 0;
          Inside     : Boolean := False;
          Any        : Boolean := False;
+         Timelines  : constant Slice := Get (Source, 16#4403#);
       begin
+         --  Going through all sets counts too.
+         Lookups := Lookups + Natural_64 (Sets.Length) / 8;
          for Item of Sets when Item.Kind = Essence_Data_Set loop
             Any := True;
             declare
@@ -722,10 +740,10 @@ package body Videolib.Internal.MXF_Structure is
          if Any and then not Inside then
             return;
          end if;
-         for K in 0 .. Members (Source, 16#4403#) - 1 loop
-            exit when Natural (Result.Tracks.Length) >= Most;
+         for K in 0 .. Members (Timelines) - 1 loop
+            exit when Natural (Result.Tracks.Length) >= Most or else Lookups >= Max_Lookups;
             declare
-               Timeline : constant Set := Member (Source, 16#4403#, K);
+               Timeline : constant Set := Member (Timelines, K);
                Sequence : constant Set := Find (Label_Of (Timeline, 16#4803#));
                Rate     : constant Slice := Get (Timeline, 16#4B01#);
                Id       : constant Natural_64 := Number (Timeline, 16#4801#, 4);
@@ -806,6 +824,10 @@ package body Videolib.Internal.MXF_Structure is
                if Size_Of (Id) = 16 then
                   Item.Id := Data (Id.First .. Id.Last);
                   Sets.Append (Item);
+                  --  Of sets with the same identifier the first counts.
+                  if not Places.Contains (Item.Id) then
+                     Places.Insert (Item.Id, Sets.Last_Index);
+                  end if;
                end if;
             when Primer =>
                Primer_Tag := Item.Bytes;
@@ -816,6 +838,7 @@ package body Videolib.Internal.MXF_Structure is
       end loop;
       Result.Found := (for some S of Sets => S.Kind in Storage_Set | Source_Set);
       for S of Sets when S.Kind = Source_Set loop
+         exit when Lookups >= Max_Lookups;
          Read_Source (S);
       end loop;
       Result.External := Result.Tracks.Is_Empty and then (for some S of Sets => S.Kind = Source_Set)

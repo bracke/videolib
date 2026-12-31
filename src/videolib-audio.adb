@@ -275,10 +275,12 @@ package body Videolib.Audio is
       Samples.Set_Frames (Count);
    end Keep;
 
-   --  Go on with other headers. The same ones again change nothing. What is decoded keeps its rate and channels.
+   --  Go on with other headers. The same ones again change nothing. What is decoded keeps its rate and channels: other
+   --  ones are refused, and the decoder stays as it was.
    procedure Renew (Item : in out Audio_Decoder; Packet : Videolib.Packets.Packet; Status : out Status_Code) is
       Headers : constant Byte_Array := Videolib.Packets.Side_Data (Packet);
-      Track   : Videolib.Tracks.Track_Info := Item.Described;
+      Old     : constant Videolib.Tracks.Track_Info := Item.Described;
+      Track   : Videolib.Tracks.Track_Info := Old;
       Before  : constant Audiolib.Descriptions.Description := Item.Core.Description;
       Anchor  : constant Tick := Item.Anchor_Ns;
       Frames  : constant Wide := Item.Anchor_Frames;
@@ -308,13 +310,13 @@ package body Videolib.Audio is
          declare
             Again : Status_Code;
          begin
-            Track := Item.Described;
-            Item.Configure (Track, Again);
+            --  Configure has replaced Item.Described.
+            Item.Configure (Old, Again);
             if Again /= Ok then
                Status := Again;
+               return;
             end if;
          end;
-         return;
       end if;
       Item.Anchor_Ns := Anchor;
       Item.Anchor_Frames := Frames;

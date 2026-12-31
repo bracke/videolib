@@ -976,7 +976,10 @@ package body Videolib.Internal.Muxing.MP4 is
       Begins  : constant Tick := State.First - Lead;
       Shown   : constant Tick := Tick'Max (0, State.Ends - Lead - Tick'Max (0, Begins));
       Media   : constant Tick := State.Last - State.Origin
-        + (if State.Samples.Is_Empty then 0 else Tick (State.Samples.Last_Element.Lasts));
+        + (if State.Samples.Is_Empty then 0 else Tick (State.Samples.Last_Element.Lasts))
+        --  With frames of a fixed size Lasts is that of the last frame only.
+        + (if State.Samples.Is_Empty or else State.Frame = 0 then 0
+           else Tick (State.Samples.Last_Element.Count) - 1);
       Empty   : constant Unsigned_64 := (if Begins > 0 then In_Movie (Begins, State) else 0);
       From    : constant Tick := (if Begins > 0 then State.First - State.Origin else Lead - State.Origin);
       Mark, Edits, Deep, Inner, Table, Refs : Byte_Offset;
@@ -1608,6 +1611,15 @@ package body Videolib.Internal.Muxing.MP4 is
          Shown := Decoded;
       elsif S.Started then
          Decoded := Tick'Max (Decoded, S.Last + 1);
+      end if;
+      if Pieces and then S.Frame > 0 and then not S.Samples.Is_Empty and then Decoded > S.Last + S.Lasts then
+         --  Frames of a fixed size have no durations in a fragment: after a gap another one begins, with its own time.
+         Flush (Item, Target, Status);
+         if Status /= Ok then
+            return;
+         end if;
+         Item.Empty := False;
+         Item.Began := Nanoseconds (Info.DTS.Value, Info.Time_Base);
       end if;
       if not S.Started then
          S.Started := True;

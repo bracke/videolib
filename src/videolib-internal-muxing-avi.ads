@@ -1,3 +1,4 @@
+private with Ada.Containers.Doubly_Linked_Lists;
 private with Ada.Containers.Ordered_Multisets;
 private with Interfaces;
 
@@ -50,7 +51,8 @@ private
 
    package Index_Vectors is new Ada.Containers.Vectors (Positive, Part_Index);
 
-   package Packet_Vectors is new Ada.Containers.Vectors (Positive, Videolib.Packets.Packet, Videolib.Packets."=");
+   --  A list lets go of a packet at once; a vector would keep it in the freed place.
+   package Packet_Lists is new Ada.Containers.Doubly_Linked_Lists (Videolib.Packets.Packet, Videolib.Packets."=");
    package Time_Sets is new Ada.Containers.Ordered_Multisets (Tick);
 
    --  @field Held Pictures whose place is not known yet, in the order of decoding.
@@ -68,7 +70,7 @@ private
       Started : Boolean := False;
       Largest : Unsigned_64 := 0;
       Parts   : Index_Vectors.Vector;
-      Held    : Packet_Vectors.Vector;
+      Held    : Packet_Lists.List;
       Times   : Time_Sets.Set;
    end record;
 

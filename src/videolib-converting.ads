@@ -59,7 +59,7 @@ package Videolib.Converting is
    --  @field Video How to encode them. When Rate_Known is False the frame rate is that of the source, changed as the
    --  filters change it. For H.264 in AVI Between counts as False, since AVI can't tell the order of display.
    --  @field Filters What is done to them before. Interlaced pictures are deinterlaced unless told otherwise, since the
-   --  encoders make progressive ones.
+   --  encoders make progressive ones. Restore_Film belongs before the deinterlacer: after it no film is seen.
    --  @field Sound What to do with the sound.
    --  @field Sound_Codec AAC, Opus, Vorbis, FLAC, ALAC or PCM_Audio; Unknown_Codec for the first of the usual ones that
    --  can hold the sound: AAC for MP4, QuickTime, MPEG-TS and AVI, Opus for Matroska and WebM.

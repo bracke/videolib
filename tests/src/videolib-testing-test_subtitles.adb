@@ -2,6 +2,7 @@ with Ada.Containers.Vectors;
 with Ada.Real_Time;
 with Ada.Streams;
 with Ada.Strings.Unbounded;
+with Ada.Unchecked_Deallocation;
 with Interfaces;
 with Videolib.Capabilities;
 with Videolib.Diagnostics;
@@ -12,7 +13,8 @@ with Videolib.Packets;
 with Videolib.Playback;
 with Videolib.Readers;
 with Videolib.Seeking;
-with Videolib.Subtitles;
+with Videolib.Subtitles.Pictures;
+with Videolib.Subtitles.Scripts;
 with Videolib.Timestamps;
 with Videolib.Tracks;
 with Videolib.Testing.Support;
@@ -32,10 +34,13 @@ package body Videolib.Testing.Test_Subtitles is
    use type Videolib.Playback.Playback_State;
    use type Videolib.Playback.Event_Kind;
    use type Ada.Real_Time.Time;
+   use type Ada.Real_Time.Time_Span;
    use type Interfaces.Unsigned_64;
    use type Videolib.Playback.Execution_Mode;
 
    package PB renames Videolib.Playback;
+   package Pictures renames Videolib.Subtitles.Pictures;
+   package Scripts renames Videolib.Subtitles.Scripts;
    package Frames renames Videolib.Frames;
    package Readers renames Videolib.Readers;
    package TS renames Videolib.Timestamps;
@@ -1171,9 +1176,103 @@ package body Videolib.Testing.Test_Subtitles is
       Check_Status (Status, Invalid_Argument, "Audio option names a subtitle track");
    end Video_Only_Default;
 
+   ------------------------------------------------------------------------------------------------------------
+   --  M31-03: files made to cost time or memory
+
+   procedure Costly_Files (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Item   : Scripts.Script;
+      Status : Status_Code;
+      Start  : Ada.Real_Time.Time;
+
+      procedure Check_In_Time (What : String) is
+      begin
+         Check (Ada.Real_Time.Clock - Start < Ada.Real_Time.Seconds (30), What & " takes too long");
+      end Check_In_Time;
+
+      --  A document with some styles and a body.
+      function Document (Styles, Content : String) return Byte_Array is
+        (Bytes ("<tt xmlns=""http://www.w3.org/ns/ttml"" xmlns:tts=""http://www.w3.org/ns/ttml#styling"""
+                & " xml:lang=""en""><head><styling>" & Styles & "</styling></head><body><div>" & Content
+                & "</div></body></tt>"));
+
+      Names : String (1 .. 120) := [others => ' '];
+   begin
+      --  Styles that name themselves and each other many times.
+      for I in Names'Range loop
+         if I mod 2 = 1 then
+            Names (I) := (if I mod 4 = 1 then 'a' else 'b');
+         end if;
+      end loop;
+      Start := Ada.Real_Time.Clock;
+      Scripts.Parse
+        (Document ("<style xml:id=""a"" style=""" & Names & """/><style xml:id=""b"" style=""" & Names & """/>",
+                   "<p begin=""1s"" end=""2s"" style=""a"">x</p>"), Scripts.TTML, Item, Status);
+      Check_Status (Status, Over_Limit, "styles that name themselves");
+      Check_In_Time ("styles that name themselves");
+      Scripts.Parse
+        (Document ("<style xml:id=""a"" tts:color=""red""/><style xml:id=""b"" style=""a""/>",
+                   "<p begin=""1s"" end=""2s"" style=""b"">x</p>"), Scripts.TTML, Item, Status);
+      Check_Status (Status, Ok, "styles that name each other once");
+      --  Times inside each other that add up to more than there is, and marks that stand for nothing.
+      Scripts.Parse
+        (Document ("", "<div begin=""2000000h""><div begin=""2000000h""><p begin=""2000000h"" dur=""2000000h"">x</p>"
+                   & "</div></div><p begin=""1s"" end=""2s"">a&#;b &#x; &amp;</p>"), Scripts.TTML, Item, Status);
+      Check (Status in Ok | Malformed | Over_Limit, "endless times: " & Status'Image);
+      --  Many marks without an end.
+      declare
+         Marks : constant String (1 .. 400_000) := [others => '&'];
+      begin
+         Start := Ada.Real_Time.Clock;
+         Scripts.Parse (Document ("", "<p begin=""1s"" end=""2s"">" & Marks & "</p>"), Scripts.TTML, Item, Status);
+         Check (Status in Ok | Malformed | Over_Limit, "marks without an end: " & Status'Image);
+         Check_In_Time ("marks without an end");
+      end;
+      --  A script larger than the stack.
+      declare
+         type Bytes_Access is access Byte_Array;
+         procedure Free is new Ada.Unchecked_Deallocation (Byte_Array, Bytes_Access);
+         Head : constant Byte_Array := Bytes ("[Script Info]" & LF);
+         Data : Bytes_Access := new Byte_Array'(1 .. 12_000_000 => Character'Pos (';'));
+      begin
+         Data (1 .. Head'Length) := Head;
+         for I in 1 .. Data'Length / 1_000 - 1 loop
+            Data (Byte_Offset (I) * 1_000) := Character'Pos (LF);
+         end loop;
+         Scripts.Parse (Data.all, Scripts.ASS, Item, Status);
+         Check (Status in Ok | Malformed, "a script of 12 MB: " & Status'Image);
+         Free (Data);
+      end;
+      --  An index whose lines all lead to the same long run of packets of another language.
+      declare
+         Size   : constant := 2_000;
+         Packs  : constant := 500;
+         Data   : Byte_Array (1 .. Size * Packs) := [others => 0];
+         Index  : Unbounded_String := To_Unbounded_String
+           ("size: 320x180" & LF & "palette: 000000, 0000ff, 00ff00, ff0000, ffff00, ff00ff, 00ffff, ffffff, 808000,"
+            & " 8080ff, 800080, 80ff80, 008080, ff8080, 555555, aaaaaa" & LF & "id: en, index: 0" & LF);
+         Pack   : Byte_Offset := 1;
+         Track  : Pictures.Picture_Track;
+      begin
+         for K in 1 .. Packs loop
+            --  1994 bytes follow the length.
+            Data (Pack .. Pack + 9) := [0, 0, 1, 16#BD#, 7, 202, 16#81#, 0, 0, 16#21#];
+            Pack := Pack + Size;
+         end loop;
+         for K in 1 .. 20_000 loop
+            Append (Index, "timestamp: 00:00:01:000, filepos: 000000000" & LF);
+         end loop;
+         Start := Ada.Real_Time.Clock;
+         Pictures.Parse_VobSub (Bytes (To_String (Index)), Data, Track, Status);
+         Check_Status (Status, Over_Limit, "an index that reads everything again and again");
+         Check_In_Time ("an index that reads everything again and again");
+      end;
+   end Costly_Files;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine (T, Costly_Files'Access, "M31-03 subtitles made to cost time or memory are bounded");
       Register_Routine (T, SRT_Files'Access, "M16-01 SRT: order, overlap, line ends, markup policy, file");
       Register_Routine (T, WebVTT_Files'Access, "M16-01 WebVTT: header, blocks, identifiers, settings, markup");
       Register_Routine (T, Unicode_And_Inert'Access, "M16-01 Unicode, invalid UTF-8, inert resource markup");

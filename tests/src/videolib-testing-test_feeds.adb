@@ -1,7 +1,9 @@
 with Ada.Containers.Vectors;
 with Ada.Real_Time;
 with Ada.Streams;
+with Audiolib.Buffers;
 with AUnit.Assertions;
+with Videolib.Audio;
 with Videolib.Decoders;
 with Videolib.Elementary_Streams;
 with Videolib.Feeds;
@@ -211,6 +213,48 @@ package body Videolib.Testing.Test_Feeds is
       end loop;
       Videolib.Readers.Close (Reader);
    end Changing_Headers;
+
+   --  Headers of another rate are refused, and the sound of the old kind goes on.
+   procedure Refused_Headers (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Feed    : aliased Memory_Feed;
+      Sound   : Videolib.Audio.Audio_Decoder;
+      Samples : Audiolib.Buffers.Buffer;
+      Other   : Videolib.Packets.Packet;
+      Before, Start : Tick := 0;
+      S       : Status_Code;
+      Tried   : Natural := 0;
+   begin
+      --  The file with AAC sound has H.264 pictures.
+      if not Build_Options.With_AVC then
+         return;
+      end if;
+      Load (Feed, "files/low.mp4");
+      for Track of Feed.Info.Tracks loop
+         if Track.Codec = AAC then
+            Sound.Configure (Track, S);
+            Assert (S = Ok, "the sound is set up: " & S'Image);
+            for P of Feed.Packets loop
+               if Videolib.Packets.Info (P).Track = Track.Id and then Tried < 6 then
+                  Tried := Tried + 1;
+                  if Tried = 4 then
+                     --  AAC LC, two channels, 32000 samples a second.
+                     Other := P;
+                     Videolib.Packets.Set_New_Headers (Other, [16#12#, 16#90#], S);
+                     Assert (S = Ok, "other headers");
+                     Sound.Decode (Other, Samples, Start, S);
+                     Assert (S in Unsupported_Feature | Malformed, "another rate: " & S'Image);
+                  end if;
+                  Sound.Decode (P, Samples, Start, S);
+                  Assert (S = Ok, "packet" & Tried'Image & " after other headers: " & S'Image);
+                  Assert (Tried <= 4 or else (Samples.Frames > 0 and then Start > Before), "its sound and time");
+                  Before := Start;
+               end if;
+            end loop;
+         end if;
+      end loop;
+      Assert (Tried = 6, "there was sound");
+   end Refused_Headers;
 
    procedure Bad_Feeds (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -568,6 +612,7 @@ package body Videolib.Testing.Test_Feeds is
    begin
       Register_Routine (T, Like_A_File'Access, "M34-01 packets of a program are read like a file");
       Register_Routine (T, Changing_Headers'Access, "M34-01 the coding of a feed changes on the way");
+      Register_Routine (T, Refused_Headers'Access, "M34-02 sound goes on after headers of another rate");
       Register_Routine (T, Bad_Feeds'Access, "M34-02 feeds that describe nonsense are refused");
       Register_Routine (T, Sessions'Access, "M34-01 sessions play feeds and sources, and wait for them");
       Register_Routine (T, Players'Access, "M34-01 a player plays a feed and seeks in it");

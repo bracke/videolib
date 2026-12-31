@@ -189,6 +189,16 @@ package body Videolib.Testing.Test_RTSP is
             RTSP.Close (Stream);
          end;
       end loop;
+      --  The password is for the server that the caller named: one that it leads to does not get it.
+      declare
+         Locked, Guide : RTSP_Servers.Server;
+      begin
+         Locked.Start ((Main with delta Lock => RTSP_Servers.Digest_Lock));
+         Guide.Start ((Main with delta Code => 302, Location => +Locked.Address));
+         RTSP.Open (Stream, Guide.Address, Quick, S, (Eva with delta Allow_Plain_Password => True));
+         Assert (S = Protected_Content, "a password for another server: " & S'Image);
+         Assert (Locked.Count ("DESCRIBE") = 1, "the other server was asked" & Locked.Count ("DESCRIBE")'Image);
+      end;
    end Passwords;
 
    procedure Seeks (T : in out AUnit.Test_Cases.Test_Case'Class) is

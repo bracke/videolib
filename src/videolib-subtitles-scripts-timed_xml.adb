@@ -31,6 +31,9 @@ package body Videolib.Subtitles.Scripts.Timed_XML is
    Max_Depth  : constant := 64;
    Max_Values : constant := 256;
 
+   --  The most named styles that are worked out for a document; hours of subtitles need some hundred thousands.
+   Max_Styling : constant := 1_000_000;
+
    --  The part behind a prefix.
    function Local (Name : String) return String is
      (Name (Ada.Strings.Fixed.Index (Name, ":", Ada.Strings.Backward) + 1 .. Name'Last))
@@ -49,7 +52,8 @@ package body Videolib.Subtitles.Scripts.Timed_XML is
       Stop   : Natural;
    begin
       while I <= Text'Last loop
-         Stop := (if Text (I) = '&' then Ada.Strings.Fixed.Index (Text (I .. Text'Last), ";") else 0);
+         Stop := (if Text (I) = '&'
+                  then Ada.Strings.Fixed.Index (Text (I .. Natural'Min (Text'Last, I + 10)), ";") else 0);
          if Stop in I + 2 .. I + 10 then
             declare
                Name : constant String := Text (I + 1 .. Stop - 1);
@@ -61,7 +65,7 @@ package body Videolib.Subtitles.Scripts.Timed_XML is
                           and then (for all C of Name (Name'First + 2 .. Name'Last) =>
                                       C in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F')
                         then Encoded (Natural'Value ("16#" & Name (Name'First + 2 .. Name'Last) & "#"))
-                        elsif Name (Name'First) = '#'
+                        elsif Name'Length > 1 and then Name (Name'First) = '#'
                           and then (for all C of Name (Name'First + 1 .. Name'Last) => C in '0' .. '9')
                         then Encoded (Natural'Value (Name (Name'First + 1 .. Name'Last)))
                         else ""));
@@ -244,6 +248,8 @@ package body Videolib.Subtitles.Scripts.Timed_XML is
       Columns    : Float := 32.0;
       Rows       : Float := 15.0;
       Body_Node  : Natural := 0;
+      --  The named styles worked out so far.
+      Styling    : Natural_64 := 0;
 
       ---------------------------------------------------------------------------------------------------------
       --  Times
@@ -305,17 +311,21 @@ package body Videolib.Subtitles.Scripts.Timed_XML is
          Base  : constant Tick := (if In_Sequence then Previous else First);
          T     : Tick;
          Known : Boolean;
+
+         --  Elements inside each other can add up to more than there is.
+         function Later (Time, Length : Tick) return Tick is
+           (if Time > 0 and then Length > Tick'Last - Time then Tick'Last else Time + Length);
       begin
          Read_Time (Value (Item, "begin"), T, Known);
-         Start := Tick'Min (Last, (if Known then Base + T else Base));
+         Start := Tick'Min (Last, (if Known then Later (Base, T) else Base));
          Finish := Last;
          Read_Time (Value (Item, "end"), T, Known);
          if Known then
-            Finish := Tick'Min (Finish, Base + T);
+            Finish := Tick'Min (Finish, Later (Base, T));
          end if;
          Read_Time (Value (Item, "dur"), T, Known);
          if Known then
-            Finish := Tick'Min (Finish, Start + T);
+            Finish := Tick'Min (Finish, Later (Start, T));
          end if;
          Finish := Tick'Max (Start, Finish);
       end Get_Span;
@@ -502,18 +512,31 @@ package body Videolib.Subtitles.Scripts.Timed_XML is
          end if;
       end Set_Style;
 
-      --  The styles that an element names, each with those it names itself.
+      --  The styles that an element names, each with those it names itself. Styles can name each other, and themselves,
+      --  so often that this would not end: a document that needs too many is refused.
       procedure Set_Named (Item : Node; Now : in out Computed; Parent_Size : Float; Depth : Natural) is
-         Names : constant String := Value (Item, "style");
-         I     : Positive := 1;
       begin
-         while Depth < 8 and then I <= 64 and then Word_Of (Names, I) /= "" loop
-            if Styles.Contains (Word_Of (Names, I)) then
-               Set_Named (Nodes (Styles (Word_Of (Names, I))), Now, Parent_Size, Depth + 1);
-               Set_Style (Nodes (Styles (Word_Of (Names, I))), Now, Parent_Size);
-            end if;
-            I := I + 1;
-         end loop;
+         if Status /= Ok or else Depth >= 8 or else not Item.Values.Contains ("style") then
+            return;
+         end if;
+         declare
+            Names : constant String := Value (Item, "style");
+            I     : Positive := 1;
+         begin
+            while Status = Ok and then I <= 64 and then Word_Of (Names, I) /= "" loop
+               --  Long lists take longer to look through.
+               Styling := Styling + 1 + Names'Length / 128;
+               if Styling > Max_Styling then
+                  Status := Over_Limit;
+                  return;
+               end if;
+               if Styles.Contains (Word_Of (Names, I)) then
+                  Set_Named (Nodes (Styles (Word_Of (Names, I))), Now, Parent_Size, Depth + 1);
+                  Set_Style (Nodes (Styles (Word_Of (Names, I))), Now, Parent_Size);
+               end if;
+               I := I + 1;
+            end loop;
+         end;
       end Set_Named;
 
       --  An element's styles at a time; Around are those of the one around it, and First .. Last its time.

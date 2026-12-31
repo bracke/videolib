@@ -1571,6 +1571,24 @@ package body Videolib.Testing.Test_MP4 is
                    and then Has (Info.Diagnostics, Diag.Mp4_Unsupported_Sample_Entry), "unknown sample entry");
             Compare (Fixture_Of, Got, "unknown sample entry: packets still delivered");
          end;
+         --  Boxes without the bytes that they should have.
+         declare
+            Opened : Status_Code;
+            Info   : Videolib.Metadata.Media_Info;
+            Sound  : F4.Track_Spec := Audio_Spec (3, 1);
+            Fields : Builder;
+         begin
+            V.Sample_Entry := F4.Visual_Entry ("vc-1", 16, 8, Children => F4.Box ("dvc1", (others => <>)));
+            Info := Open_Info (F4.Build (Movie (One (V))).File.To_Array, Opened);
+            Check_Status (Opened, Ok, "an empty dvc1");
+            Check (Info.Tracks (1).Support /= Ok, "an empty dvc1 is no setup");
+            --  Version 1 of a sound description, without the fields that it has more than version 0.
+            Fields.Bytes ([0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 16, 0, 0, 0, 0,
+                           16#BB#, 16#80#, 0, 0]);
+            Sound.Sample_Entry := F4.Box (".mp3", Fields);
+            Info := Open_Info (F4.Build (Movie (One (Sound))).File.To_Array, Opened);
+            Check (Opened /= Invalid_State and then not Info.Tracks.Is_Empty, "a short version 1: " & Opened'Image);
+         end;
       end;
    end Malformed_Tables;
 

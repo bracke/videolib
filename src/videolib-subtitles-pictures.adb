@@ -255,8 +255,24 @@ package body Videolib.Subtitles.Pictures is
       end return;
    end Bytes_Of;
 
+   --  The size that a DVD unit says it has, of which six bytes at least are there.
+   function Size_Said (Unit : Byte_Vectors.Vector) return Natural is
+      First : Byte_Array (1 .. 6);
+   begin
+      for I in First'Range loop
+         First (I) := Unit (Natural (I - 1));
+      end loop;
+      return DVD.Unit_Size (First);
+   end Size_Said;
+
    function Text_Of (Data : Byte_Array) return String is
-     ([for I in 1 .. Data'Length => Character'Val (Data (Data'First + Byte_Offset (I) - 1))]);
+   begin
+      return Result : String (1 .. Data'Length) do
+         for I in Result'Range loop
+            Result (I) := Character'Val (Data (Data'First + Byte_Offset (I) - 1));
+         end loop;
+      end return;
+   end Text_Of;
 
    procedure Load_Track
      (Reader   : in out Videolib.Readers.Reader;
@@ -295,15 +311,18 @@ package body Videolib.Subtitles.Pictures is
          end loop;
          if Unit.Length >= 6 then
             declare
-               Whole : constant Byte_Array := Bytes_Of (Unit);
-               Size  : constant Natural := DVD.Unit_Size (Whole);
+               Size : constant Natural := Size_Said (Unit);
             begin
                if Size < 6 then
                   Unit.Clear;
                   Damage (B, "subpicture unit without a size", Status);
-               elsif Whole'Length >= Size then
-                  Unit.Clear;
-                  DVD.Decode (B, Plate, Whole (1 .. Byte_Offset (Size)), Begun, Status);
+               elsif Natural (Unit.Length) >= Size then
+                  declare
+                     Whole : constant Byte_Array := Bytes_Of (Unit);
+                  begin
+                     Unit.Clear;
+                     DVD.Decode (B, Plate, Whole (1 .. Byte_Offset (Size)), Begun, Status);
+                  end;
                end if;
             end;
          end if;

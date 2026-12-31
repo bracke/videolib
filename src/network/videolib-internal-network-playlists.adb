@@ -373,6 +373,8 @@ package body Videolib.Internal.Network.Playlists is
          Now.Discontinuity := Break;
          Now.Start := Item.Length;
          Item.Segments.Append (Now);
+         --  A key that follows is for the next segments, not another one for this.
+         Usable_Key := False;
          Range_Last := Now.Media;
          Last_Range := Has_Range;
          if Item.Length > Tick'Last - Longest * 2 or else Sequence = Natural_64'Last then
@@ -383,6 +385,10 @@ package body Videolib.Internal.Network.Playlists is
          Sequence := Sequence + 1;
          if Now.Date_Known then
             --  The next one follows from it unless it has a date of its own.
+            if Now.Date > Tick'Last - Now.Duration then
+               Fail (Over_Limit);
+               return;
+            end if;
             Now.Date := Now.Date + Now.Duration;
          end if;
          Has_Length := False;

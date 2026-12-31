@@ -94,6 +94,7 @@ is
             return;
          end if;
          if Data (Next + 3) = 16#BA# then
+            Budgets.Charge (B.Work, 1, Status);
             Next := Next + (if Data (Next + 4) >= 64 then 14 + Byte_Offset (Data (Next + 13) mod 8) else 12);
          elsif Data (Next + 3) = 16#B9# then
             exit;
@@ -105,6 +106,9 @@ is
                if Stop > Data'Last + 1 then
                   exit;
                end if;
+               --  Lines of the index can lead to the same packs again and again.
+               Budgets.Charge (B.Work, 1 + Natural_64 (Stop - Next) / 16, Status);
+               exit when Status /= Ok;
                if Data (Next + 3) = 16#BD# and then First < Stop
                  and then Natural (Data (First)) = 16#20# + Stream
                then
@@ -112,7 +116,7 @@ is
                      Unit.Append (Data (I));
                   end loop;
                   if Unit.Length >= 6 then
-                     Size := DVD.Unit_Size (Bytes_Of (Unit));
+                     Size := Size_Said (Unit);
                   end if;
                   if Natural (Unit.Length) >= Size then
                      if Size < 6 then
