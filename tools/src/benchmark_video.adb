@@ -27,13 +27,14 @@ with Videolib.Readers;
 with Videolib.Rendering;
 with Videolib.Tracks;
 with Videolib_Benchmark_Cases;
+with Videolib_Machine_Load;
 with Videolib_Tool_Support;
 
 --  M18-03: measure the benchmark datasets (Videolib_Benchmark_Cases, made by make_benchmark_samples) and record
 --  the medians in docs/BENCHMARKS.md.
 --
 --     alr --chdir=tools exec -- ./bin/benchmark_video [--runs N] [--warmup N] [--workers 1,2,8] [--case TEXT]
---                                                     [--json PATH] [--write]
+--                                                     [--json PATH] [--write] [--quiet HOURS]
 --     alr --chdir=tools exec -- ./bin/benchmark_video --check-record
 --     alr --chdir=tools exec -- ./bin/benchmark_video --file PATH [WORKERS] [--card]
 --
@@ -45,8 +46,10 @@ with Videolib_Tool_Support;
 --  1080p60 target), counting the frames dropped. The table reports medians. Each target row compares the best
 --  worker count's medians with the target and marks a miss. --write regenerates docs/BENCHMARKS.md (it
 --  requires the release build and at least five runs); --check-record verifies the committed record (the
---  check_all lane). --file decodes one file once, for profiling; with --card the graphics card decodes and renders
---  (Videolib.Cards), and it fails without one.
+--  check_all lane). --quiet measures only while other programs leave the machine alone: it waits until they do,
+--  repeats every run that they disturbed, and gives up after HOURS without writing anything (Linux).
+--  --file decodes one file once, for profiling; with --card the graphics card decodes and renders (Videolib.Cards),
+--  and it fails without one.
 procedure Benchmark_Video is
    use Ada.Strings.Unbounded;
    use type Ada.Real_Time.Time;
@@ -436,6 +439,104 @@ procedure Benchmark_Video is
    end Seek;
 
    ------------------------------------------------------------------------------------------------------------
+   --  Other programs
+
+   Watched : constant Boolean := Project_Tools.Processes.Has_Argument ("--quiet");
+   Hours   : constant Natural := (if Watched then Natural'Value (Value_Of ("--quiet", "")) else 0);
+
+   --  The processors that other programs may keep busy: before a run, for Quiet_Steps steps on end, and in any
+   --  step of a run.
+   Most_Before  : constant Long_Float := 1.2;
+   Most_During  : constant Long_Float := 2.5;
+   Quiet_Steps  : constant := 6;
+   Load_Step    : constant Duration := 5.0;
+   --  Less than this says little: a run ends between two steps.
+   Least_Step   : constant Duration := 1.0;
+
+   Watch_Start : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+   Gave_Up     : Boolean := False;
+   Disturbed   : Natural := 0;       --  runs that were repeated
+   Peak_Others : Long_Float := 0.0;  --  in the runs that count
+
+   function Processors return Positive is (Positive (System.Multiprocessors.Number_Of_CPUs));
+
+   procedure Say (Text : String) is
+   begin
+      Ada.Text_IO.Put_Line (Text);
+      Ada.Text_IO.Flush;
+   end Say;
+
+   --  Wait until other programs are quiet; sets Gave_Up when the hours are over.
+   procedure Wait_For_Quiet is
+      Before, After : Videolib_Machine_Load.Snapshot;
+      Quiet         : Natural := 0;
+   begin
+      while Quiet < Quiet_Steps loop
+         if Since (Watch_Start) > Duration (Hours) * 3_600.0 then
+            Gave_Up := True;
+            return;
+         end if;
+         Before := Videolib_Machine_Load.Now;
+         delay Load_Step;
+         After := Videolib_Machine_Load.Now;
+         Quiet :=
+           (if Videolib_Machine_Load.Used_By_Others (Before, After, Processors) <= Most_Before then Quiet + 1 else 0);
+      end loop;
+   end Wait_For_Quiet;
+
+   --  Do Work and tell the most that other programs used in a step of it; 0.0 when nobody watches.
+   generic
+      with procedure Work;
+   procedure Watch (Others_Used : out Long_Float);
+
+   procedure Watch (Others_Used : out Long_Float) is
+      task Watcher is
+         entry Stop (Most : out Long_Float);
+      end Watcher;
+
+      task body Watcher is
+         Before  : Videolib_Machine_Load.Snapshot := Videolib_Machine_Load.Now;
+         Began   : Ada.Real_Time.Time := Ada.Real_Time.Clock;
+         Highest : Long_Float := 0.0;
+         Steps   : Natural := 0;
+
+         procedure Look is
+            After : constant Videolib_Machine_Load.Snapshot := Videolib_Machine_Load.Now;
+         begin
+            Highest := Long_Float'Max
+              (Highest, Videolib_Machine_Load.Used_By_Others (Before, After, Processors));
+            Before := After;
+            Began := Ada.Real_Time.Clock;
+            Steps := Steps + 1;
+         end Look;
+
+         Done : Boolean := False;
+      begin
+         while not Done loop
+            select
+               accept Stop (Most : out Long_Float) do
+                  if Steps = 0 or else Since (Began) >= Least_Step then
+                     Look;
+                  end if;
+                  Most := Highest;
+               end Stop;
+               Done := True;
+            or
+               delay Load_Step;
+               Look;
+            end select;
+         end loop;
+      end Watcher;
+   begin
+      Work;
+      Watcher.Stop (Others_Used);
+   exception
+      when others =>
+         Watcher.Stop (Others_Used);
+         raise;
+   end Watch;
+
+   ------------------------------------------------------------------------------------------------------------
    --  One case and worker count
 
    type Measurement is record
@@ -470,6 +571,64 @@ procedure Benchmark_Video is
       Dropped, Dropped_Twice : Counts (1 .. Runs) := [others => 0];
       Late_T, Late_Twice_T : Samples (1 .. Runs) := [others => 0.0];
       Twice   : constant Boolean := Item.Size = Cases.P1080;
+
+      --  One run; its numbers count when Run is at least 1.
+      procedure Do_Run (Run : Integer) is
+         D_Time : constant Duration := Demux (Path);
+         Coded  : constant Decode_Result := Decode (Packets, Track, Kind, Workers);
+         Played : constant Playback_Result := Play (Path, Workers, Real_Time => False);
+         Moved  : constant Duration := Seek (Path, Workers);
+         Live   : constant Playback_Result := Play (Path, Workers, Real_Time => True);
+         Fast   : constant Playback_Result :=
+           (if Twice then Play (Path, Workers, Real_Time => True, Speed => 2) else (others => <>));
+      begin
+         if Run >= 1 then
+            Demux_T (Run) := D_Time;
+            Decode_T (Run) := Coded.Decode;
+            Render_T (Run) := Coded.Render;
+            Play_T (Run) := Played.Total;
+            First_T (Run) := Played.First;
+            Seek_T (Run) := Moved;
+            Dropped (Run) := Live.Dropped;
+            Dropped_Twice (Run) := Fast.Dropped;
+            Late_T (Run) := Live.Late;
+            Late_Twice_T (Run) := Fast.Late;
+            Result.Frames := Coded.Frames;
+            Result.Queue := Natural'Max (Result.Queue, Played.Queue);
+            Result.Memory :=
+              Videolib.Byte_Count'Max (Result.Memory, Videolib.Byte_Count'Max (Coded.Memory, Played.Memory));
+            Result.Parts := Natural'Max (Result.Parts, Coded.Parts);
+            if Played.Frames /= Coded.Frames then
+               Fail ("playback presented" & Played.Frames'Image & " of" & Coded.Frames'Image & " frames");
+            end if;
+         end if;
+      end Do_Run;
+
+      --  Do a run until other programs do not disturb it. After waiting the machine is warmed up again.
+      procedure Do_Quiet_Run (Run : Integer) is
+         procedure Work is
+         begin
+            Do_Run (Run);
+         end Work;
+         procedure Watched_Run is new Watch (Work);
+         Used : Long_Float;
+      begin
+         loop
+            Watched_Run (Used);
+            exit when Failure /= Null_Unbounded_String;
+            if Used <= Most_During then
+               Peak_Others := Long_Float'Max (Peak_Others, Used);
+               exit;
+            end if;
+            Disturbed := Disturbed + 1;
+            Say ("  run" & Run'Image & " is repeated: other programs used " & Fixed (Used, 1) & " processors");
+            Wait_For_Quiet;
+            exit when Gave_Up;
+            for Again in 1 .. Warmup loop
+               Do_Run (0);
+            end loop;
+         end loop;
+      end Do_Quiet_Run;
    begin
       Failure := Null_Unbounded_String;
       Result.Bytes := Videolib.Byte_Count (Ada.Directories.Size (Path));
@@ -491,40 +650,15 @@ procedure Benchmark_Video is
          null;
       end;
       for Run in 1 - Warmup .. Runs loop
-         exit when Failure /= Null_Unbounded_String;
-         declare
-            D_Time : constant Duration := Demux (Path);
-            Coded  : constant Decode_Result := Decode (Packets, Track, Kind, Workers);
-            Played : constant Playback_Result := Play (Path, Workers, Real_Time => False);
-            Moved  : constant Duration := Seek (Path, Workers);
-            Live   : constant Playback_Result := Play (Path, Workers, Real_Time => True);
-            Fast   : constant Playback_Result :=
-              (if Twice then Play (Path, Workers, Real_Time => True, Speed => 2) else (others => <>));
-         begin
-            if Run >= 1 then
-               Demux_T (Run) := D_Time;
-               Decode_T (Run) := Coded.Decode;
-               Render_T (Run) := Coded.Render;
-               Play_T (Run) := Played.Total;
-               First_T (Run) := Played.First;
-               Seek_T (Run) := Moved;
-               Dropped (Run) := Live.Dropped;
-               Dropped_Twice (Run) := Fast.Dropped;
-               Late_T (Run) := Live.Late;
-               Late_Twice_T (Run) := Fast.Late;
-               Result.Frames := Coded.Frames;
-               Result.Queue := Natural'Max (Result.Queue, Played.Queue);
-               Result.Memory := Videolib.Byte_Count'Max (Result.Memory, Videolib.Byte_Count'Max (Coded.Memory,
-                                                                                               Played.Memory));
-               Result.Parts := Natural'Max (Result.Parts, Coded.Parts);
-               if Played.Frames /= Coded.Frames then
-                  Fail ("playback presented" & Played.Frames'Image & " of" & Coded.Frames'Image & " frames");
-               end if;
-            end if;
-         end;
+         exit when Failure /= Null_Unbounded_String or else Gave_Up;
+         if Watched and then Run >= 1 then
+            Do_Quiet_Run (Run);
+         else
+            Do_Run (Run);
+         end if;
       end loop;
       Result.Failure := Failure;
-      if Failure = Null_Unbounded_String then
+      if Failure = Null_Unbounded_String and then not Gave_Up then
          Result.Demux := Median (Demux_T);
          Result.Decode := Median (Decode_T);
          Result.Render := Median (Render_T);
@@ -751,6 +885,12 @@ procedure Benchmark_Video is
       Line ("- Compiler: " & Compiler.Version);
       Line ("- Build: " & Build_Mode & " (library switches: " & Or_Unknown (Library_Switches) & ")");
       Line ("- Runs per measurement: " & Image (Runs) & " (warm-up " & Image (Warmup) & ")");
+      Line ("- Other programs: "
+            & (if Watched
+               then "every run was watched in steps of 5 s; those in which they used more than "
+                    & Fixed (Most_During, 1) & " processors were repeated (" & Image (Disturbed)
+                    & "); at most " & Fixed (Peak_Others, 1) & " in the runs that count"
+               else "not watched"));
       Line ("- Worker counts: " & Workers_Text);
       Line ("- Limits: defaults with Max_Workers " & Image (Bounds.Max_Workers) & " and Max_Session_Memory "
             & MiB (Bounds.Max_Session_Memory) & " MiB");
@@ -1059,7 +1199,17 @@ begin
          return;
       end if;
    end loop;
+   if Watched then
+      if Hours = 0 or else not Videolib_Machine_Load.Is_Known (Videolib_Machine_Load.Now) then
+         Ada.Text_IO.Put_Line ("benchmark_video: --quiet needs a number of hours, and Linux");
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         return;
+      end if;
+      Say ("waiting until other programs are quiet");
+      Wait_For_Quiet;
+   end if;
    for Index in Cases.Cases'Range loop
+      exit when Gave_Up;
       declare
          Item : constant Cases.Case_Info := Cases.Cases (Index);
       begin
@@ -1074,7 +1224,8 @@ begin
                   declare
                      M : constant Measurement := Measure (Index, Count);
                   begin
-                     Ada.Text_IO.Put_Line
+                     exit when Gave_Up;
+                     Say
                        (Item.Name.all & " workers" & Count'Image & ": decode " & Fixed (Decode_Rate (M), 1)
                         & " fps, end-to-end " & Fixed (Play_Rate (M), 1) & " fps, dropped" & M.Dropped'Image
                         & (if M.Failure = Null_Unbounded_String then "" else ", failed: " & To_String (M.Failure)));
@@ -1086,6 +1237,12 @@ begin
          end if;
       end;
    end loop;
+   if Gave_Up then
+      Say ("benchmark_video: other programs were not quiet for long enough within" & Hours'Image
+           & " h; nothing is written");
+      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+      return;
+   end if;
    declare
       Doc : constant String := Markdown (Results, Started, Load_Before);
    begin

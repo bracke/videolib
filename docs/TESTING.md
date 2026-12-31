@@ -230,7 +230,17 @@ iterations each, 100 with `--release`).
 single-threaded bit-exact settings for the coded cases (owner decision 2026-12-25, extending the M11 offline
 oracle). Regenerating them reproduces every pinned SHA-256; `--check` verifies the files present and
 `--require` all of them. `tools/bin/benchmark_video --write`, in the release build, measures them and writes
-docs/BENCHMARKS.md; `check_all` verifies the record (`--check-record`) and the datasets present. The tests
+docs/BENCHMARKS.md; `check_all` verifies the record (`--check-record`) and the datasets present. On a machine that is in
+use, `--quiet HOURS` (Linux) starts when other programs have used at most 1.2 processors for half a minute, repeats every
+run in which they used more than 2.5 in a step of five seconds, and gives up after that many hours without writing
+anything; the record says how many runs were repeated:
+
+```sh
+VIDEOLIB_BUILD_MODE=release alr --chdir=tools build
+VIDEOLIB_BUILD_MODE=release alr --chdir=tools exec -- ./bin/benchmark_video --write --quiet 24
+```
+
+The load is read by `Videolib_Machine_Load`, which the suite tests (M18-03). The tests
 never run FFmpeg and never read these files.
 
 ## Coverage

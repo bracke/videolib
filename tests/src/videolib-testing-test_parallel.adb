@@ -24,6 +24,7 @@ with Videolib_Fixtures.AVI;
 with Videolib_Fixtures.External;
 with Videolib_Fixtures.FFV1;
 with Videolib_Fixtures.JPEG;
+with Videolib_Machine_Load;
 
 --  M18: the parallel paths give the serial results, the worker bound holds, and sustained playback keeps its
 --  memory and queues bounded.
@@ -915,11 +916,47 @@ package body Videolib.Testing.Test_Parallel is
       Check (Playback.Tasks (Session) = 0, "every task joined");
    end Sustained_Playback;
 
+   procedure Machine_Load (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package Load renames Videolib_Machine_Load;
+      type Texts is array (Positive range <>) of Unbounded_String;
+
+      --  A program's line with a name of blanks and brackets; it used User and System ticks.
+      function Program (User, System : String) return String is
+        ("4711 (a (b) c) S 1 4711 4711 0 -1 4194304 120 7 8 9 " & User & " " & System & " 500 600 20 0 1 0 195217145");
+
+      Before : constant Load.Snapshot := Load.Parse ("cpu  1000 100 200 5000 300 10 20 30 40 0", Program ("50", "10"));
+      --  400 ticks later on 4 processors: 250 busy, of them 100 of the program.
+      After  : constant Load.Snapshot := Load.Parse ("cpu  1100 150 260 5100 350 20 40 40 90 0", Program ("120", "40"));
+
+      function Near (Left, Right : Long_Float) return Boolean is (abs (Left - Right) < 1.0E-9);
+   begin
+      Check (Load.Is_Known (Before) and then Load.Is_Known (After), "the lines are read");
+      Check (Near (Load.Used_By_Others (Before, After, 4), 1.5), "one and a half processors:"
+             & Load.Used_By_Others (Before, After, 4)'Image);
+      Check (Load.Used_By_Others (Before, Before, 4) = 0.0, "no time has passed");
+      Check (Load.Used_By_Others (After, Before, 4) = 0.0, "time does not run back");
+      --  The kernel counts the program and the machine at different moments: never less than nothing.
+      Check (Load.Used_By_Others
+               (Before, Load.Parse ("cpu  1010 100 200 5090 300 10 20 30 40 0", Program ("80", "10")), 4) = 0.0,
+             "the program alone");
+      for Line of Texts'[To_Unbounded_String (""), To_Unbounded_String ("cpu0 1 2 3 4 5 6 7 8"),
+                         To_Unbounded_String ("cpu  1 2 3 4 5 6 7"), To_Unbounded_String ("cpu  1 2 x 4 5 6 7 8"),
+                         To_Unbounded_String ("cpu  1 2 3 4 5 6 7 99999999999999999999")]
+      loop
+         Check (not Load.Is_Known (Load.Parse (To_String (Line), Program ("1", "1"))), "refused: " & To_String (Line));
+      end loop;
+      Check (not Load.Is_Known (Load.Parse ("cpu  1 2 3 4 5 6 7 8", "")), "no line of the program");
+      Check (not Load.Is_Known (Load.Parse ("cpu  1 2 3 4 5 6 7 8", "1 (a) S 1 2")), "a short line of the program");
+      Check (Load.Used_By_Others (Load.Parse ("", ""), After, 4) = 0.0, "nothing is known");
+   end Machine_Load;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine (T, VP9_Parallel'Access,
                         "M18-01 VP9 tile columns and loop-filter rows match the serial decode");
+      Register_Routine (T, Machine_Load'Access, "M18-03 the load of other programs is told from that of a benchmark");
       Register_Routine (T, VP8_Parallel'Access, "M18-01 VP8 row wavefront matches the serial decode");
       Register_Routine (T, Limited_Work'Access,
                         "M18-01 VP8 and VP9 rows under work limits and cancellation");
