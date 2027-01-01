@@ -476,10 +476,13 @@ package body Videolib.Testing.RTSP_Servers is
 
       --  Take what came from the client; False when it is gone.
       procedure Listen (Gone : out Boolean) is
-         Data : Byte_Array (1 .. 4_096);
-         Last : Byte_Offset;
-         Wait : Request_Type (N_Bytes_To_Read);
-         Stop : Natural;
+         Data  : Byte_Array (1 .. 4_096);
+         Last  : Byte_Offset;
+         Wait  : Request_Type (N_Bytes_To_Read);
+         Stop  : Natural;
+         Here  : Socket_Set_Type;
+         None  : Socket_Set_Type;
+         Ready : Selector_Status;
       begin
          Gone := False;
          for M of Media loop
@@ -493,6 +496,12 @@ package body Videolib.Testing.RTSP_Servers is
             end if;
          end loop;
          begin
+            --  Ask before reading: on Windows a socket must not be used any more once reading has timed out.
+            Set (Here, Link);
+            Check_Selector (Null_Selector, Here, None, Ready, 0.001);
+            if Ready /= Completed then
+               return;
+            end if;
             Receive_Socket (Link, Data, Last);
             if Last < Data'First then
                Gone := True;
@@ -502,8 +511,8 @@ package body Videolib.Testing.RTSP_Servers is
                Append (Asked, Character'Val (B));
             end loop;
          exception
-            when Error : Socket_Error =>
-               Gone := Resolve_Exception (Error) not in Resource_Temporarily_Unavailable | Connection_Timed_Out;
+            when Socket_Error =>
+               Gone := True;
                return;
          end;
          loop
@@ -545,7 +554,6 @@ package body Videolib.Testing.RTSP_Servers is
             Media (2).Shift := Media (2).Shift + 12_345;
          end if;
          Whole := Length_Of_Samples;
-         Set_Socket_Option (Link, Socket_Level, (Receive_Timeout, 0.001));
          Set_Socket_Option (Link, IP_Protocol_For_TCP_Level, (No_Delay, True));
          loop
             Listen (Gone);
