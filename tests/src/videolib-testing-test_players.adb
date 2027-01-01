@@ -130,9 +130,45 @@ package body Videolib.Testing.Test_Players is
       end if;
    end Heard;
 
+   procedure Controls (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use Videolib.Players;
+      Item : Player;
+      Result : Status_Code;
+   begin
+      Item.Apply (Hold, Result);
+      Check (Result = Invalid_State, "closed");
+      Item.Play_Memory (Silent_Video, Result, Sound => False);
+      Item.Apply (Hold, Result);
+      Check (Result = Ok and then Item.State = Paused, "paused");
+      Item.Apply (Seek_Exact, Result, Position => 79_000_000);
+      Check (Result = Ok and then Item.Position = 80_000_000, "seek acknowledged");
+      Item.Apply (Advance, Result);
+      Check (Result = Ok and then Item.Position = 120_000_000, "next");
+      Item.Apply (Rewind_Frame, Result);
+      Check (Result = Ok and then Item.Position = 80_000_000, "previous");
+      Item.Apply (Tune_Sound, Result, Tuning => (Balance => 35, Delay_Ms => -100, Preserve_Pitch => False));
+      Check (Result = Ok and then Item.State = Paused, "paused tuning");
+      Item.Apply (Change_Rate, Result, Speed => 1);
+      Check (Result = Ok, "quarter speed");
+      Item.Apply (Change_Rate, Result, Speed => 16);
+      Check (Result = Ok, "fourfold speed");
+      Item.Apply (Change_Rate, Result, Speed => 6);
+      Check (Result = Ok, "rate");
+      Item.Apply (Change_Gain, Result, Volume => 0);
+      Check (Result = Ok, "mute");
+      Item.Apply (Choose_Video, Result, Track => No_Track);
+      Check (Result /= Ok, "invalid video");
+      Item.Apply (Choose_Device, Result, Device_Id => [1 .. 256 => 'x']);
+      Check (Result = Invalid_Argument, "oversize name");
+      Item.Apply (Continue_Playing, Result);
+      Check (Result = Ok and then Item.State = Playing, "resumed");
+   end Controls;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
+      Register_Routine (T, Controls'Access, "PL-04 acknowledged controls");
       Register_Routine (T, Refuses'Access, "PL-01 a player refuses what is no video");
       Register_Routine (T, Silent'Access, "PL-02 a silent player shows, pauses, ends, restarts and seeks");
       Register_Routine (T, Heard'Access, "PL-03 with a sound output, the sound is heard and the pictures follow it");

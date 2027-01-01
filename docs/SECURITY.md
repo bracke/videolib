@@ -12,6 +12,7 @@ File content never raises a limit.
 
 | Field | Default | Fuzz | Enforced by |
 |---|---:|---:|---|
+| `Regular_Only` | off | off | `Sources.Open_File`: when on, a path must lead to a regular file, asked of the opened file itself; a symbolic link as its last part, a directory or a pipe is `Unreadable`. `Tighten` keeps it on when either side asks for it |
 | `Max_Side` | 8192 | 1024 | demultiplexers at open, raw decoder at configure |
 | `Max_Frame_Pixels` | 33,177,600 | 1,048,576 | same |
 | `Max_Session_Memory` | 512 MiB | 64 MiB | the session account of every reader and decoder |

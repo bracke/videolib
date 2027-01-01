@@ -4,7 +4,7 @@ Reviewed on 2026-12-25 for the 0.1.0-dev foundation; audiolib added and reviewed
 imagelib (enlarging read past its buffers, fixed), cryptolib (CMS and time-stamp units), jpeglib and giflib
 (selectable library kind) reviewed again that day.
 audiolib (encoders), textrender (glyph drawing), hostkit (launcher entries, name of the sound device) and cryptolib (PKCS #12) reviewed again
-on 2026-12-30.
+on 2026-12-30; hostkit again on 2027-01-01 (clipboard, held entries, regular files).
 During development the owner's crates are pinned by path to sibling checkouts; the revisions below are the
 reviewed ones. Publication needs released versions or pinned Git revisions in place of the path pins
 (recorded in RELEASE_REPORT.md).
@@ -21,7 +21,7 @@ reviewed ones. Publication needs released versions or pinned Git revisions in pl
 | `zlib` | 0.1.0 | 46fb5585bfbdadaaf160a0ca68938e01b285f126 | MIT | direct since M31: zlib content compression of Matroska, progressive DVB objects | Ada only; imports only calls of the operating system in `src/platform` (`utimes`, `rename` and, on macOS, `clock_gettime_nsec_np`) and compiler intrinsics (no foreign source); its Perl and shell files under `tools/` are development scripts |
 | `textrender` | 1.1.0 | c9b7cc165e5dfb0522cd8afe59c3c03d34c7ac68 | MIT OR Apache-2.0 WITH LLVM-exception | direct since M31: outlines and measures of fonts for drawing subtitles | Ada only; imports the operating system's file mapping calls (`open`, `lseek`, `mmap`, `munmap`, `close`) outside Windows; `tests/make_collection.py` is a development script of that repository |
 | `cryptolib` | 0.1.0-dev | cce3c24dd3e338008980a5f8b7536d454eb57cc5 | MIT | transitive (zlib) | Ada only; imports `getrandom` of the operating system |
-| `hostkit` | 0.2.0-dev | 0f1dfe8683775074973ac15e15609ad0ad778364 | MIT | the system's sound output for `Videolib.Players`, through audiolib's `Playback` (transitive) | Ada only; loads the platform's sound library by name at run time (libpulse-simple on Linux, AudioToolbox on macOS) and imports winmm's waveOut calls on Windows; links none at build time |
+| `hostkit` | 0.2.0-dev | 8b18e4abecaf2fe00511fe66c674ebf63e11b977 | MIT | the system's sound output for `Videolib.Players`, through audiolib's `Playback`; used directly by `Sources.Open_File` to open only regular files (`Regular_Files`) | Ada only; loads the platform's sound library by name at run time (libpulse-simple on Linux, AudioToolbox on macOS) and imports winmm's waveOut calls on Windows; links none at build time |
 | `httpclient` | 1.0.0 | f18937757194b441d92f50cdd2e4c609b57c0741 | MIT | direct since M34: HTTP and HTTPS for `Videolib.Network` | Ada, and two C files of its own (`src/c`, 120 lines): flushing a file on every system, and an empty place for QUIC. videolib calls neither |
 | `ssllib` | 0.1.0-dev | d710181622c34124b637be6a44aa2d39bed3f57d | MIT | transitive (httpclient): TLS | Ada only |
 | `truststores` | 0.1.0-dev | 90ce36a625ce8687685e0bf98ce279ee0f39c697 | MIT | transitive (ssllib): the certificates the system trusts | Ada only |
@@ -52,6 +52,7 @@ a shared videolib then holds it twice.
 
 ## Not dependencies
 
-No dependency on guikit, a11y, browse, files or model_runner, and none of its own on hostkit or an audio output
-library: sound is played by audiolib's `Playback`, which brings hostkit in (owner decision 2026-12-27). The i18n
+No dependency on guikit, a11y, browse, files or model_runner, and none of its own on an audio output library: sound
+is played by audiolib's `Playback` over hostkit (owner decision 2026-12-27). Since 2027-01-01 hostkit is a direct
+dependency too, for the limit `Regular_Only`. The i18n
 crate is not used: diagnostics are stable machine-readable codes that consumers localise.

@@ -81,7 +81,7 @@ package Videolib.Rendering is
    --  @field HDR What to do with an HDR transfer; Render_Deep always keeps it.
    --  @field Colour Caller colour metadata: every value other than Unknown replaces the frame's (From_Caller).
    --  @field Workers The most tasks that render together, the calling one included and never more than the limits'
-   --  Max_Workers. Only large pictures of deep samples or with tone mapping are shared out; the result is the same
+   --  Max_Workers. Large planar colour conversions share disjoint rows; the result is the same
    --  for every number.
    --  @field Token Cooperative cancellation.
    type Render_Options is record

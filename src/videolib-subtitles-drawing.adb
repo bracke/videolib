@@ -1,10 +1,41 @@
 with Ada.Unchecked_Deallocation;
+with Ada.Strings.Unbounded;
 with Videolib.Metadata;
 
 package body Videolib.Subtitles.Drawing is
 
    use type Byte;
    use type Byte_Offset;
+
+   function Active_Text (Item : Painter; Time : Tick; Limit : Positive) return String is
+      use Ada.Strings.Unbounded;
+      Result : Unbounded_String;
+   begin
+      if Item.Kind = Script_Source then
+         for Index of Scripts.Active (Item.Script, Time) loop
+            exit when Length (Result) >= Limit;
+            declare
+               Line : constant String := Scripts.Plain_Text (Item.Script, Index);
+               Last : Integer;
+            begin
+               if Line'Length > 0 then
+                  if Length (Result) > 0 then
+                     Append (Result, ASCII.LF);
+                  end if;
+                  Last := Line'First - 1 + Natural'Min (Line'Length, Limit - Length (Result));
+                  while Last < Line'Last and then Last >= Line'First
+                    and then Character'Pos (Line (Last + 1)) in 128 .. 191
+                  loop
+                     Last := Last - 1;
+                  end loop;
+                  Append (Result, Line (Line'First .. Last));
+                  exit when Last < Line'Last;
+               end if;
+            end;
+         end loop;
+      end if;
+      return To_String (Result);
+   end Active_Text;
 
    function Default_Options return Drawing_Options is ((others => <>));
 
@@ -202,6 +233,7 @@ package body Videolib.Subtitles.Drawing is
       --  Whether what was drawn last looks as it has to now.
       function Is_Same return Boolean is
         (Item.Is_Ready and then Item.Shown.Width = Picture.Width and then Item.Shown.Height = Picture.Height
+         and then Item.Ready_Way.Text = Options.Text
          and then Item.Ready_Way.Default_Font = Options.Default_Font
          and then Item.Ready_Way.Text_Scale = Options.Text_Scale
          and then Item.Ready_Way.Forced_Only = Options.Forced_Only

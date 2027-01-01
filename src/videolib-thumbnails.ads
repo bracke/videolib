@@ -128,6 +128,7 @@ package Videolib.Thumbnails is
    --  @param Status As for Extract_Memory.
    --  @param Bounds The limits.
    --  @param Token Cooperative cancellation.
+   --  @param Video Explicit video track to decode, or No_Track for the reader default.
    procedure Extract_File
      (Path    : String;
       Request : Thumbnail_Request;
@@ -135,6 +136,7 @@ package Videolib.Thumbnails is
       Report  : out Thumbnail_Report;
       Status  : out Status_Code;
       Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
-      Token   : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token);
+      Token   : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
+      Video   : Track_Id := No_Track);
 
 end Videolib.Thumbnails;

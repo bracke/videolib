@@ -2,6 +2,18 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Controls for players
+
+- `Players.Apply` pauses, seeks, steps, and changes tracks, speed, volume, output device and sound settings while playing, and waits
+  until it is done. `Play_File` takes the first values of most of them.
+- New in `Players`: `Metrics`, `Audio_Position`, `Audio_Track`, `Subtitle_Text`, `Check_Output`, and `Current_Frame` with the
+  picture's number. New elsewhere: `Playback.Set_Lookahead`, `Tracks.Profile`, a video track for thumbnails.
+- **A sound device that is lost or hangs while playing ends in `Failed`**; before, the video went on silently.
+- Viewers can choose font, colour and background of text subtitles (`Drawing_Options.Text`).
+- The limit `Regular_Only` refuses paths that lead to a symbolic link, a directory or a pipe.
+- Large 8-bit pictures are converted to RGBA by several tasks.
+- hostkit is a direct dependency now.
+
 ### Formats that patents may cover are left out by default
 
 - By owner decision of 2027-01-01 H.264 (3D and scalable included), VP9, VC-1, ProRes, DNxHD and DNxHR, AAC in every form, Opus, DTS-HD

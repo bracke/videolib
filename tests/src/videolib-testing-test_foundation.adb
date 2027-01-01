@@ -1,4 +1,7 @@
+with Ada.Directories;
 with Ada.Real_Time;
+with GNAT.OS_Lib;
+with Hostkit.Fs;
 with Interfaces;
 with Videolib.Diagnostics;
 with Videolib.Limits;
@@ -120,6 +123,45 @@ package body Videolib.Testing.Test_Foundation is
       Videolib.Sources.Open_File (Src, Scratch_Path ("does_not_exist.bin"), Videolib.Limits.Default_Limits, S);
       Check_Status (S, Unreadable, "missing file");
    end Memory_And_File_Sources;
+
+   procedure Regular_Files_Only (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Strict : constant Videolib.Limits.Limit_Set := (Videolib.Limits.Default_Limits with delta Regular_Only => True);
+      File   : constant String := Scratch_Path ("m1_regular.bin");
+      Link   : constant String := Scratch_Path ("m1_link.bin");
+      Src    : Videolib.Sources.Source;
+      S      : Status_Code;
+      Buf    : Byte_Array (1 .. 4) := [others => 16#EE#];
+      Gone   : Boolean;
+   begin
+      Check (Videolib.Limits.Is_Valid (Strict), "the limit is valid");
+      Check (Videolib.Limits.Tighten (Videolib.Limits.Default_Limits, Strict).Regular_Only
+             and then Videolib.Limits.Tighten (Strict, Videolib.Limits.Default_Limits).Regular_Only,
+             "tightening keeps the limit");
+      Write_File (File, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      Videolib.Sources.Open_File (Src, File, Strict, S);
+      Check_Status (S, Ok, "regular file");
+      Check (Videolib.Sources.Can_Seek (Src) and then Videolib.Sources.Size (Src) = 10, "seekable, sized");
+      Videolib.Sources.Read_Exact_At (Src, 2, Buf, S);
+      Check (S = Ok and then Buf = [3, 4, 5, 6], "read at an offset");
+      Videolib.Sources.Close (Src, S);
+      Check_Status (S, Ok, "close");
+      Videolib.Sources.Open_File (Src, Scratch_Path ("does_not_exist.bin"), Strict, S);
+      Check_Status (S, Unreadable, "missing file");
+      Videolib.Sources.Open_File (Src, Ada.Directories.Containing_Directory (File), Strict, S);
+      Check_Status (S, Unreadable, "directory");
+
+      --  Windows may refuse to make links; then there is nothing to open.
+      GNAT.OS_Lib.Delete_File (Link, Gone);
+      if Hostkit.Fs.Create_Link (Ada.Directories.Full_Name (File), Link) then
+         Videolib.Sources.Open_File (Src, Link, Strict, S);
+         Check_Status (S, Unreadable, "symbolic link");
+         Videolib.Sources.Open_File (Src, Link, Videolib.Limits.Default_Limits, S);
+         Check_Status (S, Ok, "a link opens without the limit");
+         Videolib.Sources.Close (Src, S);
+         GNAT.OS_Lib.Delete_File (Link, Gone);
+      end if;
+   end Regular_Files_Only;
 
    procedure Adapter_Sources (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -396,6 +438,7 @@ package body Videolib.Testing.Test_Foundation is
    begin
       Register_Routine (T, Rational_Conversions'Access, "M1-01 exact rational conversions without drift");
       Register_Routine (T, Memory_And_File_Sources'Access, "M1-02 memory and file sources");
+      Register_Routine (T, Regular_Files_Only'Access, "M1-02 regular files only: links and directories refused");
       Register_Routine (T, Adapter_Sources'Access, "M1-02 adapter sources: short reads, forward-only, failures");
       Register_Routine (T, Reentrancy'Access, "M1-02 re-entrant adapter use refused");
       Register_Routine (T, Budgets'Access, "M1-03 memory budget with rollback and injected failure");

@@ -26,6 +26,9 @@ giflib = "*"
 audiolib = "*"
 
 [[depends-on]]
+hostkit = "*"
+
+[[depends-on]]
 zlib = "*"
 
 [[depends-on]]

@@ -264,6 +264,20 @@ Painter.Draw (Time, Image, Drawn, Status);                     --  Image is any 
 `Changes_Between` says whether two times may look different. A painter remembers its last drawing, so the pictures that
 follow cost little. `Over_Limit` means the drawing would take too much work; the picture is then as it was.
 
+A player takes its first position, track, speed (in quarters, 1 to 16), volume, output device and sound settings in `Play_File`,
+and `Players.Apply` changes them later: pause, resume, exact seek, single steps, video and audio track, speed, volume, device and
+`Sound_Settings` (balance, delay, pitch kept or not). `Apply` waits until the player has done it, five seconds at most; call it
+from a task that may wait. After `Timed_Out` the player has failed: stop it. Call `Check_Output` now and then to notice a sound
+device that hangs; a device lost while playing ends in `Failed` rather than in silence. `Metrics`, `Audio_Position` and
+`Audio_Track` say what is going on, and `Subtitle_Text` gives the words shown, for a screen reader.
+
+```ada
+Player.Apply (Videolib.Players.Seek_Exact, Status, Position => 90_000_000_000);
+Player.Apply (Videolib.Players.Change_Rate, Status, Speed => 6);  --  One and a half times as fast.
+```
+
+`Drawing_Options.Text` puts the viewer's own font, colour and background box in place of those of text subtitles.
+
 `Players.Show_Subtitles` reads a track of the file played on a task of its own (`Subtitles` is `Loading`, then `Shown` or
 `Unavailable`), or takes a script or pictures from elsewhere; `Draw_Subtitles` lays what belongs to the current frame
 over your picture. `Thumbnail_Request.Subtitles` names a track to draw on a thumbnail; when that fails the thumbnail

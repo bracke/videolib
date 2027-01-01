@@ -46,7 +46,9 @@ package Videolib.Limits is
    --  @field Max_Font_Bytes The most bytes of fonts that one source of subtitles may bring along.
    --  @field Max_Cues The most cues one subtitle track may hold.
    --  @field Max_Cue_Bytes The longest cue text, identifier or settings list, in bytes.
+   --  @field Regular_Only Require an opened regular file with no final symbolic link for path inputs.
    type Limit_Set is record
+      Regular_Only               : Boolean := False;
       Max_Side                   : Positive := 8_192;
       Max_Frame_Pixels           : Positive_64 := 33_177_600;
       Max_Session_Memory         : Byte_Count := 512 * 1024 * 1024;
@@ -94,7 +96,8 @@ package Videolib.Limits is
 
    --  The implementation's hard maxima: no limit may be raised beyond these.
    Hard_Maxima : constant Limit_Set :=
-     (Max_Side                   => 65_535,
+     (Regular_Only               => False,
+      Max_Side                   => 65_535,
       Max_Frame_Pixels           => 2 ** 31 - 1,
       Max_Session_Memory         => 2 ** 40,
       Max_Packet_Bytes           => 2 ** 30,

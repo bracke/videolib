@@ -861,6 +861,20 @@ package body Videolib.Testing.Test_Styled is
       Image := Grey (320, 180);
       Item.Draw_Subtitles (Image, Drawn, Status);
       Check (not Drawn and then Status = Ok, "nothing later");
+      declare
+         use type Imagelib.Byte_Vectors.Vector;
+         Plain, Styled_Image : Imagelib.Image := Grey (320, 180);
+         Way : Drawing.Drawing_Options;
+      begin
+         Item.Draw_Subtitles (Plain, Drawn, Status, At_Time => (True, 1_500_000_000));
+         Check (Drawn and then Status = Ok, "explicit retained picture time");
+         Way.Text.Recolour := True;
+         Way.Text.Foreground := (255, 220, 0, 255);
+         Way.Text.Box := True;
+         Item.Draw_Subtitles (Styled_Image, Drawn, Status, Way, (True, 1_500_000_000));
+         Check (Drawn and then Status = Ok and then Plain.Pixels /= Styled_Image.Pixels,
+                "override invalidates cache");
+      end;
       Item.Show_Subtitles (9, Status);
       for Step in 1 .. 2_000 loop
          exit when Item.Subtitles /= Videolib.Players.Loading;

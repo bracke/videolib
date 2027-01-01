@@ -221,7 +221,7 @@ package body Videolib.Thumbnails is
    is
       procedure Open_Reader (Reader : in out Videolib.Readers.Reader; Status : out Status_Code) is
       begin
-         Videolib.Readers.Open_Memory (Reader, Data, Videolib.Readers.Default_Options, Bounds, Status);
+         Videolib.Readers.Open_Memory (Reader, Data, (Token => Token, others => <>), Bounds, Status);
       end Open_Reader;
       procedure Run is new Extract_Opened (Open_Reader);
    begin
@@ -235,11 +235,16 @@ package body Videolib.Thumbnails is
       Report  : out Thumbnail_Report;
       Status  : out Status_Code;
       Bounds  : Videolib.Limits.Limit_Set := Videolib.Limits.Default_Limits;
-      Token   : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token)
+      Token   : Videolib.Limits.Cancellation_Token := Videolib.Limits.No_Token;
+      Video   : Track_Id := No_Track)
    is
       procedure Open_Reader (Reader : in out Videolib.Readers.Reader; Status : out Status_Code) is
+         Options : Videolib.Readers.Reader_Options := (Token => Token, others => <>);
       begin
-         Videolib.Readers.Open_File (Reader, Path, Videolib.Readers.Default_Options, Bounds, Status);
+         if Video /= No_Track then
+            Options.Tracks.Append (Video);
+         end if;
+         Videolib.Readers.Open_File (Reader, Path, Options, Bounds, Status);
       end Open_Reader;
       procedure Run is new Extract_Opened (Open_Reader);
    begin

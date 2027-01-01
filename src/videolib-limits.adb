@@ -27,7 +27,8 @@ package body Videolib.Limits is
       and then Set.Max_Cue_Bytes <= Hard_Maxima.Max_Cue_Bytes);
 
    function Tighten (Current, Requested : Limit_Set) return Limit_Set is
-     (Max_Side                   => Positive'Min (Current.Max_Side, Requested.Max_Side),
+     (Regular_Only               => Current.Regular_Only or Requested.Regular_Only,
+      Max_Side                   => Positive'Min (Current.Max_Side, Requested.Max_Side),
       Max_Frame_Pixels           => Positive_64'Min (Current.Max_Frame_Pixels, Requested.Max_Frame_Pixels),
       Max_Session_Memory         => Byte_Count'Min (Current.Max_Session_Memory, Requested.Max_Session_Memory),
       Max_Packet_Bytes           => Byte_Count'Min (Current.Max_Packet_Bytes, Requested.Max_Packet_Bytes),

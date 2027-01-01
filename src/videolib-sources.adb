@@ -1,4 +1,8 @@
 with Ada.IO_Exceptions;
+with Ada.Streams.Stream_IO.C_Streams;
+with GNAT.OS_Lib;
+with Hostkit.Regular_Files;
+with Interfaces.C_Streams;
 
 package body Videolib.Sources is
 
@@ -59,6 +63,41 @@ package body Videolib.Sources is
       Buffers.Allocate (Item.Window, Item.Account, Window_Size, Status);
    end Prepare_Window;
 
+   --  Transfer the checked descriptor to Stream_IO for all subsequent
+   --  positioning, reads and finalization. Never reopen the pathname.
+   procedure Open_Regular (File : in out File_Type; Path : String) is
+      package OS renames GNAT.OS_Lib;
+      package C renames Interfaces.C_Streams;
+      use type OS.File_Descriptor, C.FILEs;
+      Mode : aliased constant String := "rb" & ASCII.NUL;
+      Supported : Boolean;
+      FD : constant OS.File_Descriptor := Hostkit.Regular_Files.Open_Read (Path, False, Supported);
+      Stream : C.FILEs;
+   begin
+      if FD = OS.Invalid_FD then
+         raise Ada.IO_Exceptions.Use_Error;
+      elsif not Supported then
+         OS.Close (FD);
+         raise Ada.IO_Exceptions.Use_Error;
+      end if;
+      Stream := C.fdopen (C.int (FD), Mode'Address);
+      if Stream = C.NULL_Stream then
+         OS.Close (FD);
+         raise Ada.IO_Exceptions.Use_Error;
+      end if;
+      begin
+         C_Streams.Open (File, In_File, Stream, Form => "shared=no");
+      exception
+         when others =>
+            declare
+               Ignored : constant C.int := C.fclose (Stream);
+               pragma Unreferenced (Ignored);
+            begin
+               raise;
+            end;
+      end;
+   end Open_Regular;
+
    procedure Open_File
      (Item   : in out Source;
       Path   : String;
@@ -72,7 +111,11 @@ package body Videolib.Sources is
       Reset_State (Item);
       Item.Account := Memory_Budget.Create (Bounds.Max_Session_Memory);
       begin
-         Open (Item.File, In_File, Path, Form => "shared=no,encoding=utf8");
+         if Bounds.Regular_Only then
+            Open_Regular (Item.File, Path);
+         else
+            Open (Item.File, In_File, Path, Form => "shared=no,encoding=utf8");
+         end if;
       exception
          when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error | Ada.IO_Exceptions.Device_Error =>
             Status := Unreadable;

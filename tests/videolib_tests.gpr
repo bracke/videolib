@@ -5,6 +5,7 @@ with "jpeglib";
 with "giflib";
 with "httpclient";
 with "cryptolib";
+with "hostkit";
 
 project Videolib_Tests is
    Mode := external ("VIDEOLIB_BUILD_MODE", "validation");

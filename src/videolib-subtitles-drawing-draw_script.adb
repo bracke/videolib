@@ -633,6 +633,29 @@ is
    ------------------------------------------------------------------------------------------------------------
    --  Places
 
+   function Styled (Index : Positive; When_Shown : Tick) return Shown_Event is
+      Pref : Text_Preferences renames Options.Text;
+   begin
+      return Shown : Shown_Event := Resolve (Item.Script, Index, When_Shown) do
+         if Length (Pref.Family) > 0 or Pref.Recolour or Pref.Box then
+            for Part of Shown.Pieces loop
+               if Part.Kind = Words then
+                  if Length (Pref.Family) > 0 then
+                     Part.Style.Font := Pref.Family;
+                  end if;
+                  if Pref.Recolour then
+                     Part.Style.Primary := Pref.Foreground;
+                  end if;
+                  if Pref.Box then
+                     Part.Style.Box := True;
+                     Part.Style.Outline := Pref.Background;
+                  end if;
+               end if;
+            end loop;
+         end if;
+      end return;
+   end Styled;
+
    function Turns (Shown : Shown_Event) return Boolean is
      (for some P of Shown.Pieces =>
         Is_Vertical (P.Style) and then abs (abs P.Style.Angle_Z - 90.0) < 0.1);
@@ -690,7 +713,7 @@ is
       end loop;
       for Next of Needed loop
          declare
-            Shown : constant Shown_Event := Resolve (Item.Script, Next, Start (Item.Script, Next));
+            Shown : constant Shown_Event := Styled (Next, Start (Item.Script, Next));
             L     : Layout;
             Own   : Rectangle;
             Moved : Boolean;
@@ -1284,7 +1307,7 @@ is
    ------------------------------------------------------------------------------------------------------------
 
    procedure Draw_At (Index : Positive) is
-      Shown     : constant Shown_Event := Resolve (Item.Script, Index, Time);
+      Shown     : constant Shown_Event := Styled (Index, Time);
       L         : Layout;
       Left, Top : Float;
       Anchor    : Point;
@@ -1332,7 +1355,9 @@ begin
    if Shown.Is_Empty then
       return;
    end if;
-   if Item.Wide /= Picture.Width or else Item.High /= Picture.Height or else Item.Scale /= Text_Scale then
+   if Item.Wide /= Picture.Width or else Item.High /= Picture.Height or else Item.Scale /= Text_Scale
+     or else Item.Ready_Way.Text /= Options.Text or else Item.Ready_Way.Default_Font /= Options.Default_Font
+   then
       Item.Placed.Clear;
       Item.Wide := Picture.Width;
       Item.High := Picture.Height;

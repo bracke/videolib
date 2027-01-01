@@ -31,6 +31,13 @@ package Videolib.Subtitles.Drawing is
    --  A source of subtitles with the fonts to draw it.
    type Painter is tagged limited private;
 
+   --  Read the active text cues without drawing or interpreting markup.
+   --  @param Item Loaded subtitle source.
+   --  @param Time Media timestamp in nanoseconds.
+   --  @param Limit Maximum result length in bytes.
+   --  @return UTF-8 text in script order separated by LF, empty for bitmap subtitles.
+   function Active_Text (Item : Painter; Time : Tick; Limit : Positive) return String;
+
    --  Draw a script from now on.
    --  @param Item The painter.
    --  @param Source The script.
@@ -108,7 +115,22 @@ package Videolib.Subtitles.Drawing is
    --  @return The count of faces.
    function Font_Count (Item : Painter) return Natural;
 
+   --  Optional viewer preferences for text. Shapes and bitmap captions keep their original colours.
+   --  @field Family Font family to use in place of the source font. Empty keeps the source.
+   --  @field Recolour Whether to replace the primary text colour.
+   --  @field Foreground Text colour and opacity.
+   --  @field Box Whether to place a background behind text.
+   --  @field Background Box colour and opacity.
+   type Text_Preferences is record
+      Family : Ada.Strings.Unbounded.Unbounded_String;
+      Recolour : Boolean := False;
+      Foreground : Videolib.Subtitles.Scripts.Colour := (255, 255, 255, 255);
+      Box : Boolean := False;
+      Background : Videolib.Subtitles.Scripts.Colour := (0, 0, 0, 192);
+   end record;
+
    --  How subtitles are drawn.
+   --  @field Text Viewer overrides for text captions.
    --  @field Default_Font The font family for text whose font is not there.
    --  @field Text_Scale All text is drawn larger or smaller by this, from 0.1 to 10.0; pictures are not.
    --  @field Forced_Only Whether only pictures are drawn that are marked as forced; text never is.
@@ -116,6 +138,7 @@ package Videolib.Subtitles.Drawing is
    --  scripts that ask for it, are measured in its pixels. 0 when the picture has the video's size.
    --  @field Token Cancels the drawing.
    type Drawing_Options is record
+      Text : Text_Preferences;
       Default_Font : Ada.Strings.Unbounded.Unbounded_String :=
         Ada.Strings.Unbounded.To_Unbounded_String ("sans-serif");
       Text_Scale   : Float := 1.0;

@@ -271,67 +271,93 @@ package body Videolib.Rendering is
             end loop;
          end Gray;
 
+         procedure Run_Bands (Convert_Rows : not null access procedure (First, Last : Natural)) is
+            --  A band of rows as a part of a job.
+            Parts  : constant Positive :=
+              (if Positive_64 (VW) * Positive_64 (VH) < Shared_Pixels then 1
+               else Positive'Min (VH, Positive'Min (Options.Workers, Bounds.Max_Workers)));
+
+            type Bands is limited new Videolib.Internal.Worker_Pools.Job with null record;
+            overriding procedure Run (Item : in out Bands; Part : Natural);
+            overriding procedure Run (Item : in out Bands; Part : Natural) is
+            begin
+               Convert_Rows (Part * VH / Parts, (Part + 1) * VH / Parts - 1);
+            end Run;
+
+            Pool : Videolib.Internal.Worker_Pools.Pool;
+            Work : aliased Bands;
+         begin
+            Videolib.Internal.Worker_Pools.Start
+              (Pool, Natural'Min (Parts - 1, Videolib.Internal.Worker_Pools.Max_Helpers));
+            Videolib.Internal.Worker_Pools.Execute (Pool, Work, Parts);
+            Videolib.Internal.Worker_Pools.Stop (Pool);
+            Check;
+         end Run_Bands;
+
          procedure Colour_Planes (D1, D2, D3 : Byte_Array; L1, L2, L3 : Plane_Layout) is
             package Kernels renames Videolib.Internal.Row_Kernels;
             CW      : constant Byte_Offset := Byte_Offset (L2.Width);
             --  Chroma of the coded picture's width, and where the visible part starts in it.
             Wide    : constant Byte_Offset := (if SX = 1 then 2 * CW else CW);
             Left    : constant Byte_Offset := Byte_Offset (Info.Crop_Left);
-            --  Vertically interpolated chroma, its edges repeated on both sides.
-            Sum     : Kernels.Word_Array (-1 .. CW);
-            Cb, Cr  : Byte_Array (0 .. Wide - 1);
-            Rows    : constant Boolean := Has_Rows (Conv);
-            Weights : Kernels.Doubling;
+            procedure Convert_Rows (First, Last : Natural) is
+               --  Vertically interpolated chroma, its edges repeated on both sides.
+               Sum     : Kernels.Word_Array (-1 .. CW);
+               Cb, Cr  : Byte_Array (0 .. Wide - 1);
+               Rows    : constant Boolean := Has_Rows (Conv);
+               Weights : Kernels.Doubling;
 
-            --  The chroma of one plane at every column of luma row V belongs to.
-            procedure Interpolate (D : Byte_Array; L : Plane_Layout; V : Tap; Result : out Byte_Array) is
-               A : constant Byte_Offset := D'First + Byte_Offset (Byte_Count (V.I0) * L.Stride);
-               B : constant Byte_Offset := D'First + Byte_Offset (Byte_Count (V.I1) * L.Stride);
-            begin
-               Kernels.Blend (D (A .. A + CW - 1), D (B .. B + CW - 1), Interfaces.Unsigned_16 (V.W0),
-                              Interfaces.Unsigned_16 (V.W1), Sum (0 .. CW - 1));
-               if SX = 1 then
-                  Sum (-1) := Sum (0);
-                  Sum (CW) := Sum (CW - 1);
-                  Kernels.Double (Sum, Weights, Result);
-               else
-                  Kernels.Settle (Sum (0 .. CW - 1), Result);
-               end if;
-            end Interpolate;
-         begin
-            --  The weights Tap_For gives the even and the odd columns.
-            Weights :=
-              (if Options.Chroma = Nearest_Chroma then (0, 4, 4, 0)
-               else (case Across is
-                        when Cosited_First  => (0, 4, 2, 2),
-                        when Centred        => (1, 3, 3, 1),
-                        when Cosited_Second => (2, 2, 4, 0)));
-            for Row in 0 .. VH - 1 loop
-               Check;
-               if Status /= Ok then
-                  return;
-               end if;
-               declare
-                  Y    : constant Natural := Info.Crop_Top + Row;
-                  V    : constant Tap := Tap_For (Y, SY, Down, L2.Height, Options.Chroma);
-                  Luma : constant Byte_Offset := D1'First + Byte_Offset (Byte_Count (Y) * L1.Stride) + Left;
-                  To   : constant Byte_Offset := Target'First + Byte_Offset (Byte_Count (Row) * Target_Stride);
-                  R, G, B : Byte;
+               --  The chroma of one plane at every column of luma row V belongs to.
+               procedure Interpolate (D : Byte_Array; L : Plane_Layout; V : Tap; Result : out Byte_Array) is
+                  A : constant Byte_Offset := D'First + Byte_Offset (Byte_Count (V.I0) * L.Stride);
+                  B : constant Byte_Offset := D'First + Byte_Offset (Byte_Count (V.I1) * L.Stride);
                begin
-                  Interpolate (D2, L2, V, Cb);
-                  Interpolate (D3, L3, V, Cr);
-                  if Rows then
-                     To_RGBA (Conv, D1 (Luma .. Luma + Byte_Offset (VW) - 1), Cb (Left .. Left + Byte_Offset (VW) - 1),
-                              Cr (Left .. Left + Byte_Offset (VW) - 1), Target (To .. To + 4 * Byte_Offset (VW) - 1));
+                  Kernels.Blend (D (A .. A + CW - 1), D (B .. B + CW - 1), Interfaces.Unsigned_16 (V.W0),
+                                 Interfaces.Unsigned_16 (V.W1), Sum (0 .. CW - 1));
+                  if SX = 1 then
+                     Sum (-1) := Sum (0);
+                     Sum (CW) := Sum (CW - 1);
+                     Kernels.Double (Sum, Weights, Result);
                   else
-                     for Column in 0 .. Byte_Offset (VW) - 1 loop
-                        To_RGB (Conv, Natural (D1 (Luma + Column)), Natural (Cb (Left + Column)),
-                                Natural (Cr (Left + Column)), R, G, B);
-                        Target (To + 4 * Column .. To + 4 * Column + 3) := [R, G, B, 255];
-                     end loop;
+                     Kernels.Settle (Sum (0 .. CW - 1), Result);
                   end if;
-               end;
-            end loop;
+               end Interpolate;
+            begin
+               --  The weights Tap_For gives the even and the odd columns.
+               Weights :=
+                 (if Options.Chroma = Nearest_Chroma then (0, 4, 4, 0)
+                  else (case Across is
+                           when Cosited_First  => (0, 4, 2, 2),
+                           when Centred        => (1, 3, 3, 1),
+                           when Cosited_Second => (2, 2, 4, 0)));
+               for Row in First .. Last loop
+                  exit when Videolib.Limits.Is_Cancelled (Options.Token);
+                  declare
+                     Y    : constant Natural := Info.Crop_Top + Row;
+                     V    : constant Tap := Tap_For (Y, SY, Down, L2.Height, Options.Chroma);
+                     Luma : constant Byte_Offset := D1'First + Byte_Offset (Byte_Count (Y) * L1.Stride) + Left;
+                     To   : constant Byte_Offset := Target'First + Byte_Offset (Byte_Count (Row) * Target_Stride);
+                     R, G, B : Byte;
+                  begin
+                     Interpolate (D2, L2, V, Cb);
+                     Interpolate (D3, L3, V, Cr);
+                     if Rows then
+                        To_RGBA (Conv, D1 (Luma .. Luma + Byte_Offset (VW) - 1),
+                                 Cb (Left .. Left + Byte_Offset (VW) - 1),
+                                 Cr (Left .. Left + Byte_Offset (VW) - 1),
+                                 Target (To .. To + 4 * Byte_Offset (VW) - 1));
+                     else
+                        for Column in 0 .. Byte_Offset (VW) - 1 loop
+                           To_RGB (Conv, Natural (D1 (Luma + Column)), Natural (Cb (Left + Column)),
+                                   Natural (Cr (Left + Column)), R, G, B);
+                           Target (To + 4 * Column .. To + 4 * Column + 3) := [R, G, B, 255];
+                        end loop;
+                     end if;
+                  end;
+               end loop;
+            end Convert_Rows;
+         begin
+            Run_Bands (Convert_Rows'Access);
          end Colour_Planes;
 
          --  The same for samples of 16 bits, and for tone mapping, a row at a time.
@@ -423,26 +449,8 @@ package body Videolib.Rendering is
                end loop;
             end Convert_Rows;
 
-            --  A band of rows as a part of a job.
-            Parts  : constant Positive :=
-              (if Positive_64 (VW) * Positive_64 (VH) < Shared_Pixels then 1
-               else Positive'Min (VH, Positive'Min (Options.Workers, Bounds.Max_Workers)));
-
-            type Bands is limited new Videolib.Internal.Worker_Pools.Job with null record;
-            overriding procedure Run (Item : in out Bands; Part : Natural);
-            overriding procedure Run (Item : in out Bands; Part : Natural) is
-            begin
-               Convert_Rows (Part * VH / Parts, (Part + 1) * VH / Parts - 1);
-            end Run;
-
-            Pool : Videolib.Internal.Worker_Pools.Pool;
-            Work : aliased Bands;
          begin
-            Videolib.Internal.Worker_Pools.Start
-              (Pool, Natural'Min (Parts - 1, Videolib.Internal.Worker_Pools.Max_Helpers));
-            Videolib.Internal.Worker_Pools.Execute (Pool, Work, Parts);
-            Videolib.Internal.Worker_Pools.Stop (Pool);
-            Check;
+            Run_Bands (Convert_Rows'Access);
          end Value_Planes;
 
          --  Alpha over the 255 of the converted rows.

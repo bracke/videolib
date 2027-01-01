@@ -1,4 +1,5 @@
 with "audiolib";
+with "hostkit";
 with "imagelib";
 with "jpeglib";
 with "giflib";

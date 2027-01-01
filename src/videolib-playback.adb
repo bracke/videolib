@@ -61,6 +61,7 @@ package body Videolib.Playback is
    --  Everything the caller and the worker share.
    protected type Exchange is
       --  Caller side.
+      procedure Resize (Frames : Positive);
       procedure Start (Capacity : Positive; Side_Capacity : Positive; Side_Bytes : Byte_Count);
       procedure Take_Side (Packet : out Videolib.Packets.Packet; Got : out Boolean; Ended : out Boolean);
       function Side_Is_Full return Boolean;
@@ -141,6 +142,11 @@ package body Videolib.Playback is
    --  The exchange between the caller and the worker
 
    protected body Exchange is
+
+      procedure Resize (Frames : Positive) is
+      begin
+         Capacity := Positive'Min (Max_Ahead, Frames);
+      end Resize;
 
       procedure Start (Capacity : Positive; Side_Capacity : Positive; Side_Bytes : Byte_Count) is
       begin
@@ -316,7 +322,9 @@ package body Videolib.Playback is
 
       procedure Put (Item : Queue_Item; Accepted : out Boolean) is
       begin
-         Accepted := not Stopping and then Item.Gen = Gen and then Count < Capacity;
+         Accepted := not Stopping and then Item.Gen = Gen and then Count < Max_Ahead;
+         --  Next_Work enforces Capacity. Keep the one frame that may have
+         --  started decoding before a reduction in the read-ahead target.
          if Accepted then
             Items ((First - 1 + Count) mod Max_Ahead + 1) := Item;
             Count := Count + 1;
@@ -2154,6 +2162,15 @@ package body Videolib.Playback is
       end if;
       return Result;
    end Next_Due;
+
+   procedure Set_Lookahead (Item : in out Session; Frames : Positive) is
+   begin
+      if Item.Shared /= null then
+         Item.Options.Ahead_Frames := Positive'Min (Frames, Positive'Min (Max_Ahead,
+            Item.Bounds.Max_Output_Queue_Frames));
+         Item.Shared.Resize (Item.Options.Ahead_Frames);
+      end if;
+   end Set_Lookahead;
 
    function Buffer_Depth (Item : Session) return Natural is
      ((if Item.Has_Next then 1 else 0) + (if Item.Has_After then 1 else 0)

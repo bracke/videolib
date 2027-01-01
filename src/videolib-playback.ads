@@ -517,6 +517,12 @@ package Videolib.Playback is
    --  @return The count.
    function Buffer_Depth (Item : Session) return Natural;
 
+   --  Adjust asynchronous read-ahead within the session's output limit.
+   --  Already decoded frames, including a frame in progress, drain normally.
+   --  @param Item Open session.
+   --  @param Frames Desired number of decoded frames ahead.
+   procedure Set_Lookahead (Item : in out Session; Frames : Positive);
+
    --  The counters.
    --  @param Item The session.
    --  @return The counters.

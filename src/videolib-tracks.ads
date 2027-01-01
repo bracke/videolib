@@ -197,4 +197,9 @@ package Videolib.Tracks is
    --  @return Its lower-case name.
    function Kind_Image (Kind : Track_Kind) return String;
 
+   --  Read the profile signalled in a recognised configuration record.
+   --  @param Track Inspected stream with codec configuration.
+   --  @return Profile designation and coded level where available, or an empty string.
+   function Profile (Track : Track_Info) return String;
+
 end Videolib.Tracks;
