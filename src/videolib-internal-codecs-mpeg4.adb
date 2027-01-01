@@ -863,6 +863,25 @@ package body Videolib.Internal.Codecs.MPEG4 is
       First, Last : Byte_Offset;
    begin
       Packet_Bridge.Storage_Of (Item, Payload, First, Last);
+      if Codec.Track.Codec = Videolib.MPEG4_Part2 and then Videolib.Packets.Has_Side_Data (Item)
+        and then Videolib.Packets.Side_Data_Id (Item) = Videolib.Packets.New_Headers
+      then
+         --  Other headers hold from this picture on.
+         declare
+            Headers : constant Byte_Array := Videolib.Packets.Side_Data (Item);
+            Storage : Buffers.Shared_Buffer;
+         begin
+            Buffers.Allocate (Storage, Env.Account, Byte_Count (Headers'Length), Status);
+            if Status /= Ok then
+               return;
+            end if;
+            Storage.Data (1 .. Headers'Length) := Headers;
+            Read_Units (Codec, Env, Storage.Data, 1, Headers'Length, null, Status);
+            if Status /= Ok then
+               return;
+            end if;
+         end;
+      end if;
       Note_Time (Codec, Videolib.Packets.Info (Item));
       if Buffers.Is_Null (Payload) then
          Remove (Codec, Codec.Time_Count);

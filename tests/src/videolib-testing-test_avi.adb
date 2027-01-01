@@ -852,7 +852,7 @@ package body Videolib.Testing.Test_AVI is
       Check (Container_Support (AVI) = Verified, "AVI verified");
       Check (Binding_Support (AVI, MJPEG) = Verified and then Binding_Support (AVI, Raw_Video) = Verified,
              "AVI bindings verified");
-      Check ((Binding_Support (AVI, AVC) = Verified) = Build_Options.With_AVC, "AVC in AVI claimed only when built in");
+      Check ((Binding_Support (AVI, AVC) = Verified) = Build_Options.Patented, "AVC in AVI claimed only when built in");
    end Capability_Truth;
 
    overriding procedure Register_Tests (T : in out Test) is

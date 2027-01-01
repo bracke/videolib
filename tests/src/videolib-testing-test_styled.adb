@@ -292,7 +292,7 @@ package body Videolib.Testing.Test_Styled is
       Check_Captions (33_333_333, "captions in QuickTime");
 
       Scripts.Load_File (Folder & "captions_avc.mp4", 1, Item, Status);
-      if Build_Options.With_AVC then
+      if Build_Options.Patented then
          Check_Status (Status, Ok, "captions in H.264");
          Check (Listing (Item) = "160-200 FI; 200-520 FILM; ", "captions in H.264: " & Listing (Item));
       else
@@ -310,7 +310,7 @@ package body Videolib.Testing.Test_Styled is
       end;
       Check_Status (Status, Ok, "captions in MPEG-2");
       Check (Listing (Item) = "160-200 FI; 200-520 FILM; ", "captions in MPEG-2: " & Listing (Item));
-      if Build_Options.With_AVC then
+      if Build_Options.Patented then
          Scripts.Load_File (Folder & "captions_avc.mp4", 1, Item, Status, Service => 3);
          Check (Status = Ok and then Scripts.Length (Item) = 0, "another channel has nothing");
       end if;

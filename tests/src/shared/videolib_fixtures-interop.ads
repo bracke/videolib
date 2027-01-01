@@ -82,6 +82,11 @@ package Videolib_Fixtures.Interop is
    --  @return The cases.
    function Cases return Case_List;
 
+   --  Whether a build needs the formats with patents (MEDIA_PATENTED_FORMATS) to play a case.
+   --  @param Item The case.
+   --  @return True if so.
+   function Is_Patented (Item : Case_Info) return Boolean;
+
    --  The number of planes FFmpeg's raw video of a format has.
    --  @param Format The format.
    --  @return 1 or 3.

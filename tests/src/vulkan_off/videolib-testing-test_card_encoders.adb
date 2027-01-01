@@ -29,7 +29,7 @@ package body Videolib.Testing.Test_Card_Encoders is
       Check_Status (Status, Ok, "a layout");
       Like.Visible_Width := 64;
       Like.Visible_Height := 64;
-      for Codec of Codecs'[(if Build_Options.With_AVC then AVC else VP9), VP9] loop
+      for Codec of Codecs'[VP8, (if Build_Options.Patented then AVC else FFV1)] loop
          Videolib.Encoders.Configure
            (Coder, Like, (Codec => Codec, others => <>), Videolib.Limits.Default_Limits, Status,
             Card => Videolib.Cards.Prefer);

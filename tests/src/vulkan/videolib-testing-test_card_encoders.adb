@@ -41,7 +41,7 @@ package body Videolib.Testing.Test_Card_Encoders is
 
    function Name (T : Test) return AUnit.Message_String is (AUnit.Format ("M38 encoding on the graphics card"));
 
-   function Has_Encoder return Boolean is (Build_Options.With_AVC and then Cards.Report.Encodes_AVC);
+   function Has_Encoder return Boolean is (Build_Options.Patented and then Cards.Report.Encodes_AVC);
 
    procedure Card_Note (Text : String) is
       R : constant Cards.Card_Report := Cards.Report;
@@ -307,7 +307,7 @@ package body Videolib.Testing.Test_Card_Encoders is
          Taken := Taken + Boolean'Pos (Made.On_Card > 0);
       end Try;
    begin
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;
       end if;
       Devices.Validate := True;
@@ -366,7 +366,7 @@ package body Videolib.Testing.Test_Card_Encoders is
       pragma Unreferenced (T);
       Pictures : Picture_Vectors.Vector;
    begin
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;
       end if;
       Devices.Validate := True;
@@ -412,9 +412,9 @@ package body Videolib.Testing.Test_Card_Encoders is
                 Name & ": refused, with a reason");
       end Try;
    begin
-      Try ("VP9", Pictures, (Usual with delta Codec => VP9));
+      Try ("WebM", Pictures, (Usual with delta Codec => (if Build_Options.Patented then VP9 else VP8)));
       Try ("FFV1", Pictures, (Codec => FFV1, others => <>));
-      if Build_Options.With_AVC then
+      if Build_Options.Patented then
          Try ("too small for any card", Pictures_Of (32, 32, 4), Usual);
          Devices.No_Library := True;
          Check (not Cards.Report.Encodes_AVC, "no encoder without a driver");
@@ -463,7 +463,7 @@ package body Videolib.Testing.Test_Card_Encoders is
       Pictures : Picture_Vectors.Vector;
       Want     : Stream;
    begin
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;
       end if;
       Devices.Validate := True;

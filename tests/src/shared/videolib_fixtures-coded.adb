@@ -462,6 +462,12 @@ package body Videolib_Fixtures.Coded is
 
    function Cases return Case_List is (Table);
 
+   function Is_Patented (Item : Case_Info) return Boolean is
+     (Item.Kind in AVC_Group | VP9_HDR | Full_Studio
+      or else Ada.Strings.Fixed.Index (Item.Name.all, "prores") > 0
+      or else Ada.Strings.Fixed.Index (Item.Name.all, "dnxhr") > 0
+      or else Ada.Strings.Fixed.Index (Item.Name.all, "vp9") > 0);
+
    function Has_Alpha (Item : Case_Info) return Boolean is
      (Item.Kind = Full_Studio and then Ada.Strings.Fixed.Index (Item.Options.all, "alpha_bits") > 0);
 

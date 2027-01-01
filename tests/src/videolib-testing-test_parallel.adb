@@ -18,6 +18,7 @@ with Videolib.Playback;
 with Videolib.Readers;
 with Videolib.Seeking;
 with Videolib.Tracks;
+with Videolib.Testing.Build_Options;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
 with Videolib_Fixtures.AVI;
@@ -420,9 +421,13 @@ package body Videolib.Testing.Test_Parallel is
          VP9 : constant Byte_Array := Load (VP9_Corpus & "/vp90-2-08-tile-4x4.webm");
       begin
          Limits_On (VP8, "VP8");
-         Limits_On (VP9, "VP9");
+         if Build_Options.Patented then
+            Limits_On (VP9, "VP9");
+         end if;
          Cancel_On (VP8, "VP8");
-         Cancel_On (VP9, "VP9");
+         if Build_Options.Patented then
+            Cancel_On (VP9, "VP9");
+         end if;
       end;
    end Limited_Work;
 
@@ -817,7 +822,8 @@ package body Videolib.Testing.Test_Parallel is
    ------------------------------------------------------------------------------------------------------------
    --  M18-02
 
-   --  Play a VP9 tile stream three times in a row asynchronously with decoder helpers, on a clock that
+   --  Play a VP9 tile stream, or one of VP8 in a build without VP9, three times in a row asynchronously with
+   --  decoder helpers, on a clock that
    --  stalls now and then, so that the queue fills to its bound. The charge must stop growing after the first
    --  pass, the queue never exceeds Ahead_Frames, and closing leaves nothing charged.
    procedure Sustained_Playback (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -839,12 +845,16 @@ package body Videolib.Testing.Test_Parallel is
       Stalls  : Natural := 0;
       Limit   : constant Ada.Real_Time.Time := Ada.Real_Time.Clock + Ada.Real_Time.Seconds (120);
    begin
-      if not Require (VP9_Corpus, External.VP9_Files) then
+      if not (if Build_Options.Patented then Require (VP9_Corpus, External.VP9_Files)
+              else Require (VP8_Corpus, External.VP8_Files))
+      then
          return;
       end if;
       Clock.Set (1_000 * Ms);
       Playback.Open_Memory
-        (Session, Load (VP9_Corpus & "/vp90-2-08-tile-4x4.webm"), S,
+        (Session,
+         Load ((if Build_Options.Patented then VP9_Corpus & "/vp90-2-08-tile-4x4.webm"
+                else VP8_Corpus & "/vp80-05-sharpness-1428.ivf")), S,
          (Playback.Default_Options with delta Mode => Playback.Asynchronous, Looping => Playback.Loop_Times,
           Loop_Count => Passes - 1, Ahead_Frames => Ahead, Decode_Workers => Many),
          Bounds, Clock'Unchecked_Access);
@@ -954,8 +964,10 @@ package body Videolib.Testing.Test_Parallel is
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
-      Register_Routine (T, VP9_Parallel'Access,
-                        "M18-01 VP9 tile columns and loop-filter rows match the serial decode");
+      if Build_Options.Patented then
+         Register_Routine (T, VP9_Parallel'Access,
+                           "M18-01 VP9 tile columns and loop-filter rows match the serial decode");
+      end if;
       Register_Routine (T, Machine_Load'Access, "M18-03 the load of other programs is told from that of a benchmark");
       Register_Routine (T, VP8_Parallel'Access, "M18-01 VP8 row wavefront matches the serial decode");
       Register_Routine (T, Limited_Work'Access,

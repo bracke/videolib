@@ -5,7 +5,7 @@ counterpart of [imagelib](https://github.com/bracke/imagelib): bounded, with exp
 and diagnostics. It holds no C, uses no platform decoder but Vulkan when asked, and starts no other program; what its
 dependencies bring is in [DEPENDENCIES.md](docs/DEPENDENCIES.md).
 
-**Status: 0.1.0-dev (milestones M0–M18, M22–M36 of
+**Status: 0.1.0-dev (milestones M0–M18, M22–M40 of
 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).**
 What is verified today is exactly what [docs/FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md) lists, and that list
 is checked against `Videolib.Capabilities` by the quality gate: YUV4MPEG2 with raw video; AVI with raw video,
@@ -13,7 +13,10 @@ Motion JPEG, FFV1, AVC (H.264), MPEG-1, MPEG-2, MPEG-4 Part 2 (Xvid, DivX), H.26
 with VP8 and VP9; MP4 with Motion JPEG, FFV1, VP8, VP9, AVC, MPEG-1, MPEG-2, MPEG-4 Part 2 and H.263 (also 3GP); QuickTime with raw RGB and AVI's other codecs; MPEG transport and
 program streams (`.ts`, `.m2ts`, `.mpg`, `.vob`) and bare picture files with AVC, MPEG-1, MPEG-2 and MPEG-4 Part 2; Ogg with Theora and VP8; Flash video with Sorenson H.263, H.264, VP6, Screen Video, VP8 and VP9; Windows Media files (`.wmv`, `.asf`) with Windows Media Video 7, 8 and 9 (VC-1), Microsoft MPEG-4 and other codecs, and VC-1 in AVI, Matroska, MP4, MPEG streams, RCV and bare files; MXF with ProRes, DNxHD, DNxHR, MPEG-2, AVC, VC-1, FFV1 and uncompressed pictures, and ProRes, DNxHD and DNxHR in QuickTime, MP4 and Matroska. Audio tracks
 (PCM, A-law, mu-law, ADPCM, FLAC, ALAC, TTA, WavPack, Vorbis, Opus, Speex, AMR, AAC (LC, Main, SSR, LTP, HE-AAC, HE-AAC v2 and xHE-AAC), Windows Media Audio (1, 2, Pro, Lossless, Voice), Nellymoser, AC-3, E-AC-3, DTS and DTS-HD (Master Audio, High Resolution, Express), Dolby TrueHD, MLP, MP3, MP2, MP1) are decoded too, and there are RGBA rendering, frame-exact seeking and stepping,
-thumbnails, headless playback, subtitles and fragmented MP4. Read the patent notes below before you ship AVC, VC-1, AAC, AC-3 or DTS.
+thumbnails, headless playback, subtitles and fragmented MP4.
+
+**This describes a build with every format.** The default build leaves out those that patents may cover, among them H.264, VP9, AAC and Opus:
+see [below](#formats-that-patents-may-cover).
 HEVC and AV1 are not decoded yet; [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
 ## What it does now
@@ -144,16 +147,28 @@ end Show;
 [docs/QUICKSTART.md](docs/QUICKSTART.md) walks through the API; `examples/src/inspect_video.adb` is a
 complete headless program (`alr --chdir=examples build && examples/bin/inspect_video FILE`).
 
-## AVC (H.264), AAC, AC-3 and DTS
+## Formats that patents may cover
 
-The MIT licence covers the code of the AVC decoder and encoder and of the AAC, AC-3 and DTS decoders, but **no patent licence** comes with them. Read
-[docs/CODEC_REVIEW.md](docs/CODEC_REVIEW.md) before you ship them. AAC, AC-3 and DTS have no build option. To leave the
-AVC decoder and encoder out, set the option in the `alire.toml` of your crate:
+These formats are **left out of the default build**, because patents on them are, or may be, in force:
+
+- pictures: H.264 (AVC), VP9, VC-1 (Windows Media Video 9), ProRes, DNxHD and DNxHR, and coding pictures on the graphics card;
+- sound: AAC in every form, Opus, DTS-HD and DTS Express, Dolby TrueHD, AMR-WB and Windows Media Audio Pro, Lossless and Voice.
+
+**Most MP4 and WebM files of today therefore do not open in the default build**: they are recognised and refused with the reason. A
+file whose sound alone needs one of these formats plays without it. To build with them, set the variable in the `alire.toml` of your
+program (not of videolib); audiolib reads the same one:
 
 ```toml
 [gpr-set-externals]
-VIDEOLIB_AVC = "disabled"
+MEDIA_PATENTED_FORMATS = "enabled"
 ```
+
+or for one build: `alr build -- -XMEDIA_PATENTED_FORMATS=enabled`.
+An environment variable of that name does the same for everything that is built on a computer. `Videolib.Capabilities.Patented_Formats` tells a program which build it
+has; the lists of file types, the encoders and the conversions follow it.
+
+The MIT licence covers the code, but **no patent licence** comes with videolib in either build. Read
+[docs/CODEC_REVIEW.md](docs/CODEC_REVIEW.md) before you ship programs that decode or encode compressed formats.
 
 ## Building and checking
 

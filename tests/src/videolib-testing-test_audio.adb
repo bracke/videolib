@@ -24,6 +24,7 @@ with Videolib.Readers;
 with Videolib.Seeking;
 with Videolib.Timestamps;
 with Videolib.Tracks;
+with Videolib.Testing.Build_Options;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
 with Videolib_Fixtures.ASF;
@@ -57,6 +58,10 @@ package body Videolib.Testing.Test_Audio is
    package Desc renames Audiolib.Descriptions;
    package Audio renames Videolib_Fixtures.Audio_Interop;
    package MKV renames Videolib_Fixtures.Matroska;
+
+   --  Whether this build decodes the sound of a sample.
+   function Here (Item : Audio.Case_Info) return Boolean is
+     (Build_Options.Patented or else not Audio.Is_Patented (Item));
 
    use type Audio.Oracle_Kind;
    use type Audio.Container;
@@ -342,7 +347,7 @@ package body Videolib.Testing.Test_Audio is
    procedure Samples_Decode (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
    begin
-      for Item of Audio.Cases loop
+      for Item of Audio.Cases when Here (Item) loop
          declare
             Tag    : constant String := Item.Name.all;
             Data   : Bytes_Access;
@@ -468,7 +473,7 @@ package body Videolib.Testing.Test_Audio is
    procedure Wave_Formats (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
    begin
-      for Item of Audio.Cases loop
+      for Item of Audio.Cases when Here (Item) loop
          if Item.Box = Audio.AVI_File then
             declare
                Tag    : constant String := Item.Name.all & " in Matroska";
@@ -972,7 +977,7 @@ package body Videolib.Testing.Test_Audio is
    procedure Playback_Samples (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
    begin
-      for Item of Audio.Cases loop
+      for Item of Audio.Cases when Here (Item) loop
          for Mode in PB.Execution_Mode loop
             declare
                Tag    : constant String := Item.Name.all & " " & Mode'Image;
@@ -1151,7 +1156,7 @@ package body Videolib.Testing.Test_Audio is
    procedure Playback_Seek (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
    begin
-      for Item of Audio.Cases loop
+      for Item of Audio.Cases when Here (Item) loop
          for Mode in PB.Execution_Mode loop
             declare
                Tag    : constant String := Item.Name.all & " " & Mode'Image;
@@ -1449,13 +1454,15 @@ package body Videolib.Testing.Test_Audio is
          end loop;
       end Verify;
    begin
-      Verify ("A_AAC", [16#0A#, 16#10#], 360);
-      Verify ("A_AAC", [16#22#, 16#10#], 128);
-      Verify ("A_AAC", [16#12#, 16#10#], 0);
-      Verify ("A_AAC/MPEG2/MAIN", [1 => 0], 360);
-      Verify ("A_AAC/MPEG4/LTP", [1 => 0], 128);
-      Verify ("A_AAC", [16#1A#, 16#10#], 2);
-      Verify ("A_AAC/MPEG4/SSR", [1 => 0], 2);
+      if Build_Options.Patented then
+         Verify ("A_AAC", [16#0A#, 16#10#], 360);
+         Verify ("A_AAC", [16#22#, 16#10#], 128);
+         Verify ("A_AAC", [16#12#, 16#10#], 0);
+         Verify ("A_AAC/MPEG2/MAIN", [1 => 0], 360);
+         Verify ("A_AAC/MPEG4/LTP", [1 => 0], 128);
+         Verify ("A_AAC", [16#1A#, 16#10#], 2);
+         Verify ("A_AAC/MPEG4/SSR", [1 => 0], 2);
+      end if;
       Verify ("A_MS/ACM", [16#57#, 0, 1, 0, 16#40#, 16#1F#, 0, 0, 0, 0, 0, 0, 1, 0, 16, 0, 0, 0], 100);
    end Long_Lead_In;
 
@@ -1584,8 +1591,11 @@ package body Videolib.Testing.Test_Audio is
       end return;
    end Scene_Units;
 
+   --  What the lengths of frames are counted at.
+   function Clock_Of (Rate : Positive) return Positive is (if Rate = 44_100 then 44_100 else 48_000);
+
    --  Data's frames as the second track of a file, beside pictures that last as long. Core is the length of a
-   --  frame in samples at 48 kHz.
+   --  frame in samples, counted at 48 or 44.1 kHz.
    function Wrapped
      (Data : Byte_Array; Frames : Piece_Vectors.Vector; Core : Positive; Rate, Channels : Positive; Into : Wrapper;
       Codec : Codec_Id)
@@ -1641,11 +1651,12 @@ package body Videolib.Testing.Test_Audio is
          Next   : Natural := 0;
       begin
          for K in 0 .. Sounds - 1 loop
-            while Next * Picture <= K * Core / 48 loop
+            while Next * Picture <= K * Core * 1_000 / Clock_Of (Rate) loop
                Blocks := Blocks & Simple (1, Next * Picture, Raw_Picture (0));
                Next := Next + 1;
             end loop;
-            Blocks := Blocks & Simple (2, (K * Core + 24) / 48, From (Sound (K + 1)));
+            Blocks := Blocks & Simple
+                (2, (K * Core * 1_000 + Clock_Of (Rate) / 2) / Clock_Of (Rate), From (Sound (K + 1)));
          end loop;
          return Videolib_Fixtures.To_Array
            (Wrap ("matroska",
@@ -1790,7 +1801,8 @@ package body Videolib.Testing.Test_Audio is
          Core   : Positive;
       begin
          Read_Bare (Data (Frames.First_Element.First .. Frames.Last_Element.Last), Want);
-         Core := Frame_Total (Want) / Natural (Frames.Length) * 48_000 / Positive (Want.Format.Sample_Rate);
+         Core := Frame_Total (Want) / Natural (Frames.Length)
+           * Clock_Of (Positive (Want.Format.Sample_Rate)) / Positive (Want.Format.Sample_Rate);
          for Into in Wrapper loop
             --  MLP is found in Matroska alone, TrueHD never in AVI and QuickTime.
             if Codec = MLP then
@@ -1823,13 +1835,18 @@ package body Videolib.Testing.Test_Audio is
       end One;
    begin
       Published;
-      for F of External.DTS_Files loop
+      --  Without DTS-HD a stream that has no core cannot be decoded.
+      for F of External.DTS_Files
+        when Build_Options.Patented or else F.Name.all /= "xll_51_24_48_none.dtshd"
+      loop
          One (F.Name.all, DTS);
       end loop;
       for F of External.DTS_HD_Files loop
          One (F.Name.all, DTS);
       end loop;
-      One (TrueHD_File, TrueHD);
+      if Build_Options.Patented then
+         One (TrueHD_File, TrueHD);
+      end if;
       One (MLP_File, MLP);
    end HD_In_Containers;
 
@@ -1847,7 +1864,8 @@ package body Videolib.Testing.Test_Audio is
          Rate := Positive (Want.Format.Sample_Rate);
          for Into in Wrapper loop
             for Mode in PB.Execution_Mode loop
-               exit when Codec = TrueHD and then Into in In_MOV | In_AVI;
+               exit when (Codec = TrueHD and then Into in In_MOV | In_AVI)
+                 or else (Codec = MLP and then Into > In_Matroska);
                declare
                   Data   : constant Byte_Array :=
                     Wrapped (File.all, Frames, (if Codec = DTS then 512 else 40), Rate, Positive (Want.Format.Channels),
@@ -1913,7 +1931,11 @@ package body Videolib.Testing.Test_Audio is
    begin
       Published;
       One (External_Path & External.DTS_HD_Files (External.DTS_HD_Files'First).Name.all, DTS);
-      One (MLP_Path & TrueHD_File, TrueHD);
+      if Build_Options.Patented then
+         One (MLP_Path & TrueHD_File, TrueHD);
+      else
+         One (MLP_Path & MLP_File, MLP);
+      end if;
    end HD_Seeks;
 
    ------------------------------------------------------------------------------------------------------------
@@ -1967,45 +1989,56 @@ package body Videolib.Testing.Test_Audio is
          AVI_Track.Codec_Private.Replace_Element (0, 16#75#);
          Check (Videolib.Audio.Decodable (AVI_Track) = Unsupported_Codec, "an unknown format tag is refused");
       end;
-      --  AAC needs its configuration, which says the profile.
-      Check (Videolib.Audio.Decodable (Audio_Of ("A_AAC", AAC)) = Malformed, "A_AAC without a configuration");
-      Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", AAC)) = Malformed, "mp4a without an esds");
-      declare
-         --  Version and flags; ES descriptor with a dependency, a URL of 1 byte and an OCR stream; decoder
-         --  configuration (MPEG-4 audio); AudioSpecificConfig: AAC-LC, 44.1 kHz, stereo.
-         Esds : constant Byte_Array (1 .. 35) :=
-           [0, 0, 0, 0, 3, 16#80#, 28, 0, 1, 16#E0#, 0, 2, 1, 16#61#, 0, 3, 4, 17, 16#40#, 16#15#, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 5, 2, 16#12#, 16#10#];
+      if Build_Options.Patented then
+         --  AAC needs its configuration, which says the profile.
+         Check (Videolib.Audio.Decodable (Audio_Of ("A_AAC", AAC)) = Malformed, "A_AAC without a configuration");
+         Check (Videolib.Audio.Decodable (Audio_Of ("mp4a", AAC)) = Malformed, "mp4a without an esds");
+         declare
+            --  Version and flags; ES descriptor with a dependency, a URL of 1 byte and an OCR stream; decoder
+            --  configuration (MPEG-4 audio); AudioSpecificConfig: AAC-LC, 44.1 kHz, stereo.
+            Esds : constant Byte_Array (1 .. 35) :=
+              [0, 0, 0, 0, 3, 16#80#, 28, 0, 1, 16#E0#, 0, 2, 1, 16#61#, 0, 3, 4, 17, 16#40#, 16#15#, 0, 0, 0, 0, 0, 0,
+               0, 0, 0, 0, 0, 5, 2, 16#12#, 16#10#];
 
-         function With_Esds (Data : Byte_Array) return Videolib.Tracks.Track_Info is
+            function With_Esds (Data : Byte_Array) return Videolib.Tracks.Track_Info is
+            begin
+               return Result : Videolib.Tracks.Track_Info := Audio_Of ("mp4a", AAC) do
+                  for B of Data loop
+                     Result.Codec_Private.Append (B);
+                  end loop;
+               end return;
+            end With_Esds;
+
+            Changed : Byte_Array := Esds;
          begin
-            return Result : Videolib.Tracks.Track_Info := Audio_Of ("mp4a", AAC) do
-               for B of Data loop
-                  Result.Codec_Private.Append (B);
-               end loop;
-            end return;
-         end With_Esds;
-
-         Changed : Byte_Array := Esds;
-      begin
-         Check (Videolib.Audio.Decodable (With_Esds (Esds)) = Ok, "an esds with every optional field");
-         for Last in Esds'First - 1 .. Esds'Last - 1 loop
-            Check (Videolib.Audio.Decodable (With_Esds (Esds (Esds'First .. Last))) = Malformed,
-                   "an esds cut after" & Last'Image);
+            Check (Videolib.Audio.Decodable (With_Esds (Esds)) = Ok, "an esds with every optional field");
+            for Last in Esds'First - 1 .. Esds'Last - 1 loop
+               Check (Videolib.Audio.Decodable (With_Esds (Esds (Esds'First .. Last))) = Malformed,
+                      "an esds cut after" & Last'Image);
+            end loop;
+            Changed (Changed'Last - 1) := 16#0A#;  --  object type 1, AAC Main
+            Check (Videolib.Audio.Decodable (With_Esds (Changed)) = Ok, "AAC Main");
+            Changed (Changed'Last - 1) := 16#22#;  --  object type 4, AAC LTP
+            Check (Videolib.Audio.Decodable (With_Esds (Changed)) = Ok, "AAC LTP");
+            Changed (Changed'Last - 1) := 16#1A#;  --  object type 3, AAC SSR
+            Check (Videolib.Audio.Decodable (With_Esds (Changed)) = Ok, "AAC SSR");
+            Changed (Changed'Last - 1) := 16#32#;  --  object type 6, AAC Scalable
+            Check (Videolib.Audio.Decodable (With_Esds (Changed)) in Unsupported_Codec | Unsupported_Profile
+                                                                     | Unsupported_Feature, "AAC Scalable is refused");
+         end;
+         Check (Videolib.Audio.Decodable (Audio_Of ("Opus", Opus)) = Malformed, "Opus in MP4 without a dOps");
+         --  An Opus track without its identification header is damaged.
+         Check (Videolib.Audio.Decodable (Audio_Of ("A_OPUS", Opus)) = Malformed, "A_OPUS without OpusHead");
+      else
+         for Codec in Codec_Id range PCM_Audio .. Other_Audio loop
+            Check (not Caps.Is_Patented_Format (Codec)
+                   or else Videolib.Audio.Decodable (Audio_Of ("", Codec)) = Unsupported_Codec,
+                   Codec'Image & " is refused");
          end loop;
-         Changed (Changed'Last - 1) := 16#0A#;  --  object type 1, AAC Main
-         Check (Videolib.Audio.Decodable (With_Esds (Changed)) = Ok, "AAC Main");
-         Changed (Changed'Last - 1) := 16#22#;  --  object type 4, AAC LTP
-         Check (Videolib.Audio.Decodable (With_Esds (Changed)) = Ok, "AAC LTP");
-         Changed (Changed'Last - 1) := 16#1A#;  --  object type 3, AAC SSR
-         Check (Videolib.Audio.Decodable (With_Esds (Changed)) = Ok, "AAC SSR");
-         Changed (Changed'Last - 1) := 16#32#;  --  object type 6, AAC Scalable
-         Check (Videolib.Audio.Decodable (With_Esds (Changed)) in Unsupported_Codec | Unsupported_Profile
-                                                                  | Unsupported_Feature, "AAC Scalable is refused");
-      end;
+      end if;
       Check (Videolib.Audio.Decodable (Audio_Of ("A_ALAC", ALAC)) = Malformed, "ALAC without its cookie");
       Check (Videolib.Audio.Decodable (Audio_Of ("alac", ALAC)) = Malformed, "ALAC in MP4 without its cookie");
-      --  AC-3 needs no configuration when the container gives the rate and the channels; Opus in MP4 needs its dOps.
+      --  AC-3 needs no configuration when the container gives the rate and the channels.
       Check (Videolib.Audio.Decodable (Audio_Of ("A_AC3", AC3)) = Ok, "A_AC3 without a configuration");
       Check (Videolib.Audio.Decodable (Audio_Of ("ec-3", EAC3)) = Ok, "ec-3 without a dec3");
       Check (Videolib.Audio.Decodable (Audio_Of ("A_DTS", DTS)) = Ok, "A_DTS without a first frame");
@@ -2015,10 +2048,7 @@ package body Videolib.Testing.Test_Audio is
       Check (Videolib.Audio.Decodable (Audio_Of ("dtse", DTS)) = Ok
              and then Videolib.Audio.Decodable (Audio_Of ("A_DTS/EXPRESS", DTS)) = Ok,
              "DTS Express without a first frame");
-      Check (Videolib.Audio.Decodable (Audio_Of ("Opus", Opus)) = Malformed, "Opus in MP4 without a dOps");
       Check (Videolib.Audio.Decodable (Audio_Of ("", Other_Audio)) = Unsupported_Codec, "no identifier");
-      --  An Opus track without its identification header is damaged.
-      Check (Videolib.Audio.Decodable (Audio_Of ("A_OPUS", Opus)) = Malformed, "A_OPUS without OpusHead");
       Check (Videolib.Audio.Identifier (Audio_Of ("wFormatTag 1", PCM_Audio)) = "A_MS/ACM", "AVI identifier");
       Check (Videolib.Audio.Identifier (Audio_Of ("raw ", PCM_Audio)) = "raw ", "a four-character code keeps spaces");
       --  The first frame, and not the sample entry, says how many channels DTS in MP4 has.
@@ -2054,7 +2084,8 @@ package body Videolib.Testing.Test_Audio is
       for Kind in Container_Kind loop
          for Codec in Codec_Id range PCM_Audio .. Other_Audio loop
             Check ((Caps.Binding_Support (Kind, Codec) = Caps.Verified)
-                   = ((for some Item of Audio.Cases =>
+                   = ((Build_Options.Patented or else not Caps.Is_Patented_Format (Codec))
+                      and then ((for some Item of Audio.Cases =>
                          Kind_Of (Item.Box) = Kind and then Codec_Of (Item.Audio) = Codec)
                       or else (Kind in Matroska | MPEG_TS | MPEG_PS and then Codec = MP1)
                       --  Made of a published stream in HD_In_Containers.
@@ -2062,7 +2093,7 @@ package body Videolib.Testing.Test_Audio is
                       --  Published files, in Windows_Sound.
                       or else (Kind = ASF and then Codec in WMA_Pro | WMA_Lossless | WMA_Voice)
                       --  In Test_MXF.
-                      or else (Kind = MXF and then Codec = PCM_Audio)),
+                      or else (Kind = MXF and then Codec = PCM_Audio))),
                    Kind'Image & "/" & Codec'Image & ": advertised exactly when a sample verifies it");
          end loop;
       end loop;
@@ -2164,13 +2195,68 @@ package body Videolib.Testing.Test_Audio is
       use type Videolib.Audio.Channel_Output;
    begin
       Check (D.Output = Videolib.Audio.As_Coded, "all channels unless asked");
-      for Item of Audio.Cases loop
+      for Item of Audio.Cases when Here (Item) loop
          if Item.Channels = 6 or else (Item.Channels <= 2 and then Plain < 4) then
             One (Item);
          end if;
       end loop;
-      Check (Surround >= 12 and then Plain = 4, "samples with six channels:" & Surround'Image);
+      Check (Surround >= (if Build_Options.Patented then 12 else 10) and then Plain = 4,
+             "samples with six channels:" & Surround'Image);
    end Channel_Outputs;
+
+   --  M22-02: a file whose sound cannot be decoded plays its pictures; one whose pictures cannot be decoded is refused.
+   procedure Sound_Without_Decoder (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Data   : Byte_Array := Videolib_Fixtures.To_Array (Videolib_Fixtures.Matroska_Set.WebM_VP8_Opus.File);
+      Status : Status_Code;
+      Seen   : Natural := 0;
+   begin
+      for Mode in PB.Execution_Mode loop
+         declare
+            S : PB.Session;
+            C : aliased PB.Manual_Clock;
+            F : Videolib.Frames.Frame;
+         begin
+            PB.Open_Memory (S, Data, Status, (PB.Default_Options with delta Mode => Mode), Time => C'Unchecked_Access);
+            Check_Status (Status, Ok, Mode'Image & ": VP8 with Opus opens");
+            PB.Play (S, Status);
+            Check_Status (Status, Ok, Mode'Image & ": and plays");
+            Seen := 0;
+            for Tries in 1 .. 5_000 loop
+               PB.Poll (S, F, Status);
+               exit when Status not in Ok | Would_Block;
+               if Status = Ok then
+                  Seen := Seen + 1;
+               else
+                  C.Advance (Ms);
+                  delay 0.000_1;
+               end if;
+            end loop;
+            Check_Status (Status, End_Of_Stream, Mode'Image & ": to its end");
+            Check (Seen > 0, Mode'Image & ": with pictures");
+            PB.Close (S);
+         end;
+      end loop;
+
+      if Build_Options.Patented then
+         return;
+      end if;
+      --  The same file, its pictures said to be VP9.
+      Seen := 0;
+      for P in Data'First .. Data'Last - 4 loop
+         if Data (P .. P + 4) = [16#56#, 16#5F#, 16#56#, 16#50#, 16#38#] then
+            Data (P + 4) := 16#39#;
+            Seen := Seen + 1;
+         end if;
+      end loop;
+      Check (Seen = 1, "one CodecID changed");
+      declare
+         S : PB.Session;
+      begin
+         PB.Open_Memory (S, Data, Status);
+         Check_Status (Status, Unsupported_Codec, "VP9 is refused");
+      end;
+   end Sound_Without_Decoder;
 
    --  M32-03: a session gives the channels its options ask for.
    procedure Session_Outputs (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -2464,8 +2550,12 @@ package body Videolib.Testing.Test_Audio is
                         "M32-03 surround sound is put in mask order and mixed down with the gains of ITU-R BS.775");
       Register_Routine (T, Long_Lead_In'Access,
                         "M22-03 seeks give AAC with prediction the packets its decoder needs");
-      Register_Routine (T, Windows_Sound'Access,
-                        "M29-02 Windows Media Audio Pro, Lossless and Voice beside pictures in ASF files");
+      if Build_Options.Patented then
+         Register_Routine (T, Windows_Sound'Access,
+                           "M29-02 Windows Media Audio Pro, Lossless and Voice beside pictures in ASF files");
+      end if;
+      Register_Routine (T, Sound_Without_Decoder'Access,
+                        "M22-02 M40-02 a file whose sound cannot be decoded plays its pictures");
       Register_Routine (T, Refusals'Access,
                         "M22-04 unsupported tracks are refused and the capability table matches the samples");
    end Register_Tests;

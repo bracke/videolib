@@ -68,7 +68,7 @@ cryptolib = { path = "../cryptolib" }
 [gpr-externals]
 VIDEOLIB_LIBRARY_KIND = ["static", "static-pic", "relocatable"]
 VIDEOLIB_BUILD_MODE = ["validation", "release", "coverage"]
-VIDEOLIB_AVC = ["enabled", "disabled"]
+MEDIA_PATENTED_FORMATS = ["disabled", "enabled"]
 VIDEOLIB_VULKAN = ["enabled", "disabled"]
 
 [build-profiles]

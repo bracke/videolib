@@ -46,8 +46,9 @@ package Videolib.Converting is
    type Sound_Treatment is (Copy_Or_Encode, Encode_Sound, Copy_Sound, No_Sound);
 
    --  The settings for pictures unless others are given. Unknown_Codec stands for the usual codec of the container:
-   --  H.264 for MP4, QuickTime, Matroska, MPEG-TS and AVI (in a build without it VP9, for QuickTime and AVI Motion
-   --  JPEG), VP9 for WebM and IVF, raw video for Y4M, GIF for GIF.
+   --  H.264 for MP4, QuickTime, Matroska, MPEG-TS and AVI, VP9 for WebM and IVF, raw video for Y4M, GIF for GIF. In a
+   --  build without H.264 and VP9 (Capabilities.Patented_Formats): VP8 for MP4, Matroska, WebM and IVF, Motion JPEG for
+   --  QuickTime and AVI, and none for MPEG-TS, for which another must be named.
    --  @return The settings, with a quality of 75, and alpha left out where the codec has none.
    function Usual_Pictures return Videolib.Encoders.Encoder_Settings is
      ((Codec => Unknown_Codec, Quality => 75, Drop_Alpha => True, others => <>));
@@ -62,7 +63,8 @@ package Videolib.Converting is
    --  encoders make progressive ones. Restore_Film belongs before the deinterlacer: after it no film is seen.
    --  @field Sound What to do with the sound.
    --  @field Sound_Codec AAC, Opus, Vorbis, FLAC, ALAC or PCM_Audio; Unknown_Codec for the first of the usual ones that
-   --  can hold the sound: AAC for MP4, QuickTime, MPEG-TS and AVI, Opus for Matroska and WebM.
+   --  can hold the sound: AAC for MP4, QuickTime, MPEG-TS and AVI, Opus for Matroska and WebM; in a build without them
+   --  FLAC for MP4, ALAC for QuickTime, PCM for AVI, Vorbis for Matroska and WebM.
    --  @field Sound_Bit_Rate Bits per second of a track of AAC, Opus or Vorbis; 0 for the usual rate.
    --  @field Sound_Effort How much time to spend on sound.
    --  @field Channels Whether sound is mixed down to stereo or mono. As_Coded and Mask_Order keep all channels.

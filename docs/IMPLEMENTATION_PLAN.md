@@ -97,6 +97,7 @@ A definitive conformance corpus and authorized access to necessary specification
 - M17–M19: compatibility, optimization and quality closure; first broad public release candidate (0.1.0). All required profiles below and all release evidence must pass. If distribution rights or conformance cannot be established, the release is blocked; owner approval is required to reduce the promised scope.
 - M20–M21: separately versioned HEVC and AV1 extensions; not blockers for 0.1.0.
 - M14 and M23–M39: extensions after 0.1.0 by owner decision 2026-12-28 (§9, after M22).
+- M40: the formats that patents may cover leave the default build, by owner decision 2027-01-01. Wherever this plan requires one of them, it means a build that has them.
 
 ### 3.2 Required container coverage by M19
 
@@ -593,7 +594,7 @@ Acceptance:
 
 ### M13 — AVC/H.264 (major codec milestone)
 
-> Owner decision 2026-12-27: implemented and in the default build; `VIDEOLIB_AVC=disabled` leaves it out (docs/CODEC_REVIEW.md).
+> Owner decision 2026-12-27: implemented. Owner decision 2027-01-01: only in builds with `MEDIA_PATENTED_FORMATS=enabled` (M40).
 > The same day the owner extended the subset below to interlaced coding and 10 bits; gray and 4:2:2 video came with it
 > (docs/SPECIFICATION.md). Where a task or acceptance text says progressive 8-bit 4:2:0, or rejects interlaced coding,
 > slice groups, slice order, redundant slices or SP slices, M13-08 to M13-10 take precedence.
@@ -1023,9 +1024,20 @@ Acceptance:
 - M39-02: the ITU-T conformance streams of the scalable profiles exact at every layer.
 - M39-03: seeks, damaged and missing layers, limits, fuzz.
 
+### M40 — Formats that patents may cover
+
+**Depends:** M13, M15, M22, M29, M30, M32, M33, M37–M39; audiolib's M27. **Entry:** videolib.gpr, src/patented, src/patented_off.
+
+Tasks: H.264 with its views and layers, VP9, VC-1, ProRes, DNxHD and DNxHR, AAC in every form, Opus, DTS-HD and DTS Express, Dolby TrueHD, AMR wideband, Windows Media Audio Pro, Lossless and Voice, and coding pictures on the graphics card are part of the library only when it is built with `MEDIA_PATENTED_FORMATS=enabled`; the default is `disabled` (owner decision 2027-01-01). Their code is in `src/patented`; `src/patented_off` holds packages of the same names that refuse. audiolib reads the same variable.
+
+Acceptance:
+- M40-01: both builds compile without warnings and pass their tests. Without the formats, media whose pictures need them are recognised and refused.
+- M40-02: without them a file whose sound alone needs one plays its pictures; `Capabilities`, the lists of file types and the encoders tell what the build has.
+- M40-03: conversions choose codecs that the build has, and a container without one is refused.
+
 ## 10. Dependency graph and integration acceptance
 
-M0 -> M1 -> M2 -> M3; M4, M5 and M8 can develop after M3; M6 depends on metadata/index infrastructure from M4; M7 on M6 common time/index; M9 requires M4–M8, M10 requires M9. M11/M12/M13 may be independently developed after their stated dependencies; M15 depends on M12, M16 on playback/containers. M17 joins M11–M13, M15 and M16; M18 -> M19; M22 follows M16 and M17 (with audiolib) and precedes M19. M20 and M21 follow M19 independently, and so do M14 and M23 to M39, whose own dependencies are listed with them.
+M0 -> M1 -> M2 -> M3; M4, M5 and M8 can develop after M3; M6 depends on metadata/index infrastructure from M4; M7 on M6 common time/index; M9 requires M4–M8, M10 requires M9. M11/M12/M13 may be independently developed after their stated dependencies; M15 depends on M12, M16 on playback/containers. M17 joins M11–M13, M15 and M16; M18 -> M19; M22 follows M16 and M17 (with audiolib) and precedes M19. M20 and M21 follow M19 independently, and so do M14 and M23 to M40, whose own dependencies are listed with them.
 
 Consumer contract examples (pseudocode; public smoke shall replace these with actual compiling Ada examples):
 

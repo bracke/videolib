@@ -1,4 +1,4 @@
-with Videolib.Internal.AVC_Flag;
+with Videolib.Internal.Build_Options;
 with Videolib.Internal.Vulkan.Devices;
 
 package body Videolib.Cards is
@@ -22,9 +22,9 @@ package body Videolib.Cards is
          Answer.Found := True;
          Answer.Name := Card.Name;
          Answer.Driver := Card.Driver;
-         Answer.Decodes_AVC := Card.Codecs (Devices.H264) and then Videolib.Internal.AVC_Flag.Enabled;
-         Answer.Decodes_VP9 := Card.Codecs (Devices.VP9);
-         Answer.Encodes_AVC := Card.Encodes and then Videolib.Internal.AVC_Flag.Enabled;
+         Answer.Decodes_AVC := Card.Codecs (Devices.H264) and then Videolib.Internal.Build_Options.Patented_Formats;
+         Answer.Decodes_VP9 := Card.Codecs (Devices.VP9) and then Videolib.Internal.Build_Options.Patented_Formats;
+         Answer.Encodes_AVC := Card.Encodes and then Videolib.Internal.Build_Options.Patented_Formats;
          Answer.Renders := Card.Paints;
          Answer.Shares_Images := Card.Paints and then Card.Shares;
          Devices.Release (Card);

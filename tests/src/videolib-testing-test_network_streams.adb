@@ -57,7 +57,10 @@ package body Videolib.Testing.Test_Network_Streams is
       Serve (Server, "dash_webm");
       Got := Of_Stream (Server.Address ("/dash_webm/index.mpd"), Low_Only);
       Wanted := Of_File ("dash_webm/low.webm");
-      Assert (Natural (Got.Sound.Length) = 401 and then Got.Loudness > 0.05, "all sound:" & Got.Sound.Length'Image);
+      --  Its sound is Opus.
+      Assert ((if Build_Options.Patented then Natural (Got.Sound.Length) = 401 and then Got.Loudness > 0.05
+               else Got.Sound.Is_Empty),
+              "all sound:" & Got.Sound.Length'Image);
       Wanted.Sound := Got.Sound;
       Wanted.Loudness := Got.Loudness;
       Compare (Got, Wanted, "DASH with WebM");
@@ -433,7 +436,7 @@ package body Videolib.Testing.Test_Network_Streams is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine (T, Same_As_WebM'Access, "M34-01 DASH with WebM gives the pictures and sound of the files");
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;   --  the streams served are H.264
       end if;
       Register_Routine (T, Same_As_Files'Access, "M34-01 HLS and DASH give the pictures and sound of the files");

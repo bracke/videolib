@@ -34,9 +34,9 @@ package Videolib.Formats is
    type Name_List is array (Positive range <>) of Ada.Strings.Unbounded.Unbounded_String;
 
    --  The file name extensions of the video files videolib reads, for file dialogs and file associations. They
-   --  follow Videolib.Capabilities. Extensions of sound or subtitle files in the same containers (mka, m4a,
-   --  mks) are left out. A file with a listed extension may still hold video that is not supported: Probe_File
-   --  tells.
+   --  follow Videolib.Capabilities, and so the formats this build has. Extensions of sound or subtitle files in
+   --  the same containers (mka, m4a, mks) are left out. A file with a listed extension may still hold video that
+   --  is not supported: Probe_File tells.
    --  @return The extensions, lower case without the dot, each once.
    function Supported_Extensions return Name_List;
 

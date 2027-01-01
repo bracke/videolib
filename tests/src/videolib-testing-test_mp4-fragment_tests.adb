@@ -733,7 +733,7 @@ package body Fragment_Tests is
             Check_Status (Final, End_Of_Stream, Label & ": read");
             Compare (Fix, Got, Label);
             Check (Info.Tracks (1).Codec = AVC
-                   and then Info.Tracks (1).Support = (if Build_Options.With_AVC then Ok else Unsupported_Codec),
+                   and then Info.Tracks (1).Support = (if Build_Options.Patented then Ok else Unsupported_Codec),
                    Label & ": AVC");
             for G of Got loop
                if G.Info.Track = 1 then

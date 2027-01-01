@@ -6,8 +6,8 @@ with Videolib.Diagnostics;
 with Videolib.Encoders;
 with Videolib.Frames;
 with Videolib.Internal.Byte_Lists;
-with Videolib.Internal.Codecs.VP9.Encoding;
-with Videolib.Internal.Encoders.AVC_Option;
+with Videolib.Internal.Codecs;
+with Videolib.Internal.Encoders.Patented_Option;
 with Videolib.Internal.Encoders.VP8;
 with Videolib.Internal.Frame_Bridge;
 with Videolib.Internal.Memory_Budget;
@@ -50,7 +50,7 @@ package body Videolib.Testing.Test_Lossy_Encoders is
 
    --  Those that this build writes.
    function Lossy return Codec_Array is
-     (if Can_Encode (AVC) then [AVC, VP8, VP9] else [VP8, VP9]);
+     (if Can_Encode (AVC) then [AVC, VP8, VP9] else [VP8]);
 
    function Pictures_Of (Source : Byte_Array) return Picture_Vectors.Vector is
       Result : Picture_Vectors.Vector;
@@ -278,9 +278,8 @@ package body Videolib.Testing.Test_Lossy_Encoders is
       Like   : constant Videolib.Frames.Frame_Info := Pictures.First_Element.Info;
       Coder  : constant Coders.Encoder_Access :=
         (case Settings.Codec is
-            when AVC    => Coders.AVC_Option.Create,
-            when VP8    => new Coders.VP8.VP8_Encoder,
-            when others => new Videolib.Internal.Codecs.VP9.Encoding.VP9_Encoder);
+            when AVC | VP9 => Coders.Patented_Option.Create (Settings.Codec),
+            when others    => new Coders.VP8.VP8_Encoder);
       Track  : Videolib.Tracks.Track_Info;
       Status : Status_Code;
       Env    : Videolib.Internal.Codecs.Environment :=

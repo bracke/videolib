@@ -241,8 +241,8 @@ package body Videolib.Testing.Test_Interop is
                      end Take;
                   begin
                      Readers.Open_Memory (R, Data.all, Readers.Default_Options, Defaults, S);
-                     if Item.Kind = Interop.AVC_Codec and then not Build_Options.With_AVC then
-                        Check_Status (S, Unsupported_Codec, Item.Name.all & ": refused without the AVC decoder");
+                     if Interop.Is_Patented (Item) and then not Build_Options.Patented then
+                        Check_Status (S, Unsupported_Codec, Item.Name.all & ": refused without its decoder");
                         Index := Interop.Frames;
                      else
                         Check_Status (S, Ok, Item.Name.all & ": open");
@@ -320,7 +320,7 @@ package body Videolib.Testing.Test_Interop is
       Result : Binding_Set := [others => [others => False]];
    begin
       for Item of Videolib_Fixtures.Coded.Cases loop
-         if Item.Kind not in Videolib_Fixtures.Coded.AVC_Group or else Build_Options.With_AVC then
+         if Build_Options.Patented or else not Videolib_Fixtures.Coded.Is_Patented (Item) then
             declare
                Data  : Bytes_Access := Load ("fixtures/coded/" & Item.Name.all);
                R     : Readers.Reader;
@@ -400,7 +400,7 @@ package body Videolib.Testing.Test_Interop is
       pragma Unreferenced (T);
       Coded : constant Binding_Set := Coded_Bindings;
    begin
-      for B of Required loop
+      for B of Required when Build_Options.Patented or else not Caps.Is_Patented_Format (B.Codec) loop
          Check (Caps.Binding_Support (B.Kind, B.Codec) = Caps.Verified,
                 "required binding " & B.Kind'Image & "/" & B.Codec'Image & " verified");
          Check (Independent (B) or else Coded (B.Kind, B.Codec),
@@ -422,15 +422,11 @@ package body Videolib.Testing.Test_Interop is
                          Kind'Image & "/" & Codec'Image & ": listed as generated only but has a sample");
                end;
             end if;
-            --  AVC is claimed only in a build with its decoder.
-            Check (Codec /= AVC
-                   or else Caps.Binding_Support (Kind, Codec) =
-                     (if Kind not in AVI | Matroska | MP4 | QuickTime | MPEG_TS | MPEG_PS | Elementary_Video | FLV | ASF
-                                      | MXF
-                      then (if Kind in Demuxed_Container then Caps.Planned else Caps.Unsupported)
-                      elsif Build_Options.With_AVC then Caps.Verified
-                      else Caps.Optional),
-                   Kind'Image & "/AVC: claimed as this build decodes it");
+            --  Formats with patents are claimed only in a build with them.
+            Check (not Caps.Is_Patented_Format (Codec)
+                   or else (if Build_Options.Patented then Caps.Binding_Support (Kind, Codec) /= Caps.Optional
+                            else Caps.Binding_Support (Kind, Codec) /= Caps.Verified),
+                   Kind'Image & "/" & Codec'Image & ": claimed as this build decodes it");
          end loop;
       end loop;
       Check (Caps.Feature_Support (Caps.Fragmented_MP4) = Caps.Verified, "fragmented MP4 verified");

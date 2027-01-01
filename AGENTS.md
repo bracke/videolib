@@ -27,8 +27,8 @@ and `docs/FORMAT_SUPPORT.md` what is verified today.
 
 | Path | Content |
 |---|---|
-| `src/` | library: public packages `Videolib.*`, private implementation `Videolib.Internal.*`; `src/avc/` or, with `VIDEOLIB_AVC=disabled`, `src/avc_off/`; `src/vulkan/` or, with `VIDEOLIB_VULKAN=disabled`, `src/vulkan_off/`; `src/network/`: `Videolib.Network.*`, the only code that opens connections |
-| `tests/` | crate `videolib_tests`: AUnit suite; test packages are `Videolib.Testing.*` |
+| `src/` | library: public packages `Videolib.*`, private implementation `Videolib.Internal.*`; `src/patented/` (formats that patents may cover) or, by default (`MEDIA_PATENTED_FORMATS=disabled`), `src/patented_off/`, which refuses them; `src/vulkan/` or, with `VIDEOLIB_VULKAN=disabled`, `src/vulkan_off/`; `src/network/`: `Videolib.Network.*`, the only code that opens connections |
+| `tests/` | crate `videolib_tests`: AUnit suite; test packages are `Videolib.Testing.*`. Built with every format into `bin/`, and with `-XMEDIA_PATENTED_FORMATS=disabled` into `bin/plain/` |
 | `tests/src/shared/` | fixture generators (`Videolib_Fixtures`), shared with the tools |
 | `tests/fixtures/` | `MANIFEST.md`: size, digest and licence of every generated fixture |
 | `tools/` | crate `videolib_tools`: `check_all`, `fetch_vectors`, `generate_fixtures`, `check_fixtures`, `check_support`, `fuzz_video`, `benchmark_video`, `check_coverage` |

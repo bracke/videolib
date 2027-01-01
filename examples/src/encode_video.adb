@@ -22,6 +22,7 @@ with Videolib.Writers;
 --  CODEC is h264, vp8, vp9, raw, ffv1, mjpeg or gif. QUALITY from 1 to 100 is for the first three and mjpeg; instead
 --  of it, h264, vp8 and vp9 take a rate in thousands of bits per second, as 800k. The extension of TARGET names the
 --  container.
+--  A build without the formats that patents may cover (README.md) refuses h264 and vp9.
 --  TARGET appears when it is complete, and one that is there is not replaced.
 procedure Encode_Video is
    use Ada.Command_Line;

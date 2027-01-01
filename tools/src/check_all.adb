@@ -40,10 +40,10 @@ procedure Check_All is
    --  The milestones whose acceptance criteria are implemented and evidenced by named tests or lanes.
    Completed : constant String :=
      "M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M13 M14 M15 M16 M17 M18 M22 M23 M24 M25 M26 M27 M28 M29 M30"
-     & " M31 M32 M33 M34 M35 M36 M37 M38 M39";
+     & " M31 M32 M33 M34 M35 M36 M37 M38 M39 M40";
 
    --  The remaining milestones of the first release (M20 and M21 are post-0.1 tracks; M14 and
-   --  M23 to M39 follow it too, see docs/ROADMAP.md).
+   --  M23 to M40 follow it too, see docs/ROADMAP.md).
    Open_Milestones : constant array (Positive range <>) of Unbounded_String :=
      [1 => A ("M19 release qualification")];
 
@@ -173,6 +173,7 @@ procedure Check_All is
                 [A ("-n"), A ("build"), A ("--"), A ("--relocate-build-tree=" & Tree),
                  A ("--root-dir=" & Ada.Directories.Containing_Directory (Root)),
                  A ("-XLIBRARY_TYPE=" & Kind), A ("-XVIDEOLIB_LIBRARY_KIND=" & Kind),
+                 A ("-XMEDIA_PATENTED_FORMATS=disabled"),
                  A ("-XAUDIOLIB_LIBRARY_KIND=" & Kind), A ("--unchecked-shared-lib-imports"),
                  A ("-cargs:Ada"), A ("-fPIC"), A ("-cargs:C"), A ("-fPIC")]);
       --  httpclient is static whatever the kind (docs/DEPENDENCIES.md): hence the last five.
@@ -187,19 +188,21 @@ procedure Check_All is
       end if;
    end Check_Library_Kind;
 
-   --  M13: the build option that leaves the AVC decoder out, in directories of its own. The whole suite runs
-   --  again, so that everything else is checked without it too.
-   procedure Check_AVC_Option is
+   --  M40: the library as it is by default, without the formats that patents may cover. The whole suite runs
+   --  again, so that everything else is checked without them too.
+   procedure Check_Patented_Option is
    begin
-      Alr_Lane ("M13-01 library builds without the AVC decoder (release, static)", Root,
-                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_BUILD_MODE=release"), A ("-XVIDEOLIB_AVC=disabled")]);
-      Alr_Lane ("M13-01 test suite builds without the AVC decoder", Root & "/tests",
-                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_AVC=disabled")]);
+      Alr_Lane ("M40-01 library builds with the patented formats (release, static)", Root,
+                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_BUILD_MODE=release"),
+                 A ("-XMEDIA_PATENTED_FORMATS=enabled")]);
+      Alr_Lane ("M40-01 test suite builds without the patented formats", Root & "/tests",
+                [A ("-n"), A ("build"), A ("--"), A ("-XMEDIA_PATENTED_FORMATS=disabled")]);
       Run_Lanes
-        ([Lane ("M13-01 test suite passes without the AVC decoder", Exe (Root & "/tests/bin/no_avc/videolib_tests"),
-                [1 .. 0 => <>], Stamp => "tests-no-avc")],
+        ([Lane ("M40-01 M40-02 M40-03 test suite passes without the patented formats",
+                Exe (Root & "/tests/bin/plain/videolib_tests"),
+                [1 .. 0 => <>], Stamp => "tests-plain")],
          Print => Test_Print, Dir => Root & "/tests");
-   end Check_AVC_Option;
+   end Check_Patented_Option;
 
    --  M33: the build option that leaves the graphics card out, in directories of its own, with the tests of what it
    --  touches; and the shaders, which must be what their generator writes.
@@ -207,9 +210,10 @@ procedure Check_All is
    begin
       Alr_Lane ("M33-02 library builds without the graphics card (release, static)", Root,
                 [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_BUILD_MODE=release"),
-                 A ("-XVIDEOLIB_VULKAN=disabled")]);
-      Alr_Lane ("M33-02 library builds without the graphics card and the AVC decoder", Root,
-                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_VULKAN=disabled"), A ("-XVIDEOLIB_AVC=disabled")]);
+                 A ("-XVIDEOLIB_VULKAN=disabled"), A ("-XMEDIA_PATENTED_FORMATS=disabled")]);
+      Alr_Lane ("M33-02 library builds without the graphics card, with the patented formats", Root,
+                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_VULKAN=disabled"),
+                 A ("-XMEDIA_PATENTED_FORMATS=enabled")]);
       Alr_Lane ("M33-02 test suite builds without the graphics card", Root & "/tests",
                 [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_VULKAN=disabled")]);
       Run_Lanes
@@ -227,9 +231,11 @@ procedure Check_All is
    procedure Check_Builds is
    begin
       Alr_Lane ("M0-01 library builds (validation, static) with zero warnings", Root,
-                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_BUILD_MODE=validation")]);
+                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_BUILD_MODE=validation"),
+                 A ("-XMEDIA_PATENTED_FORMATS=disabled")]);
       Alr_Lane ("M0-01 library builds (release, static)", Root,
-                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_BUILD_MODE=release")]);
+                [A ("-n"), A ("build"), A ("--"), A ("-XVIDEOLIB_BUILD_MODE=release"),
+                 A ("-XMEDIA_PATENTED_FORMATS=disabled")]);
       Check_Library_Kind ("static-pic");
       Check_Library_Kind ("relocatable");
       Alr_Lane ("M0-01 test suite builds", Root & "/tests", [A ("-n"), A ("build")]);
@@ -241,7 +247,7 @@ procedure Check_All is
         ([Lane ("M0-01 test suite passes (a failure exits nonzero)", Exe (Root & "/tests/bin/videolib_tests"),
                 [1 .. 0 => <>], Stamp => "tests")],
          Print => Test_Print, Dir => Root & "/tests");
-      Check_AVC_Option;
+      Check_Patented_Option;
       Check_Vulkan_Option;
       Alr_Lane ("M0-01 public API smoke crate builds", Root & "/public_api_smoke", [A ("-n"), A ("build")]);
       if Wanted ("M0-01 public API smoke run passes") then

@@ -385,6 +385,10 @@ package body Videolib.Audio is
       if Draining then
          Item.Core.Drain (Samples, Result);
       else
+         if Info.Discontinuity then
+            --  The bits and overlaps that are kept belong to packets that did not come.
+            Item.Core.Reset;
+         end if;
          Item.Core.Decode (Videolib.Packets.Payload (Packet), Samples, Result);
       end if;
       Item.Diags := Item.Core.Diagnostics;

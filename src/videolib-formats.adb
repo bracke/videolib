@@ -424,6 +424,12 @@ package body Videolib.Formats is
       (+"video/x-ms-wmv", ASF), (+"video/x-ms-asf", ASF), (+"video/vc1", Elementary_Video),
       (+"application/mxf", MXF)];
 
+   --  Whether this build decodes what files with an extension or a media type always hold.
+   function Is_Built_In (Name : String) return Boolean is
+     (if Name in "h264" | "264 " | "avc " | "video/h264" then Videolib.Capabilities.Is_Supported (Elementary_Video, AVC)
+      elsif Name in "vc1 " | "video/vc1" then Videolib.Capabilities.Is_Supported (Elementary_Video, VC1)
+      else True);
+
    function Is_Readable (Kind : Container_Kind) return Boolean is
      (Videolib.Capabilities."=" (Videolib.Capabilities.Container_Support (Kind), Videolib.Capabilities.Verified));
 
@@ -451,15 +457,17 @@ package body Videolib.Formats is
    function Is_Supported_Extension (Extension : String) return Boolean is
       Index : constant Natural := Find (Extension);
    begin
-      return Index /= 0 and then Extensions (Index).Video and then Is_Readable (Extensions (Index).Kind);
+      return Index /= 0 and then Extensions (Index).Video and then Is_Readable (Extensions (Index).Kind)
+        and then Is_Built_In (Extensions (Index).Name);
    end Is_Supported_Extension;
 
    function Supported_Extensions return Name_List is
-     ([for E of Extensions when E.Video and then Is_Readable (E.Kind) =>
+     ([for E of Extensions when E.Video and then Is_Readable (E.Kind) and then Is_Built_In (E.Name) =>
          +Ada.Strings.Fixed.Trim (E.Name, Ada.Strings.Right)]);
 
    function Supported_Media_Types return Name_List is
-     ([for M of Media_Types when Is_Readable (M.Kind) => M.Name]);
+     ([for M of Media_Types when Is_Readable (M.Kind) and then Is_Built_In (Ada.Strings.Unbounded.To_String (M.Name)) =>
+         M.Name]);
 
    procedure Probe_File
      (Path   : String;

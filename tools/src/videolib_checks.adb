@@ -157,12 +157,13 @@ package body Videolib_Checks is
       for K in Container_Kind range Container_Kind'Succ (Unknown_Container) .. Container_Kind'Last loop
          Append (T, "| " & Container_Image (K) & " | " & Level_Image (Container_Support (K)) & " |" & LF);
       end loop;
-      Append (T, LF & "### Verified container and codec bindings" & LF & LF & "| Container | Codec | Profile |"
-              & LF & "|---|---|---|" & LF);
+      Append (T, LF & "### Verified container and codec bindings" & LF & LF & "| Container | Codec | Build | Profile |"
+              & LF & "|---|---|---|---|" & LF);
       for K in Demuxed_Container loop
          for C in Codec_Id loop
             if Binding_Support (K, C) = Verified then
-               Append (T, "| " & Container_Image (K) & " | " & Codec_Image (C) & " | " & Verified_Profile (K, C)
+               Append (T, "| " & Container_Image (K) & " | " & Codec_Image (C) & " | "
+                       & (if Is_Patented_Format (C) then "patented" else "every") & " | " & Verified_Profile (K, C)
                        & " |" & LF);
             end if;
          end loop;

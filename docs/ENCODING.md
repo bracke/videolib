@@ -15,13 +15,15 @@ The extension of the target names the container, and the container the codecs un
 |---|---|---|
 | MP4 | H.264 | AAC, Opus, FLAC, ALAC |
 | QuickTime | H.264 | AAC, ALAC, PCM |
-| Matroska | H.264 | Opus, AAC, FLAC, PCM |
+| Matroska | H.264 | Opus, AAC, Vorbis, FLAC, PCM |
 | WebM | VP9 | Opus, Vorbis |
 | MPEG-TS | H.264 | AAC |
 | AVI | H.264 | AAC, PCM |
 | IVF, Y4M, GIF | VP9, raw, GIF | none |
 
-In a build without H.264 it is VP9, for QuickTime and AVI Motion JPEG; an MPEG-TS file then can't be made.
+That is a build with every format. The default build leaves H.264, VP9, AAC and Opus out (`MEDIA_PATENTED_FORMATS`,
+[CODEC_REVIEW.md](CODEC_REVIEW.md)): pictures then become VP8, for QuickTime and AVI Motion JPEG, sound the next codec of the list that
+it has, in Matroska Vorbis, and an MPEG-TS file can't be made.
 
 - Sound and subtitles that the container takes are copied. `Sound => Encode_Sound` encodes all sound, `Channels` mixes it down, and
   pictures can be copied beside it. Tracks that can't be converted are left out and reported, unless they were asked for by number.

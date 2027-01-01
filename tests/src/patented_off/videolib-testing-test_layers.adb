@@ -1,4 +1,4 @@
---  A build without the AVC decoder has nothing to test here.
+--  A build without H.264 has nothing to test here.
 package body Videolib.Testing.Test_Layers is
 
    overriding function Name (T : Test) return AUnit.Message_String is (AUnit.Format ("M39 AVC left out of the build"));

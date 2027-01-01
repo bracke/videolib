@@ -2,6 +2,21 @@
 
 ## 0.1.0-dev (unreleased)
 
+### Formats that patents may cover are left out by default
+
+- By owner decision of 2027-01-01 H.264 (3D and scalable included), VP9, VC-1, ProRes, DNxHD and DNxHR, AAC in every form, Opus, DTS-HD
+  and DTS Express, Dolby TrueHD, AMR-WB, Windows Media Audio Pro, Lossless and Voice, and coding pictures on the graphics card are part of
+  the library only with the new build variable `MEDIA_PATENTED_FORMATS=enabled`; the default is `disabled` (docs/CODEC_REVIEW.md).
+- **This changes what the default build plays:** most MP4 and WebM files of today are refused with `Unsupported_Codec`. A file whose sound
+  alone needs such a format plays without it, and DTS-HD plays with its core.
+- `Videolib.Converting` then makes VP8, for QuickTime and AVI Motion JPEG, with sound that the build can encode; MPEG transport streams
+  need a build with the formats.
+- New: `Capabilities.Patented_Formats` and `Capabilities.Is_Patented_Format`. The lists of file extensions and media types in
+  `Videolib.Formats` leave out `.h264`, `.vc1` and their like when the build cannot play them.
+- The variable replaces `VIDEOLIB_AVC`, which no longer has an effect.
+- Corrected on the way: sound after lost data starts afresh, MPEG-4 headers that change during a stream take effect, and MXF files that
+  name FFV1 by its own label are read with the wrapping they state.
+
 ### Corrections after a review
 
 - **An RTSP password goes only to the host and port that the caller named**, not to a server that the first one redirects to.
@@ -271,7 +286,7 @@
 ### AVC (H.264) decoding
 
 - Progressive 8-bit 4:2:0 AVC of the Constrained Baseline, Main and High profiles in MP4, QuickTime, Matroska and AVI
-  is decoded. No patent licence comes with the decoder; `VIDEOLIB_AVC=disabled` leaves it out
+  is decoded. No patent licence comes with the decoder; `VIDEOLIB_AVC=disabled` leaves it out (now `MEDIA_PATENTED_FORMATS`)
   (docs/CODEC_REVIEW.md).
 - `Capabilities.Support_Level` has the new value `Optional`: implemented and tested, but left out of this build.
 

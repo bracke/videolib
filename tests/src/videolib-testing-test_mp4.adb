@@ -1969,7 +1969,7 @@ package body Videolib.Testing.Test_MP4 is
                   Check (Info.Tracks (1).Codec = AVC and then Ada.Strings.Unbounded.To_String
                            (Info.Tracks (1).Codec_Tag) = Format, Label & ": codec and tag");
                   Check (Info.Tracks (1).Codec_Private = Want, Label & ": avcC bytes kept");
-                  Check (Info.Tracks (1).Support = (if Build_Options.With_AVC then Ok else Unsupported_Codec),
+                  Check (Info.Tracks (1).Support = (if Build_Options.Patented then Ok else Unsupported_Codec),
                          Label & ": AVC is decoded only when built in");
                   Compare (Fix, Got, Label);
                   Check (not Got.Is_Empty and then Got (1).Info.Framing =
@@ -1984,12 +1984,13 @@ package body Videolib.Testing.Test_MP4 is
       end loop;
       Check (Container_Support (MP4) = Verified and then Container_Support (QuickTime) = Verified,
              "MP4 and QuickTime containers verified");
-      Check (Is_Supported (MP4, MJPEG) and then Is_Supported (MP4, VP8) and then Is_Supported (MP4, VP9)
+      Check (Is_Supported (MP4, MJPEG) and then Is_Supported (MP4, VP8)
+             and then Is_Supported (MP4, VP9) = Build_Options.Patented
              and then Is_Supported (MP4, MPEG4_Part2)
              and then Is_Supported (QuickTime, MJPEG) and then Is_Supported (QuickTime, Raw_Video),
              "verified bindings");
-      Check (Is_Supported (MP4, AVC) = Build_Options.With_AVC
-             and then Is_Supported (QuickTime, AVC) = Build_Options.With_AVC, "AVC claimed only when built in");
+      Check (Is_Supported (MP4, AVC) = Build_Options.Patented
+             and then Is_Supported (QuickTime, AVC) = Build_Options.Patented, "AVC claimed only when built in");
       Check (not Is_Supported (MP4, HEVC) and then not Is_Supported (MP4, AV1)
              and then not Is_Supported (MP4, Raw_Video), "no claim for codecs that are not decoded");
    end AVC_Configuration_And_Claims;
@@ -2101,7 +2102,7 @@ package body Videolib.Testing.Test_MP4 is
       Cases    : constant array (1 .. 2) of Vector_Case :=
         [(VP8_Dir'Access, VP8_Name'Access, VP8), (VP9_Dir'Access, VP9_Name'Access, VP9)];
    begin
-      for C of Cases loop
+      for C of Cases when Build_Options.Patented or else C.Codec /= VP9 loop
          declare
             Source : constant String := Vector_Path (C.Directory.all, C.Name.all);
          begin

@@ -592,7 +592,7 @@ package body Videolib.Testing.Test_Live_Streams is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine (T, Damaged'Access, "M34-02 damaged segments end in a status");
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;   --  the streams served are H.264
       end if;
       Register_Routine (T, Live_Playlist'Access, "M34-01 a live playlist plays while it grows");

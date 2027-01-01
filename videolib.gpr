@@ -18,10 +18,11 @@ library project Videolib is
    type Build_Mode_Type is ("validation", "release", "coverage");
    Build_Mode : Build_Mode_Type := external ("VIDEOLIB_BUILD_MODE", "validation");
 
-   --  "disabled" leaves the AVC (H.264) decoder out: the format may be covered by patents, for which this library
-   --  grants no licence (docs/CODEC_REVIEW.md).
-   type AVC_Type is ("enabled", "disabled");
-   AVC : AVC_Type := external ("VIDEOLIB_AVC", "enabled");
+   --  Without "enabled", the default, the library leaves out the formats that patents may cover: H.264, VP9, VC-1,
+   --  ProRes and DNxHD here, and AAC, Opus and others in audiolib, which reads the same variable. It grants no licence
+   --  (docs/CODEC_REVIEW.md).
+   type Patented_Type is ("enabled", "disabled");
+   Patented : Patented_Type := external ("MEDIA_PATENTED_FORMATS", "disabled");
 
    --  "disabled" leaves out everything that uses the system's Vulkan library to decode on the graphics card.
    type Vulkan_Type is ("enabled", "disabled");
@@ -39,15 +40,15 @@ library project Videolib is
          Sources := Sources & ("src/vulkan_off");
          Variant := "no_vulkan/";
    end case;
-   case AVC is
+   case Patented is
       when "enabled" =>
+         Variant := Variant & "patented/";
          case Vulkan is
-            when "enabled"  => Sources := Sources & ("src/avc", "src/avc/vulkan");
-            when "disabled" => Sources := Sources & ("src/avc", "src/avc/vulkan_off");
+            when "enabled"  => Sources := Sources & ("src/patented", "src/patented/vulkan");
+            when "disabled" => Sources := Sources & ("src/patented", "src/patented/vulkan_off");
          end case;
       when "disabled" =>
-         Sources := Sources & ("src/avc_off");
-         Variant := Variant & "no_avc/";
+         Sources := Sources & ("src/patented_off");
    end case;
    for Source_Dirs use Sources;
    for Object_Dir use "obj/" & Variant & Build_Mode & "/" & Library_Kind;

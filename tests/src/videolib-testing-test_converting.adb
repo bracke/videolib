@@ -3,6 +3,7 @@ with Ada.Directories;
 with Ada.Strings.Unbounded;
 with Audiolib.Buffers;
 with Videolib.Audio;
+with Videolib.Capabilities;
 with Videolib.Converting;
 with Videolib.Copying;
 with Videolib.Decoders;
@@ -47,7 +48,15 @@ package body Videolib.Testing.Test_Converting is
      (Videolib.Limits.Default_Limits with delta Max_Work_Units => 2 ** 44);
 
    --  The codec for pictures that this build has.
-   Usual : constant Codec_Id := (if Build_Options.With_AVC then AVC else VP9);
+   Usual : constant Codec_Id := (if Build_Options.Patented then AVC else VP8);
+
+   --  The codecs for WebM that this build has.
+   Web_Video : constant Codec_Id := (if Build_Options.Patented then VP9 else VP8);
+   Web_Sound : constant Codec_Id := (if Build_Options.Patented then Opus else Vorbis);
+
+   --  Whether this build encodes and decodes a codec.
+   function Here (Codec : Codec_Id) return Boolean is
+     (Build_Options.Patented or else not Videolib.Capabilities.Is_Patented_Format (Codec));
 
    -----------------
    --  The films  --
@@ -447,7 +456,7 @@ package body Videolib.Testing.Test_Converting is
          --  encoder begins before the film's, in whole pictures.
          Origin : Tick;
       begin
-         if Video = AVC and then not Build_Options.With_AVC then
+         if not Here (Video) or else not Here (Sound) then
             return;
          end if;
          Seen := Look (Converted (Film, Container, Fast (Video, Sound), Report, What), What);
@@ -522,14 +531,14 @@ package body Videolib.Testing.Test_Converting is
                 and then Report.Tracks (2).Encoded = Encoded, Container'Image & ": the usual codecs");
       end Try;
    begin
-      Try (MP4, Usual, AAC);
+      Try (MP4, Usual, (if Build_Options.Patented then AAC else FLAC));
       Try (MP4, Usual, PCM_Audio, Encoded => False);
-      Try (Matroska, Usual, Opus);
+      Try (Matroska, Usual, Web_Sound);
       Try (Matroska, Usual, PCM_Audio, Encoded => False);
-      Try (QuickTime, (if Build_Options.With_AVC then AVC else MJPEG), PCM_Audio, Encoded => False);
-      Try (AVI, (if Build_Options.With_AVC then AVC else MJPEG), PCM_Audio, Encoded => False);
-      Try (WebM, VP9, Opus);
-      if Build_Options.With_AVC then
+      Try (QuickTime, (if Build_Options.Patented then AVC else MJPEG), PCM_Audio, Encoded => False);
+      Try (AVI, (if Build_Options.Patented then AVC else MJPEG), PCM_Audio, Encoded => False);
+      Try (WebM, Web_Video, Web_Sound);
+      if Build_Options.Patented then
          Try (MPEG_TS, AVC, AAC);
       end if;
    end Usual_Codecs;
@@ -560,7 +569,7 @@ package body Videolib.Testing.Test_Converting is
       Options : Convert_Options;
    begin
       for Container of Container_List'[MP4, Matroska, WebM] loop
-         Options := Fast (Sound => (if Container = MP4 then AAC else Opus));
+         Options := Fast (Sound => (if Container /= MP4 then Web_Sound elsif Here (AAC) then AAC else FLAC));
          Try (Container, Options, 500 * Milli, 4_300 * Milli, Container'Image & " from the middle of a picture");
          Try (Container, Options, 1_520 * Milli, 3_080 * Milli, Container'Image & " from a picture");
          --  A picture that began before.
@@ -578,7 +587,7 @@ package body Videolib.Testing.Test_Converting is
         Film_Bytes ((Seconds => 4, Hole_From => 1_400 * Milli, Hole_To => 2_600 * Milli, others => <>));
       Report : Convert_Report;
    begin
-      for Codec of Codec_List'[Opus, AAC, FLAC] loop
+      for Codec of Codec_List'[Opus, AAC, Vorbis, FLAC] when Here (Codec) loop
          declare
             What : constant String := Codec'Image & " that begins late";
             Seen : constant View := Look (Converted (Late, Matroska, Fast (Sound => Codec), Report, What), What);
@@ -606,7 +615,7 @@ package body Videolib.Testing.Test_Converting is
       Report : Convert_Report;
       Options : Convert_Options := Fast;
    begin
-      if Build_Options.With_AVC then
+      if Build_Options.Patented then
          declare
             Seen : constant View := Look (Converted (Odd, MP4, Fast (AVC), Report, "odd H.264"), "odd H.264");
          begin
@@ -614,9 +623,9 @@ package body Videolib.Testing.Test_Converting is
          end;
       end if;
       declare
-         Seen : constant View := Look (Converted (Odd, WebM, Fast (VP9), Report, "odd VP9"), "odd VP9");
+         Seen : constant View := Look (Converted (Odd, WebM, Fast (Web_Video), Report, "odd WebM"), "odd WebM");
       begin
-         Check (Seen.Width = 67 and then Seen.Height = 45 and then Seen.Pictures = 50, "VP9 of an odd size");
+         Check (Seen.Width = 67 and then Seen.Height = 45 and then Seen.Pictures = 50, "an odd size in WebM");
       end;
       Options.Filters.Append
         (Videolib.Filters.Filter'(Kind => Videolib.Filters.Scale, Width => 32, Height => 24, others => <>));
@@ -646,7 +655,7 @@ package body Videolib.Testing.Test_Converting is
       Number  : Track_Id;
       Written : Natural := 0;
       Status  : Status_Code;
-      Options : Convert_Options := Fast (VP9);
+      Options : Convert_Options := Fast (Web_Video);
       Report  : Convert_Report;
 
       --  A block that moves, on a pattern. The upper field is of one moment and the lower of another.
@@ -806,7 +815,7 @@ package body Videolib.Testing.Test_Converting is
       declare
          Seen : constant View := Look (Converted (Film, WebM, Options, Report, "track 2"), "track 2");
       begin
-         Check (Seen.Media.Tracks.Length = 1 and then Seen.Media.Tracks (1).Codec = Opus, "the track asked for");
+         Check (Seen.Media.Tracks.Length = 1 and then Seen.Media.Tracks (1).Codec = Web_Sound, "the track asked for");
       end;
    end Mixtures;
 
@@ -880,11 +889,11 @@ package body Videolib.Testing.Test_Converting is
    begin
       Make (Short_Path, 25);
       Make (Long_Path, 300);
-      Convert_File (Short_Path, Target, Reports (1), Status, Fast (VP8, Opus), Replace => True);
+      Convert_File (Short_Path, Target, Reports (1), Status, Fast (VP8, Web_Sound), Replace => True);
       Check_Status (Status, Ok, "a short film");
       declare
          Watching : aliased Watcher;
-         Options  : Convert_Options := Fast (VP8, Opus);
+         Options  : Convert_Options := Fast (VP8, Web_Sound);
       begin
          Options.Watcher := Watching'Unchecked_Access;
          Convert_File (Long_Path, Target, Reports (2), Status, Options, Replace => True);
@@ -920,7 +929,7 @@ package body Videolib.Testing.Test_Converting is
       for Tenth in 0 .. 9 loop
          declare
             Watching : aliased Watcher;
-            Options  : Convert_Options := Fast (VP9);
+            Options  : Convert_Options := Fast (Web_Video);
          begin
             Watching.After := Duration (Tenth);
             Options.Watcher := Watching'Unchecked_Access;
@@ -931,9 +940,9 @@ package body Videolib.Testing.Test_Converting is
             Check (not Ada.Directories.Exists (Target), "no file is left");
          end;
       end loop;
-      Convert_File (Path, Target, Report, Status, Fast (VP9));
+      Convert_File (Path, Target, Report, Status, Fast (Web_Video));
       Check_Status (Status, Ok, "not cancelled");
-      Convert_File (Path, Target, Report, Status, Fast (VP9));
+      Convert_File (Path, Target, Report, Status, Fast (Web_Video));
       Check_Status (Status, Invalid_Argument, "a file that is there");
       Ada.Directories.Delete_File (Target);
       Ada.Directories.Delete_File (Path);

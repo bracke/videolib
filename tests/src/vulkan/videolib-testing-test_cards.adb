@@ -71,7 +71,7 @@ package body Videolib.Testing.Test_Cards is
    function Image (Text : Ada.Strings.Unbounded.Unbounded_String) return String renames
      Ada.Strings.Unbounded.To_String;
 
-   function Has_Decoder return Boolean is (Build_Options.With_AVC and then Cards.Report.Decodes_AVC);
+   function Has_Decoder return Boolean is (Build_Options.Patented and then Cards.Report.Decodes_AVC);
 
    procedure Card_Note (Text : String) is
       R : constant Cards.Card_Report := Cards.Report;
@@ -237,7 +237,7 @@ package body Videolib.Testing.Test_Cards is
       Number       : Natural := 0;
       Decodes      : constant Boolean := Has_Decoder;
    begin
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;
       end if;
       Watch;
@@ -306,7 +306,7 @@ package body Videolib.Testing.Test_Cards is
       Report := Cards.Report;
       Check (not Report.Found and then not Report.Decodes_AVC and then not Report.Renders
              and then Image (Report.Reason) /= "", "no card without a driver, with a reason");
-      if Build_Options.With_AVC then
+      if Build_Options.Patented then
          declare
             Want : constant Outcome := Decode (AVC_Place & Small, Cards.Off);
             Got  : constant Outcome := Decode (AVC_Place & Small, Cards.Prefer);
@@ -360,14 +360,14 @@ package body Videolib.Testing.Test_Cards is
       end Try;
    begin
       Watch;
-      if Build_Options.With_AVC then
+      if Build_Options.Patented then
          Try (AVC_Place & "Hi422FR13_SONY_B.264");
          Try (AVC_Place & "FM1_BT_B.h264");
          Try (AVC_Place & "sp1_bt_a.h264");
          Try ("fixtures/interop/mkv_avc_32x24.mkv");
       end if;
       Try (VP8_Place & "vp80-00-comprehensive-001.ivf", By_Codec => True);
-      if not VP9_On_Card then
+      if Build_Options.Patented and then not VP9_On_Card then
          Try (VP9_Place & "vp90-2-02-size-16x16.webm");
       end if;
       Check_Silence ("unsuited videos");
@@ -418,7 +418,7 @@ package body Videolib.Testing.Test_Cards is
       use Videolib.Playback;
       Decodes : constant Boolean := Has_Decoder;
    begin
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;
       end if;
       Watch;
@@ -471,7 +471,7 @@ package body Videolib.Testing.Test_Cards is
       On, Off : Natural := 0;
       S       : Status_Code;
    begin
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;
       end if;
       Watch;
@@ -542,7 +542,7 @@ package body Videolib.Testing.Test_Cards is
          function Right return Natural is (Count);
       end Results;
    begin
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;
       end if;
       Watch;
@@ -584,7 +584,7 @@ package body Videolib.Testing.Test_Cards is
       Want    : Outcome;
       Refused, Taken, Left : Natural := 0;
    begin
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;
       end if;
       Watch;
@@ -1015,7 +1015,7 @@ package body Videolib.Testing.Test_Cards is
          return;
       end if;
       for Card in Cards.Card_Use range Cards.Off .. Cards.Prefer loop
-         exit when not Build_Options.With_AVC;
+         exit when not Build_Options.Patented;
          declare
             Reader : Readers.Reader;
             D      : Decoders.Decoder;

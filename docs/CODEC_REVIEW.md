@@ -5,12 +5,46 @@ a compression format, and an independent implementation does not avoid them. IMP
 review of such codecs before a release. **This page is not legal advice**, and its patent statements come from public
 secondary sources that have not been checked against the patent owners' lists.
 
+## Formats left out of the default build
+
+By owner decision of 2027-01-01 every format on which patents are, or may be, in force, seen from Europe, is part of videolib and
+audiolib only when they are built with `MEDIA_PATENTED_FORMATS=enabled`; the default is `disabled`. The default build contains no decoder
+and no encoder of them. It recognises such files, reads their headers, and refuses them with `Unsupported_Codec`; a file whose pictures it
+can decode plays without the sound it cannot. Packets are handed on beside a playable track and can be copied.
+
+What was found on 2027-01-01 by a short search of public secondary sources (wikis, forums, patent pools' pages):
+
+| Format | Finding |
+|---|---|
+| H.264 (AVC), decoding and encoding | Europe: reported as expired in January 2025; United States: until about November 2027 |
+| 3D and scalable H.264 | the extensions are younger than the base profiles; patents must be expected |
+| VP9, decoding and encoding | a format of about 2013; Google licenses its own patents only, others claim rights |
+| xHE-AAC | a format of 2012 with a licensing programme; patents must be expected |
+| AAC and HE-AAC, decoding and encoding | sources disagree (2028 for AAC-LC and 2031 for its extensions, or expired); nothing definite for Europe |
+| DTS-HD, DTS Express | reported as expired in Europe; United States until about February 2027. The DTS core is in every build |
+| VC-1 (Windows Media Video 9) | a patent pool still exists; sources disagree on how many patents are active |
+| Opus, decoding and encoding | meant to be free to use; a patent pool has claimed rights |
+| Dolby TrueHD, ProRes, DNxHD and DNxHR, Windows Media Audio Pro, Lossless and Voice, AMR-WB | no reliable dates found |
+
+To build with them, set the variable in the `alire.toml` of the program that uses videolib (videolib and audiolib read the same one):
+
+```toml
+[gpr-set-externals]
+MEDIA_PATENTED_FORMATS = "enabled"
+```
+
+or for one build: `alr build -- -XMEDIA_PATENTED_FORMATS=enabled`.
+An environment variable of that name does the same for everything that is built on a computer. `Videolib.Capabilities.Patented_Formats` tells an application which build
+it has, and `Is_Patented_Format` which codecs depend on it: `Binding_Support (MP4, AVC)` is `Verified` with them and `Optional` without.
+Whoever ships or uses a build that contains them has to settle the patent position for their countries. Leaving a format out does not mean
+that the ones in the default build have been checked; the sections below say what is known.
+
 ## AVC / H.264
 
 | Question | Record |
 |---|---|
 | Source of the code | Written in Ada for this project from Rec. ITU-T H.264 (08/2024). No existing implementation was copied, translated or linked |
-| In the default build | **Yes**, by owner decision 2026-12-27. The build option `VIDEOLIB_AVC=disabled` leaves the sources of the decoder and the encoder out; both then answer `Unsupported_Codec` |
+| In the default build | **No**, see above |
 | Patent licence included | **None** |
 | Europe | A community list (Wikimedia, "Have the patents for H.264 MPEG-4 AVC expired yet?") gives January 2025 for the last European patents. To be confirmed for each country against the patent pool's list |
 | United States | The same kind of source names patents active until at least the end of 2027 |
@@ -26,23 +60,12 @@ The encoder (M37) was written from the same Recommendation. It uses no tool that
 pool's licence counted encoded streams that are sold as well as programs. Methods of deciding what to encode (motion search,
 rate control) are not part of the standard, so the pool's list does not cover patents on them; none was searched for.
 
-Whoever ships or uses a build that contains the decoder or the encoder has to settle the patent position for their countries.
-
-To leave it out, build with `-XVIDEOLIB_AVC=disabled`, or set it in the `alire.toml` of the crate that uses videolib:
-
-```toml
-[gpr-set-externals]
-VIDEOLIB_AVC = "disabled"
-```
-
-`Videolib.Capabilities.Binding_Support (MP4, AVC)` tells an application which build it has: `Verified` with the
-decoder, `Optional` without.
-
 ## VP8 and VP9
 
 | Question | Record |
 |---|---|
 | Source of the code | Written in Ada for this project from RFC 6386 and the VP9 specification 0.7. No existing implementation was copied, translated or linked |
+| In the default build | VP8. VP9 is not, see above |
 | Patent licence | Google grants anyone who implements the "WebM Specifications" a royalty-free licence to the patents it owns or can license that such an implementation necessarily infringes (webmproject.org/license/bitstream, read 2026-12-30). It says "make, use, sell", and does not tell encoders from decoders. It ends for whoever sues over an implementation of these specifications |
 | What it leaves open | It is Google's alone: nobody else's patents are licensed. Its text names neither VP8 nor VP9 but "the WebM codecs" |
 | Owner's approval for distribution | **Open** |
@@ -52,7 +75,7 @@ decoder, `Optional` without.
 | Question | Record |
 |---|---|
 | Source of the code | audiolib, written in Ada; the 3GPP TS 26.410 source was read as the specification, and FAAD2 (GPL) and FFmpeg (LGPL) for what it lacks (owner decisions 2026-12-27); none was copied or committed. Whether its copyright notice restricts such use has not been reviewed |
-| In the default build | **Yes**, with no option to leave it out |
+| In the default build | **No**, see above |
 | Patent licence included | **None** |
 | Patents | Secondary sources disagree: some describe those on AAC-LC as expired in the United States, a forum estimate expects the last in 2028, and Via LA's licence pool still lists AAC-LC. Nothing definite was found for Europe. Not checked for any country. The Main, SSR and LTP profiles were not looked up separately |
 | Encoding | AAC-LC only, by audiolib (its M26), written from the standard's description of the stream; the choices of an encoder are not part of it, and patents on them were not searched for. `Videolib.Converting` uses it for MP4, QuickTime, MPEG-TS and AVI unless told otherwise |
@@ -101,7 +124,7 @@ decoder, `Optional` without.
 |---|---|
 | Source of the code | audiolib, written in Ada from ETSI TS 102 114 V1.6.1. Two tables of numbers that the specification leaves out, the prediction coefficients and the high frequency vectors, were copied from FFmpeg's `libavcodec/dcadata.c` (commit bce9601c), which is under the **LGPL 2.1 or later**; the owner allowed this on 2026-12-27. The extensions (M32) are written from the same specification; what it leaves open in lossless streams and DTS Express was settled by reading FFmpeg's decoder under the owner decision of 2026-12-28 (audiolib's docs/STANDARDS.md). No code was copied. Whether such tables are protected, and what the LGPL would then ask of a distribution, has not been examined |
 | What is decoded | The core, DTS-ES, DTS 96/24, DTS-HD High Resolution and Master Audio (lossless), and DTS Express. The objects of DTS:X are passed over; its channels play |
-| In the default build | **Yes**, with no option to leave it out |
+| In the default build | The core with DTS-ES and DTS 96/24. DTS-HD and DTS Express are not, see above |
 | Patent licence included | **None** |
 | Patents | Not checked for any country. The core was published in the 1990s; **its extensions, now decoded too, are newer (DTS-HD: 2004 and later), so patents on them may still be in force**. "DTS" is a trademark |
 | Test data | Committed samples of this project's own signal, encoded offline, and of DTS Express frames from audiolib's generator; the tests here and audiolib's fetch published streams, which are not redistributed |
@@ -113,6 +136,7 @@ decoder, `Optional` without.
 |---|---|
 | Source of the code | audiolib, written in Ada. No complete description of the formats is freely available: they were learnt from FFmpeg's decoder (LGPL), whose source the owner allowed to be read on 2026-12-28. No code was copied; numbers that belong to the format, such as its table of noise, were taken over (audiolib's docs/STANDARDS.md) |
 | What is decoded | Every channel of up to three substreams, bit for bit. The sound objects of Dolby Atmos and the settings for dynamic range and dialogue level are passed over |
+| In the default build | MLP. TrueHD is not, see above |
 | Patents | Not checked for any country. MLP was published in 1999, **TrueHD in 2005, so patents on it may still be in force**. "Dolby", "TrueHD" and "Atmos" are trademarks |
 | Test data | Committed samples of this project's own signal, encoded offline by FFmpeg; the tests fetch two published streams, which are not redistributed |
 
@@ -165,7 +189,7 @@ decoder, `Optional` without.
 | Question | Record |
 |---|---|
 | Source of the code | Written in Ada for this project. VC-1 follows SMPTE ST 421:2013. Windows Media Video 7 and 8, Windows Media Audio and what files of early Windows Media Video 9 encoders do otherwise have no public specification: FFmpeg's source, which is under the **LGPL 2.1 or later**, was read by owner decision of 2026-12-28. No code was copied. The number tables of these formats, which define them, were taken from that source; whether such tables are protected has not been examined. Windows Media Audio is part of audiolib |
-| In the default build | **Yes**, with no option to leave them out |
+| In the default build | Windows Media Video 7 and 8 and Windows Media Audio 1 and 2. VC-1 and Windows Media Audio Pro, Lossless and Voice are not, see above |
 | Patent licence included | **None** |
 | Patents | VC-1 was licensed as a pool (MPEG LA, since 2023 Via LA) with patents of many holders. Which are still in force, and those on the other formats, have not been reviewed for any country |
 | Where the pictures differ from FFmpeg's | Main profile streams, by up to 25 of 255 at single samples of block edges, because videolib filters the edges as ST 421 §8.6 says and FFmpeg passes some over; pictures of half the resolution, which FFmpeg does not enlarge. Simple and Advanced profile streams are equal |
@@ -177,7 +201,7 @@ decoder, `Optional` without.
 | Question | Record |
 |---|---|
 | Source of the code | Written in Ada for this project from documents that SMPTE offers free of charge: RDD 36 (ProRes), ST 2019-1 (VC-3, which DNxHD and DNxHR are) and the MXF family. No other decoder's source was read for them; the number tables are those of the documents |
-| In the default build | **Yes**, with no option to leave them out |
+| In the default build | MXF. ProRes, DNxHD and DNxHR are not, see above |
 | Patent licence included | **None** |
 | Patents and names | Not reviewed for any country. Apple licenses ProRes to makers of products and asks for its approval; "ProRes" is a trademark of Apple, "DNxHD" and "DNxHR" are trademarks of Avid |
 | Where the pictures differ from FFmpeg's | VC-3 by up to 8 of 255 at 8 bits and 22 of 1023 at 10 bits at single samples, because videolib scales the coefficients as formula 8.1 of ST 2019-1 says and FFmpeg adds a quarter of a step. ProRes by at most 1 of 1023, or 4 where a file uses levels below 4 |

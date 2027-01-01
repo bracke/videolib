@@ -11,6 +11,7 @@ with Videolib.Pixel_Formats;
 with Videolib.Readers;
 with Videolib.Seeking;
 with Videolib.Sources;
+with Videolib.Testing.Build_Options;
 with Videolib.Testing.Support;
 with Videolib.Timestamps;
 with Videolib.Tracks;
@@ -543,8 +544,10 @@ package body Videolib.Testing.Test_MXF is
       Check_File ("coded/mpeg4_simple.avi", Visual, MPEG4_Part2);
       --  This one has its headers beside the stream.
       Check_File ("coded/mpeg4_weighted.mp4", Visual, MPEG4_Part2);
-      Check_File ("external/" & Videolib_Fixtures.External.Windows_Directory & "/SA00040.vc1", Windows, VC1);
-      Check_File ("external/" & Videolib_Fixtures.External.Windows_Directory & "/SA10143.vc1", Windows, VC1);
+      if Build_Options.Patented then
+         Check_File ("external/" & Videolib_Fixtures.External.Windows_Directory & "/SA00040.vc1", Windows, VC1);
+         Check_File ("external/" & Videolib_Fixtures.External.Windows_Directory & "/SA10143.vc1", Windows, VC1);
+      end if;
    end Other_Codecs;
 
    --  Files that are refused, and those that are played with a warning.
@@ -662,7 +665,9 @@ package body Videolib.Testing.Test_MXF is
    begin
       Register_Routine (T, Divisions'Access, "M30-02 MXF: every division of a file, sound, times and seeks");
       Register_Routine (T, Predicted'Access, "M30-02 MXF: pictures that need others, with every kind of index");
-      Register_Routine (T, Compressed'Access, "M30-02 MXF: pictures of many sizes in one piece");
+      if Build_Options.Patented then
+         Register_Routine (T, Compressed'Access, "M30-02 MXF: pictures of many sizes in one piece");
+      end if;
       Register_Routine (T, Other_Codecs'Access, "M30-02 MXF: MPEG-4 and VC-1 pictures");
       Register_Routine (T, Refusals'Access, "M30-03 MXF: what is refused, and limits");
       Register_Routine (T, Damage'Access, "M30-03 MXF: truncated and damaged files");

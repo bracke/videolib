@@ -71,3 +71,7 @@ truststores = { path = "../../truststores" }
 
 [[pins]]
 cryptolib = { path = "../../cryptolib" }
+
+# The tests and tools are built with every format; -XMEDIA_PATENTED_FORMATS=disabled builds as the library is by default.
+[gpr-set-externals]
+MEDIA_PATENTED_FORMATS = "enabled"

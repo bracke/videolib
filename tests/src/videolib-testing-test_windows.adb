@@ -760,8 +760,11 @@ package body Videolib.Testing.Test_Windows is
       Check_File ("fixtures/coded/wmv1.wmv", "WMV1", WMV1, [AVI, Matroska, ASF]);
       Check_File ("fixtures/coded/wmv2.wmv", "WMV2", WMV2, [AVI, Matroska, ASF]);
       Check_File ("fixtures/interop/avi_mjpeg_32x24.avi", "MJPG", MJPEG, [ASF]);
-      if Build_Options.With_AVC then
+      if Build_Options.Patented then
          Check_File ("fixtures/interop/avi_avc_32x24.avi", "H264", AVC, [ASF]);
+      end if;
+      if not Build_Options.Patented then
+         return;
       end if;
       Check_File (External_Path ("SA00040.vc1"), "WVC1", VC1, [AVI, Matroska, ASF, MP4, MPEG_TS, MPEG_PS]);
       Check_File (External_Path ("SA10143.vc1"), "WVC1", VC1, [AVI, Matroska, ASF, MP4, MPEG_TS, MPEG_PS]);
@@ -842,6 +845,9 @@ package body Videolib.Testing.Test_Windows is
    begin
       Check_File ("fixtures/coded/wmv1.wmv", "WMV1", 12);
       Check_File ("fixtures/coded/wmv2.wmv", "WMV2", 12);
+      if not Build_Options.Patented then
+         return;
+      end if;
       Check_File (External_Path ("SA00040.vc1"), "WVC1", 8);
       Check_File (External_Path ("SA10143.vc1"), "WVC1", 5);
       Check_File (External_Path ("SMM0015.rcv"), "WMV3", 5);

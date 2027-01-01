@@ -29,7 +29,7 @@ package body Videolib.Testing.Test_Cards is
              = Videolib.Capabilities.Optional
              and then Videolib.Capabilities.Card_Support (AVC) = Videolib.Capabilities.Optional, "a build option");
       Track.Kind := Videolib.Tracks.Video_Track;
-      Track.Codec := VP9;
+      Track.Codec := VP8;
       Track.Support := Ok;
       Videolib.Decoders.Configure
         (D, Track, WebM, Videolib.Limits.Default_Limits, S, Card => Videolib.Cards.Prefer);

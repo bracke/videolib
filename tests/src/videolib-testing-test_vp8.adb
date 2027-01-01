@@ -21,6 +21,7 @@ with Videolib.Seeking;
 with Videolib.Sources;
 with Videolib.Timestamps;
 with Videolib.Tracks;
+with Videolib.Testing.Build_Options;
 with Videolib.Testing.Support;
 with Videolib_Fixtures;
 with Videolib_Fixtures.External;
@@ -1136,7 +1137,7 @@ package body Videolib.Testing.Test_VP8 is
       Check (Videolib.Capabilities.Is_Supported (WebM, VP8), "WebM VP8");
       Check (Videolib.Capabilities.Is_Supported (Matroska, VP8), "Matroska VP8");
       Check (Videolib.Capabilities.Is_Supported (AVI, VP8), "AVI VP8 is claimed");
-      Check (Videolib.Capabilities.Is_Supported (AVI, VP9), "AVI VP9 is claimed");
+      Check (Videolib.Capabilities.Is_Supported (AVI, VP9) = Build_Options.Patented, "AVI VP9 claimed when built in");
       Check (Videolib.Capabilities.Verified_Profile (IVF, VP8) /= "", "VP8 profile described");
    end Cancellation_And_Limits;
 

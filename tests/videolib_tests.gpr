@@ -20,11 +20,11 @@ project Videolib_Tests is
          Sources := Sources & ("src/vulkan_off");
          Variant := "no_vulkan/";
    end case;
-   case Videolib.AVC is
-      when "enabled"  => Sources := Sources & ("src/avc");
+   case Videolib.Patented is
+      when "enabled"  => Sources := Sources & ("src/patented");
       when "disabled" =>
-         Sources := Sources & ("src/avc_off");
-         Variant := Variant & "no_avc/";
+         Sources := Sources & ("src/patented_off");
+         Variant := Variant & "plain/";
    end case;
    for Source_Dirs use Sources;
    for Object_Dir use "obj/" & Variant & Mode;

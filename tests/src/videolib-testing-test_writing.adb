@@ -1,6 +1,5 @@
 with Ada.Containers.Vectors;
 with Ada.Directories;
-with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with AUnit.Assertions;
 with Audiolib.Buffers;
@@ -43,8 +42,8 @@ package body Videolib.Testing.Test_Writing is
 
    --  Eight seconds of pictures and sound, a key picture every two seconds; the same without H.264, half as long and
    --  with one every second.
-   Film       : constant String := Net_Folder & (if Build_Options.With_AVC then "files/low.mp4" else "rtp/mpeg4.mkv");
-   Key_Step   : constant Tick := (if Build_Options.With_AVC then 2 * Second else Second);
+   Film       : constant String := Net_Folder & (if Build_Options.Patented then "files/low.mp4" else "rtp/mpeg4.mkv");
+   Key_Step   : constant Tick := (if Build_Options.Patented then 2 * Second else Second);
    Film_Parts : constant := 4;
 
    type Seen_Picture is record
@@ -440,15 +439,17 @@ package body Videolib.Testing.Test_Writing is
       Copies := 0;
       Refused := 0;
       for Item of Videolib_Fixtures.Interop.Cases loop
-         if Build_Options.With_AVC or else Ada.Strings.Fixed.Index (Item.Name.all, "_avc_") = 0 then
+         if Build_Options.Patented or else not Videolib_Fixtures.Interop.Is_Patented (Item) then
             Try ("fixtures/interop/" & Item.Name.all);
          end if;
       end loop;
       for Item of Videolib_Fixtures.Audio_Interop.Cases loop
-         Try ("fixtures/interop/audio/" & Item.Name.all);
+         if Build_Options.Patented or else not Videolib_Fixtures.Audio_Interop.Is_Patented (Item) then
+            Try ("fixtures/interop/audio/" & Item.Name.all);
+         end if;
       end loop;
       for Item of Videolib_Fixtures.Coded.Cases loop
-         if Build_Options.With_AVC or else Item.Kind not in Videolib_Fixtures.Coded.AVC_Group then
+         if Build_Options.Patented or else not Videolib_Fixtures.Coded.Is_Patented (Item) then
             Try ("fixtures/coded/" & Item.Name.all);
          end if;
       end loop;
@@ -459,6 +460,7 @@ package body Videolib.Testing.Test_Writing is
       Container : Container_Kind;
       Layout    : Layouts := Writers.Index_Last;
       Least     : Positive;
+      Plain     : Positive;   --  the same without the formats with patents
    procedure Samples_In (T : in out AUnit.Test_Cases.Test_Case'Class);
 
    procedure Samples_In (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -466,19 +468,20 @@ package body Videolib.Testing.Test_Writing is
       Copies, Refused : Natural;
    begin
       All_Samples (Container, Layout, Copies, Refused);
-      Assert (Copies >= Least, "copies:" & Copies'Image & ", refused:" & Refused'Image);
+      Assert (Copies >= (if Build_Options.Patented then Least else Plain),
+              "copies:" & Copies'Image & ", refused:" & Refused'Image);
    end Samples_In;
 
-   procedure Into_Matroska is new Samples_In (Matroska, Least => 200);
-   procedure Into_WebM is new Samples_In (WebM, Least => 16);
-   procedure Into_MP4 is new Samples_In (MP4, Least => 140);
-   procedure Into_MP4_First is new Samples_In (MP4, Writers.Index_First, Least => 140);
-   procedure Into_Fragments is new Samples_In (MP4, Writers.Fragments, Least => 140);
-   procedure Into_QuickTime is new Samples_In (QuickTime, Least => 170);
-   procedure Into_AVI is new Samples_In (AVI, Least => 200);
-   procedure Into_TS is new Samples_In (MPEG_TS, Least => 80);
-   procedure Into_IVF is new Samples_In (IVF, Least => 11);
-   procedure Into_Y4M is new Samples_In (Y4M, Least => 54);
+   procedure Into_Matroska is new Samples_In (Matroska, Least => 200, Plain => 182);
+   procedure Into_WebM is new Samples_In (WebM, Least => 16, Plain => 5);
+   procedure Into_MP4 is new Samples_In (MP4, Least => 140, Plain => 120);
+   procedure Into_MP4_First is new Samples_In (MP4, Writers.Index_First, Least => 140, Plain => 120);
+   procedure Into_Fragments is new Samples_In (MP4, Writers.Fragments, Least => 140, Plain => 120);
+   procedure Into_QuickTime is new Samples_In (QuickTime, Least => 170, Plain => 147);
+   procedure Into_AVI is new Samples_In (AVI, Least => 200, Plain => 176);
+   procedure Into_TS is new Samples_In (MPEG_TS, Least => 80, Plain => 69);
+   procedure Into_IVF is new Samples_In (IVF, Least => 11, Plain => 4);
+   procedure Into_Y4M is new Samples_In (Y4M, Least => 54, Plain => 41);
 
    --  Check that pieces of a file follow each other in a copy: the pictures from where each piece begins, one after the
    --  other and evenly in time, and the sound of the same places, without a hole.
@@ -814,7 +817,7 @@ package body Videolib.Testing.Test_Writing is
    procedure Turns (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       use type Videolib.Frames.Orientation;
-      Path : constant String := "fixtures/interop/webm_vp9_lossless_32x24.webm";
+      Path : constant String := "fixtures/interop/webm_vp8_32x24.webm";
    begin
       for Container in Container_Kind loop
          if Container in Matroska | WebM | MP4 then

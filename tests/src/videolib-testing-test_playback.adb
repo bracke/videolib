@@ -1245,7 +1245,7 @@ package body Videolib.Testing.Test_Playback is
          Close (S);
       end;
       --  MP4 is claimed only with the codecs that are decoded (M7); AVC in MP4 when it is built in.
-      Check (Videolib.Capabilities.Is_Supported (MP4, AVC) = Build_Options.With_AVC, "MP4 AVC claim");
+      Check (Videolib.Capabilities.Is_Supported (MP4, AVC) = Build_Options.Patented, "MP4 AVC claim");
       Check (Videolib.Capabilities.Feature_Support (Videolib.Capabilities.Synchronous_Playback)
              = Videolib.Capabilities.Verified, "synchronous playback");
       Check (Videolib.Capabilities.Feature_Support (Videolib.Capabilities.Asynchronous_Playback)

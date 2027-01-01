@@ -132,22 +132,32 @@ package body Videolib.Testing.Test_Recognition is
 
       function "+" (Text : String) return Unbounded_String renames To_Unbounded_String;
 
+      --  The names of files and media types whose pictures need the formats with patents.
+      function Here (Name : Unbounded_String) return Boolean is
+        (Build_Options.Patented
+         or else To_String (Name) not in "h264" | "264" | "avc" | "vc1" | "rcv" | "video/h264" | "video/vc1");
+
+      function Of_Build (Names : Videolib.Formats.Name_List) return Videolib.Formats.Name_List is
+        ([for N of Names when Here (N) => N]);
+
       Extensions : constant Videolib.Formats.Name_List := Videolib.Formats.Supported_Extensions;
       Types      : constant Videolib.Formats.Name_List := Videolib.Formats.Supported_Media_Types;
       Covered    : array (Container_Kind) of Boolean := [others => False];
    begin
-      Check (Extensions = [+"y4m", +"ivf", +"avi", +"gif", +"mkv", +"mk3d", +"webm", +"mp4", +"m4v", +"3gp", +"3g2",
+      Check (Extensions = Of_Build
+                          ([+"y4m", +"ivf", +"avi", +"gif", +"mkv", +"mk3d", +"webm", +"mp4", +"m4v", +"3gp", +"3g2",
                            +"mov", +"qt", +"ogg", +"ogv", +"flv", +"f4v", +"ts",
                            +"m2ts", +"mts", +"m2t", +"trp", +"tp", +"tod", +"mpg", +"mpeg",
                            +"vob", +"m2p", +"h264", +"264", +"avc", +"m1v", +"m2v", +"mpv",
-                           +"vc1", +"rcv", +"evo", +"wmv", +"asf", +"mxf"],
+                           +"vc1", +"rcv", +"evo", +"wmv", +"asf", +"mxf"]),
              "the supported extensions");
-      Check (Types = [+"video/x-msvideo", +"video/vnd.avi", +"image/gif", +"video/matroska", +"video/x-matroska",
+      Check (Types = Of_Build
+                     ([+"video/x-msvideo", +"video/vnd.avi", +"image/gif", +"video/matroska", +"video/x-matroska",
                       +"video/webm", +"video/mp4", +"video/x-m4v", +"video/3gpp",
                       +"video/3gpp2", +"video/quicktime", +"video/mp2t", +"video/mpeg", +"video/mp2p",
                       +"video/h264", +"video/ogg", +"video/x-flv", +"video/x-f4v",
                       +"video/x-ms-wmv", +"video/x-ms-asf", +"video/vc1",
-                      +"application/mxf"], "the supported media types");
+                      +"application/mxf"]), "the supported media types");
       for E of Extensions loop
          Check (Videolib.Formats.Is_Supported_Extension (To_String (E)), To_String (E) & " is supported");
          Covered (Videolib.Formats.Extension_Hint (To_String (E))) := True;
@@ -190,7 +200,7 @@ package body Videolib.Testing.Test_Recognition is
       begin
          Check (Got.Codec = Codec, Tag & " is " & Codec_Image (Got.Codec));
          Check (Ada.Strings.Unbounded.To_String (Got.Codec_Tag) = Tag, Tag & " is kept as the codec tag");
-         if Codec = AVC and then Build_Options.With_AVC then
+         if Codec = AVC and then Build_Options.Patented then
             Check (Got.Support = Ok, Tag & " is supported in this build");
          elsif Codec in AVC | HEVC | AV1 | Other_Video then
             Check (Got.Support /= Ok, Tag & " is not advertised as supported");

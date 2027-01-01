@@ -37,7 +37,7 @@ package body Videolib.Testing.Test_Feeds is
    use type Videolib.Players.Player_State;
    package File_Indexes renames Videolib.Internal.Network.File_Indexes;
 
-   Movie : constant String := (if Build_Options.With_AVC then "files/low.mp4" else "rtp/mpeg4.mkv");
+   Movie : constant String := (if Build_Options.Patented then "files/low.mp4" else "rtp/mpeg4.mkv");
 
    package Packet_Vectors is new Ada.Containers.Vectors (Positive, Videolib.Packets.Packet, Videolib.Packets."=");
 
@@ -192,7 +192,7 @@ package body Videolib.Testing.Test_Feeds is
       Low, High : Result_Set;
       S      : Status_Code;
    begin
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;
       end if;
       Low := Of_File ("files/low.mp4");
@@ -226,7 +226,7 @@ package body Videolib.Testing.Test_Feeds is
       Tried   : Natural := 0;
    begin
       --  The file with AAC sound has H.264 pictures.
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;
       end if;
       Load (Feed, "files/low.mp4");
@@ -585,7 +585,7 @@ package body Videolib.Testing.Test_Feeds is
       pragma Unreferenced (T);
       Times : array (0 .. 1) of Tick;
    begin
-      if not Build_Options.With_AVC then
+      if not Build_Options.Patented then
          return;
       end if;
       for K in Times'Range loop

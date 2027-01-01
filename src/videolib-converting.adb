@@ -105,17 +105,17 @@ package body Videolib.Converting is
 
    function Usual_Video (Container : Container_Kind) return Codec_Id is
      (case Container is
-         when WebM | IVF => VP9,
+         when WebM | IVF => (if Videolib.Encoders.Can_Encode (VP9) then VP9 else VP8),
          when Y4M        => Raw_Video,
          when GIF        => GIF_Animation,
          when others     =>
            (if Videolib.Encoders.Can_Encode (AVC) then AVC
-            elsif Container in QuickTime | AVI then MJPEG else VP9));
+            elsif Container in QuickTime | AVI then MJPEG else VP8));
 
    function Usual_Sound (Container : Container_Kind) return Sound_Coding.Codec_List is
      (case Container is
          when WebM      => [Opus, Vorbis],
-         when Matroska  => [Opus, AAC, FLAC, PCM_Audio],
+         when Matroska  => [Opus, AAC, Vorbis, FLAC, PCM_Audio],
          when MP4       => [AAC, Opus, FLAC, ALAC],
          when QuickTime => [AAC, ALAC, PCM_Audio],
          when AVI       => [AAC, PCM_Audio],

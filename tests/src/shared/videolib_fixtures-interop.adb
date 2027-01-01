@@ -77,6 +77,8 @@ package body Videolib_Fixtures.Interop is
 
    function Cases return Case_List is (Table);
 
+   function Is_Patented (Item : Case_Info) return Boolean is (Item.Kind in VP9_Codec | AVC_Codec);
+
    function Plane_Count (Format : Source_Format) return Positive is
      (case Format is
          when YUV420P | YUVJ420P => 3,

@@ -167,6 +167,11 @@ package Videolib_Fixtures.Audio_Interop is
    --  @return The cases.
    function Cases return Case_List;
 
+   --  Whether a build needs the formats with patents (MEDIA_PATENTED_FORMATS) to play a case.
+   --  @param Item The case.
+   --  @return True if so.
+   function Is_Patented (Item : Case_Info) return Boolean;
+
    --  The frames of a case's signal.
    --  @param Item The case.
    --  @return Rate * Duration_Ms / 1000.

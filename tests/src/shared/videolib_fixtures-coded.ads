@@ -80,6 +80,11 @@ package Videolib_Fixtures.Coded is
    --  @return True if so.
    function Has_Alpha (Item : Case_Info) return Boolean;
 
+   --  Whether a build needs the formats with patents (MEDIA_PATENTED_FORMATS) to play a case.
+   --  @param Item The case.
+   --  @return True if so.
+   function Is_Patented (Item : Case_Info) return Boolean;
+
    --  Every file.
    --  @return The cases.
    function Cases return Case_List;

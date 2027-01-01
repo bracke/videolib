@@ -45,10 +45,11 @@ package body Videolib.Testing.Test_Coded is
    package Readers renames Videolib.Readers;
 
    use type Coded.Group;
+   use type Videolib.Tracks.Track_Kind;
 
    --  Whether this build decodes the case.
    function Playable (Item : Coded.Case_Info) return Boolean is
-     (Item.Kind not in Coded.AVC_Group or else Build_Options.With_AVC);
+     (Build_Options.Patented or else not Coded.Is_Patented (Item));
 
    package Data_Vectors is new Ada.Containers.Indefinite_Vectors (Positive, Byte_Array);
 
@@ -325,7 +326,8 @@ package body Videolib.Testing.Test_Coded is
             end;
          end if;
       end loop;
-      Check (Files > 0 or else Kind in Coded.AVC_Group, "files of " & Kind'Image);
+      Check (Files > 0 or else (not Build_Options.Patented and then Kind in Coded.AVC_Group | Coded.Full_Studio),
+             "files of " & Kind'Image);
    end Check_Group;
 
    procedure MPEG4_Pictures (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -599,7 +601,7 @@ package body Videolib.Testing.Test_Coded is
          return;
       end if;
       for Item of External.Recordings loop
-         if Item.Name.all /= "h264small.ts" or else Build_Options.With_AVC then
+         if Item.Name.all /= "h264small.ts" or else Build_Options.Patented then
             declare
                Data  : constant Byte_Array := Load (Folder & "/" & Item.Name.all);
                Got   : constant Outcome := Decode (Data, 4);
@@ -621,9 +623,23 @@ package body Videolib.Testing.Test_Coded is
       end loop;
    end Foreign_Recordings;
 
-   --  Files of the foreign lists whose pictures are H.264.
-   function Is_AVC (Name : String) return Boolean is
-     (Name in "Enigma_Principles_of_Lust-part.flv" | "streamloop.flv" | "multitrack.flv");
+   --  How a file opens in this build: refused when its pictures need a format that is left out.
+   function Opens (Data : Byte_Array) return Status_Code is
+      R     : Readers.Reader;
+      S     : Status_Code;
+      Codec : Codec_Id := Unknown_Codec;
+   begin
+      Readers.Open_Memory (R, Data, (Readers.Default_Options with delta Require_Video => False), Defaults, S);
+      if S = Ok then
+         for T of Readers.Inspect (R).Tracks loop
+            if Codec = Unknown_Codec and then T.Kind = Videolib.Tracks.Video_Track then
+               Codec := T.Codec;
+            end if;
+         end loop;
+      end if;
+      return (if Videolib.Capabilities.Is_Patented_Format (Codec) and then not Build_Options.Patented
+              then Unsupported_Codec else Ok);
+   end Opens;
 
    --  Files as other programs made them, opened as they are; Seeks of each.
    procedure Check_Foreign (Folder : String; Streams : External.MPEG4_Stream_List; Seeks : Positive) is
@@ -638,8 +654,7 @@ package body Videolib.Testing.Test_Coded is
             Early : Natural := 0;
          begin
             Readers.Open_Memory (R, Data, Readers.Default_Options, Defaults, S);
-            Check_Status (S, (if Is_AVC (Item.Name.all) and then not Build_Options.With_AVC then Unsupported_Codec
-                              else Ok), Item.Name.all & ": open");
+            Check_Status (S, Opens (Data), Item.Name.all & ": open");
             if S = Ok then
                Check (Videolib.Capabilities.Is_Supported (Readers.Container (R), Video_Track (R).Codec),
                       Item.Name.all & ": the binding is claimed");
@@ -736,7 +751,9 @@ package body Videolib.Testing.Test_Coded is
          return;
       end if;
       for Item of External.Studio_Streams loop
-         if Item.Is_Stream then
+         if Item.Is_Stream and then not Build_Options.Patented then
+            null;  --  VC-3
+         elsif Item.Is_Stream then
             Check_Units (Item);
          else
             Check_Foreign (Folder, [Item], Seeks => 6);
@@ -834,10 +851,12 @@ package body Videolib.Testing.Test_Coded is
       Check_Format ("fixtures/coded/microsoft_v3.avi", "DIV3", MS_MPEG4_V3);
       Check_Format ("fixtures/coded/mpeg1_simple.avi", "MPG1", MPEG1_Video);
       Check_Format ("fixtures/coded/mpeg2_fields.mkv", "MPG2", MPEG2_Video);
-      Check_Kinds ("fixtures/coded/prores_hq.mov", "apch", Videolib.ProRes, [MP4, Matroska, QuickTime]);
-      Check_Kinds ("fixtures/coded/prores_4444_alpha8.mov", "ap4h", Videolib.ProRes, [MP4, QuickTime]);
-      Check_Kinds ("fixtures/coded/dnxhr_hqx.mov", "AVdh", VC3, [AVI, MP4, Matroska, QuickTime]);
-      Check_Kinds ("fixtures/coded/dnxhr_sq.mkv", "AVdn", VC3, [AVI, MP4, Matroska, QuickTime]);
+      if Build_Options.Patented then
+         Check_Kinds ("fixtures/coded/prores_hq.mov", "apch", Videolib.ProRes, [MP4, Matroska, QuickTime]);
+         Check_Kinds ("fixtures/coded/prores_4444_alpha8.mov", "ap4h", Videolib.ProRes, [MP4, QuickTime]);
+         Check_Kinds ("fixtures/coded/dnxhr_hqx.mov", "AVdh", VC3, [AVI, MP4, Matroska, QuickTime]);
+         Check_Kinds ("fixtures/coded/dnxhr_sq.mkv", "AVdn", VC3, [AVI, MP4, Matroska, QuickTime]);
+      end if;
       --  VP3, VP6 and Screen Video: the pictures of fetched and generated files in the other containers.
       declare
          Folder : constant String := "fixtures/external/" & External.Flash_Directory;
@@ -957,7 +976,7 @@ package body Videolib.Testing.Test_Coded is
       pragma Unreferenced (T);
       use Videolib.Playback;
    begin
-      for Item of Coded.Cases loop
+      for Item of Coded.Cases when Playable (Item) loop
          if Item.Name.all in "xvid_packed.avi" | "h263_baseline.3gp" | "microsoft_v3.avi" | "mpeg1_odd.mkv"
                              | "mpeg2_fields.mkv" | "wmv2.wmv" | "ts_mpeg2_wrap.ts" | "ps_mpeg1.mpg" | "es_mpeg2.m2v"
                              | "vp9_pq.webm" | "vp9_hlg.mp4"
@@ -1485,7 +1504,7 @@ package body Videolib.Testing.Test_Coded is
       end;
       Check_File (Load ("fixtures/coded/vp9_hlg.mp4"), Videolib.Colour.HLG_Transfer, None,
                   Pictures_Of ("vp9_hlg.mp4"), "HLG in MP4", True);
-      if Build_Options.With_AVC then
+      if Build_Options.Patented then
          Check_File (Load ("fixtures/coded/avc_pq.mp4"), Videolib.Colour.PQ_Transfer, HDR_Light,
                      Pictures_Of ("avc_pq.mp4"), "H.264 messages", False);
          Check_File (Load ("fixtures/coded/avc_hlg.mkv"), Videolib.Colour.HLG_Transfer, None,
@@ -1496,9 +1515,11 @@ package body Videolib.Testing.Test_Coded is
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
-      Register_Routine (T, Deep_Pictures'Access, "M25-03 10-bit HDR files decode to the pinned pictures");
-      Register_Routine (T, HDR_Files'Access,
-                        "M25-03 light levels of every container, playback, thumbnails and 16-bit pictures");
+      if Build_Options.Patented then
+         Register_Routine (T, Deep_Pictures'Access, "M25-03 10-bit HDR files decode to the pinned pictures");
+         Register_Routine (T, HDR_Files'Access,
+                           "M25-03 light levels of every container, playback, thumbnails and 16-bit pictures");
+      end if;
       Register_Routine (T, MPEG4_Pictures'Access,
                         "M23-01, M23-02 MPEG-4 Part 2, packed B pictures: every picture once, in order, on time");
       Register_Routine (T, H263_Pictures'Access, "M23-03 H.263 and Sorenson H.263: pictures and times");

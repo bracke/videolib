@@ -429,6 +429,9 @@ package body Videolib_Fixtures.Audio_Interop is
 
    function Cases return Case_List is (Table);
 
+   function Is_Patented (Item : Case_Info) return Boolean is
+     (Item.Audio in Opus_Codec | AAC_Encoding | DTS_Express_Codec | TrueHD_Codec | AMR_WB_Codec);
+
    function Frame_Count (Item : Case_Info) return Positive is (Item.Rate * Duration_Ms / 1000);
 
    function Signal (C : Positive; N : Natural) return Integer is

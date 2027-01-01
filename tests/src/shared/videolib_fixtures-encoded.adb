@@ -206,14 +206,15 @@ package body Videolib_Fixtures.Encoded is
         [S ("vp8_normal.webm", (VP8, Quality => 75, others => <>), WebM),
          S ("vp8_fast.ivf", (VP8, Quality => 50, Effort => Fast, others => <>), IVF),
          S ("vp8_best.mkv", (VP8, Quality => 90, Effort => Best, Key_Interval => 5, others => <>), Matroska),
-         S ("vp8_rate.webm", (VP8, Bit_Rate => 600_000, Rate_Known => True, others => <>), WebM),
-         S ("vp9_normal.webm", (VP9, Quality => 75, others => <>), WebM),
+         S ("vp8_rate.webm", (VP8, Bit_Rate => 600_000, Rate_Known => True, others => <>), WebM)];
+      Later : constant Scene_Case_Array :=
+        [S ("vp9_normal.webm", (VP9, Quality => 75, others => <>), WebM),
          S ("vp9_fast.ivf", (VP9, Quality => 50, Effort => Fast, others => <>), IVF),
          S ("vp9_best.mp4", (VP9, Quality => 60, Effort => Best, Key_Interval => 5, others => <>), MP4),
          S ("vp9_in_order.mkv", (VP9, Quality => 90, Between => False, others => <>), Matroska),
          S ("vp9_rate.webm", (VP9, Bit_Rate => 600_000, Rate_Known => True, others => <>), WebM)];
    begin
-      return (if Can_Encode (AVC) then H264 & Web else Web);
+      return (if Can_Encode (AVC) then H264 & Web & Later else Web);
    end Lossy_Cases;
 
    function Moving (Width, Height, Frames : Positive; Cut : Natural := 0) return Byte_Array is

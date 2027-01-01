@@ -1,12 +1,12 @@
 with Ada.Unchecked_Deallocation;
 with Videolib.Colour;
+with Videolib.Internal.Build_Options;
 with Videolib.Internal.Buffers;
 with Videolib.Internal.Byte_Lists;
-with Videolib.Internal.Codecs.VP9.Encoding;
-with Videolib.Internal.Encoders.AVC_Option;
 with Videolib.Internal.Encoders.FFV1;
 with Videolib.Internal.Encoders.GIF;
 with Videolib.Internal.Encoders.MJPEG;
+with Videolib.Internal.Encoders.Patented_Option;
 with Videolib.Internal.Encoders.Raw;
 with Videolib.Internal.Encoders.VP8;
 with Videolib.Internal.Frame_Bridge;
@@ -172,8 +172,8 @@ package body Videolib.Encoders is
    end Drop_Coder;
 
    function Can_Encode (Codec : Codec_Id) return Boolean is
-     (Codec in Raw_Video | FFV1 | MJPEG | GIF_Animation | VP8 | VP9
-      or else (Codec = AVC and then Coders.AVC_Option.Enabled));
+     (Codec in Raw_Video | FFV1 | MJPEG | GIF_Animation | VP8
+      or else (Codec in AVC | VP9 and then Build_Options.Patented_Formats));
 
    function Usable (Info : Videolib.Frames.Frame_Info) return Boolean is
      (Info.Visible_Width > 0 and then Info.Visible_Height > 0
@@ -225,7 +225,7 @@ package body Videolib.Encoders is
       Item.Coder := null;
       if Card /= Videolib.Cards.Off then
          if Settings.Codec = AVC then
-            Item.Coder := Coders.AVC_Option.Create (On_Card => True);
+            Item.Coder := Coders.Patented_Option.Create (AVC, On_Card => True);
          end if;
          if Item.Coder = null then
             Videolib.Diagnostics.Add
@@ -244,10 +244,9 @@ package body Videolib.Encoders is
            (case Settings.Codec is
                when Raw_Video => new Coders.Raw.Raw_Encoder,
                when FFV1      => new Coders.FFV1.FFV1_Encoder,
-               when AVC       => Coders.AVC_Option.Create,
+               when AVC | VP9 => Coders.Patented_Option.Create (Settings.Codec),
                when MJPEG     => new Coders.MJPEG.MJPEG_Encoder,
                when VP8       => new Coders.VP8.VP8_Encoder,
-               when VP9       => new Videolib.Internal.Codecs.VP9.Encoding.VP9_Encoder,
                when others    => new Coders.GIF.GIF_Encoder);
       end if;
       if Workers > 1 and then Item.Coder.Uses_Workers then

@@ -75,7 +75,7 @@ package body Videolib.Testing.Test_Robustness is
          while More_Entries (Search) loop
             Get_Next_Entry (Search, Item);
             if Wanted (Simple_Name (Item)) and then Size (Item) <= Max_Seed
-              and then (Build_Options.With_AVC or else Ada.Strings.Fixed.Index (Simple_Name (Item), "_avc_") = 0)
+              and then (Build_Options.Patented or else Ada.Strings.Fixed.Index (Simple_Name (Item), "_avc_") = 0)
             then
                Result.Append (Seed'(To_Unbounded_String (Simple_Name (Item)), Load (Full_Name (Item))));
             end if;

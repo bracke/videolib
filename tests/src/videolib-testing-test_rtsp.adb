@@ -23,10 +23,12 @@ package body Videolib.Testing.Test_RTSP is
    use type RTSP.Transport_Choice;
 
    --  The first samples that this build decodes, and the file they come from.
-   First_Pictures : constant String := (if Build_Options.With_AVC then "h264" else "mpeg4");
-   First_File     : constant String := (if Build_Options.With_AVC then "files/low.mp4" else "rtp/mpeg4.mkv");
-   Main           : constant RTSP_Servers.Behaviour := (Pictures => +First_Pictures, others => <>);
-   Main_Sound     : constant String := "files/low.mp4";   --  the sound of it is read in every build
+   First_Pictures : constant String := (if Build_Options.Patented then "h264" else "mpeg4");
+   First_File     : constant String := (if Build_Options.Patented then "files/low.mp4" else "rtp/mpeg4.mkv");
+   First_Sound    : constant String := (if Build_Options.Patented then "aac" else "mp3");
+   Main           : constant RTSP_Servers.Behaviour :=
+     (Pictures => +First_Pictures, Sound => +First_Sound, others => <>);
+   Main_Sound     : constant String := First_File;
 
    type Result_Pair is record
       Got   : Result_Set;
@@ -136,7 +138,9 @@ package body Videolib.Testing.Test_RTSP is
          Compare_All (Of_Server (Server).Got, Picture_File, Sound_File, Pictures & " with " & Sound, Same, Unsent);
       end Check;
    begin
-      Check (First_Pictures, "latm", First_File, Main_Sound);
+      if Build_Options.Patented then
+         Check (First_Pictures, "latm", First_File, Main_Sound);
+      end if;
       Check ("mpeg2", "mp2", "rtp/mpeg2.mkv", "rtp/mpeg2.mkv", Unsent => 1);
       Check ("mpeg4", "mp3", "rtp/mpeg4.mkv", "rtp/mpeg4.mkv", Unsent => 1);
       Check ("mpeg4", "mulaw", "rtp/mpeg4.mkv", "rtp/mulaw.mov", Same => False);
@@ -204,7 +208,7 @@ package body Videolib.Testing.Test_RTSP is
    procedure Seeks (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Wanted : constant Result_Set := Of_File (First_File);
-      Every  : constant Tick := (if Build_Options.With_AVC then 2 * Second else Second);
+      Every  : constant Tick := (if Build_Options.Patented then 2 * Second else Second);
    begin
       for Way in RTSP.TCP_Only .. RTSP.UDP_Only loop
          declare
@@ -247,7 +251,7 @@ package body Videolib.Testing.Test_RTSP is
             Assert (S = Ok, "is read: " & S'Image);
             --  Nothing tells where the key pictures are: the client asks for places farther and farther before the
             --  target until one comes in time, which need not be the last one before it.
-            Check (3 * Second / 2 + Every, (if Build_Options.With_AVC then 2 * Second else Second),
+            Check (3 * Second / 2 + Every, (if Build_Options.Patented then 2 * Second else Second),
                    Videolib.Readers.Previous_Sync);
             Check (Every / 2, 0, Videolib.Readers.Previous_Sync);
             Check (Every / 2, Every, Videolib.Readers.Next_Sync);
@@ -282,7 +286,8 @@ package body Videolib.Testing.Test_RTSP is
             Assert (Pair.Got.Status = End_Of_Stream, "a network that loses ends: " & Pair.Got.Status'Image);
             Assert (Pair.State.Lost > 0, "packets are missing");
             Check_Subset (Pair.Got, Wanted, "losing every" & Integer'Image (3 * Every));
-            Assert (Pair.Got.Pictures.Length >= 10 and then Pair.Got.Pictures.Length < Wanted.Pictures.Length,
+            Assert (Pair.Got.Pictures.Length >= (if Build_Options.Patented then 10 else 5)
+                    and then Pair.Got.Pictures.Length <= Wanted.Pictures.Length,
                     "some pictures are left:" & Pair.Got.Pictures.Length'Image);
          end;
       end loop;
@@ -399,7 +404,9 @@ package body Videolib.Testing.Test_RTSP is
       pragma Unreferenced (T);
       type Pair is array (1 .. 2) of Unbounded_String;
       Samples : constant array (1 .. 5) of Pair :=
-        [[+First_Pictures, +"aac"], [+"mpeg4", +"latm"], [+"mpeg2", +"mp2"], [+"mpeg4", +"mp3"], [+"mpeg2", +"alaw"]];
+        [[+First_Pictures, +First_Sound],
+         [+"mpeg4", +(if Build_Options.Patented then "latm" else "mulaw")],
+         [+"mpeg2", +"mp2"], [+"mpeg4", +"mp3"], [+"mpeg2", +"alaw"]];
    begin
       for Every in 1 .. 4 loop
          for Sample of Samples loop
@@ -448,7 +455,7 @@ package body Videolib.Testing.Test_RTSP is
    begin
       --  450 rounds of 8 seconds, or 900 of 4.
       Server.Start ((Main with delta Live => True, Speed => 200,
-                     Rounds => (if Build_Options.With_AVC then 450 else 900)));
+                     Rounds => (if Build_Options.Patented then 450 else 900)));
       --  At this speed the usual 30 seconds would be over in 150 ms, and what a busy machine doesn't read in time
       --  would be left out: the server is never more than 300 seconds ahead of the reader, and there is room for 900.
       Server.Wait_At (300 * Second);

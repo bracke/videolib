@@ -614,7 +614,7 @@ package body Videolib.Internal.MXF_Structure is
          case Container (14) is
             when 1 | 3 =>
                return Frame_Wrapping;
-            when 2 | 4 | 5 | 7 | 8 | 9 | 16#0F# | 16#10# | 16#23# =>
+            when 2 | 4 | 5 | 7 | 8 | 9 | 16#0F# | 16#10# =>
                return
                  (case Container (16) is
                      when 1 => Frame_Wrapping, when 2 => Clip_Wrapping, when 0 => Unknown_Wrapping,
@@ -623,7 +623,7 @@ package body Videolib.Internal.MXF_Structure is
                return
                  (case Container (15) is
                      when 1 | 3 => Frame_Wrapping, when 2 | 4 => Clip_Wrapping, when others => Other_Wrapping);
-            when 16#0A# | 16#0C# | 16#11# | 16#12# | 16#1C# =>
+            when 16#0A# | 16#0C# | 16#11# | 16#12# | 16#1C# | 16#23# =>
                return
                  (case Container (15) is
                      when 1 => Frame_Wrapping, when 2 => Clip_Wrapping, when others => Other_Wrapping);

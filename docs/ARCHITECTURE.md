@@ -85,23 +85,23 @@ elaboration, so clients cannot fabricate a frame whose layout disagrees with its
 | `Videolib.Converting` | whole files: decoding, filters, encoding of pictures and sound, writing (ENCODING.md) |
 | `Videolib.Internal.*` | private: checked arithmetic, byte/bit readers, EBML integers, budgets, buffers, bridges, demultiplexers, codecs, worker pools, sample kernels and filters |
 
-The AVC decoder and encoder are in `src/avc/`. A video with several views has one decoder record for each, sharing the parameter
+The formats that patents may cover (CODEC_REVIEW.md) are in `src/patented/`, among them the AVC decoder and encoder. A video with several views has one decoder record for each, sharing the parameter
 sets; scalable video one for each `dependency_id`. `Codecs.AVC.Decode_Layers` parses the layers of a picture from the lowest on
 into a store of coefficients and motion, `Codecs.AVC.Resampling` brings motion, samples and residuals to another size, and only
-the highest layer is reconstructed in full. The build option `VIDEOLIB_AVC=disabled` compiles `src/avc_off/` in its place
+the highest layer is reconstructed in full. By default, with `MEDIA_PATENTED_FORMATS=disabled`, `src/patented_off/` is compiled in its place; its `Codecs.Patented_Option` and `Encoders.Patented_Option` refuse
 (CODEC_REVIEW.md).
 
 ## The graphics card
 
 `src/vulkan/` holds what uses the system's Vulkan library, which is loaded by name at run time; `VIDEOLIB_VULKAN=disabled`
-compiles `src/vulkan_off/` in its place (and `src/avc/vulkan_off/` for `src/avc/vulkan/`). From the bottom up:
+compiles `src/vulkan_off/` in its place (and `src/patented/vulkan_off/` for `src/patented/vulkan/`). From the bottom up:
 `Vulkan.API` and `.Calls` (records and entry points), `.Host` (loading, per system), `.Devices` (one logical device shared
 by all users in the process, its queues and its loss), `.Stores` (charged memory), `.Sessions` (video sessions, the ring
 of pictures being decoded, copies back), `.Kept_Pictures` (pictures that frames still use), `.Painters` with the generated
 `.Shaders`, and `.Shown_Images` (images given to others). The AVC and VP9 decoders parse a stream as always and hand
 the parsed picture to a session instead of reconstructing it; output order, references and errors stay theirs.
 
-`src/avc/vulkan/` also holds the encoder of the card: `Encoders.AVC_Card_Sessions` (the video session, its queries and rate
+`src/patented/vulkan/` also holds the encoder of the card: `Encoders.AVC_Card_Sessions` (the video session, its queries and rate
 control) and `Encoders.AVC_Card_Coding`, which chooses the order of pictures and keeps those not yet written, so that the
 encoder on the processor can take over. Both encoders write their parameter sets through `Encoders.AVC_Headers`.
 
@@ -133,7 +133,7 @@ follow each other, and drops what is not shown.
 `Encoders` keeps the times and the order; an `Internal.Encoders.Video_Encoder` per codec makes the packets. The lossy ones share
 `Stills` (any frame as 8-bit 4:2:0), `Lookahead` (what a picture costs alone and predicted, on a quarter of its size: cuts and
 groups), `Rate_Control`, `Measures` (differences of blocks) and `Motion` (reference planes and the search). H.264 is in
-`src/avc/` (`AVC_Search` decides, `AVC_Transforms`, `AVC_Slices` writes CAVLC and CABAC). VP8 is in `Encoders.VP8*`. The VP9 encoder is
+`src/patented/` (`AVC_Search` decides, `AVC_Transforms`, `AVC_Slices` writes CAVLC and CABAC). VP8 is in `Encoders.VP8*`. The VP9 encoder is
 made of children of the decoder, `Codecs.VP9.Coding_*` and `.Encoding`, and uses its contexts, prediction, transforms, adaptation and
 loop filter, so that both sides cannot disagree. Rows of blocks are decided side by side by the worker pool, each some
 blocks behind the one above.

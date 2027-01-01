@@ -46,6 +46,17 @@ package Videolib.Capabilities is
       Audio_Decoding, Fragmented_MP4, Parallel_Decoding, Card_Decoding, Card_Rendering, Card_Images,
       Card_Encoding, Writing, Encoding);
 
+   --  Whether this build of the library has the formats that patents may cover (Is_Patented_Format). The build option
+   --  MEDIA_PATENTED_FORMATS decides, which audiolib shares; without it these formats are recognised and refused.
+   --  @return True if they are there.
+   function Patented_Formats return Boolean;
+
+   --  Whether a codec is one of those that only a build with patented formats has. Of DTS, which is not one of them,
+   --  DTS-HD beyond its core and DTS Express depend on that build too.
+   --  @param Codec The codec.
+   --  @return True for AVC, VP9, VC1, ProRes, VC3, AAC, Opus, TrueHD, AMR_WB, WMA_Pro, WMA_Lossless and WMA_Voice.
+   function Is_Patented_Format (Codec : Codec_Id) return Boolean;
+
    --  The support of a container's demultiplexer.
    --  @param Kind The container.
    --  @return Its level.

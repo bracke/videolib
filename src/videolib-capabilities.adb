@@ -1,6 +1,6 @@
 with Ada.Characters.Handling;
+with Videolib.Internal.Build_Options;
 with Videolib.Internal.Card_Option;
-with Videolib.Internal.Codecs.AVC_Option;
 
 package body Videolib.Capabilities is
 
@@ -11,9 +11,9 @@ package body Videolib.Capabilities is
       Level : Support_Level;
    end record;
 
-   --  The AVC decoder is a build option (docs/CODEC_REVIEW.md).
-   AVC_Level : constant Support_Level :=
-     (if Videolib.Internal.Codecs.AVC_Option.Enabled then Verified else Optional);
+   --  The formats that patents may cover are a build option (docs/CODEC_REVIEW.md).
+   Patented_Level : constant Support_Level :=
+     (if Videolib.Internal.Build_Options.Patented_Formats then Verified else Optional);
 
    --  So is the graphics card.
    Card_Level : constant Support_Level :=
@@ -43,7 +43,7 @@ package body Videolib.Capabilities is
       (MP4, TrueHD, Verified), (Matroska, TrueHD, Verified), (MPEG_TS, TrueHD, Verified), (MPEG_PS, TrueHD, Verified),
       (Matroska, MLP, Verified),
       (AVI, ADPCM, Verified), (QuickTime, ADPCM, Verified), (Matroska, ADPCM, Verified),
-      (AVI, AVC, AVC_Level), (Matroska, AVC, AVC_Level), (MP4, AVC, AVC_Level), (QuickTime, AVC, AVC_Level),
+      (AVI, AVC, Verified), (Matroska, AVC, Verified), (MP4, AVC, Verified), (QuickTime, AVC, Verified),
       (AVI, MPEG4_Part2, Verified), (Matroska, MPEG4_Part2, Verified), (MP4, MPEG4_Part2, Verified),
       (QuickTime, MPEG4_Part2, Verified), (AVI, H263, Verified), (Matroska, H263, Verified), (MP4, H263, Verified),
       (QuickTime, H263, Verified), (AVI, Sorenson_H263, Verified), (Matroska, Sorenson_H263, Verified),
@@ -54,9 +54,9 @@ package body Videolib.Capabilities is
       (AVI, MPEG1_Video, Verified), (Matroska, MPEG1_Video, Verified), (MP4, MPEG1_Video, Verified),
       (QuickTime, MPEG1_Video, Verified), (AVI, MPEG2_Video, Verified), (Matroska, MPEG2_Video, Verified),
       (MP4, MPEG2_Video, Verified), (QuickTime, MPEG2_Video, Verified),
-      (MPEG_TS, AVC, AVC_Level), (MPEG_TS, MPEG1_Video, Verified), (MPEG_TS, MPEG2_Video, Verified),
-      (MPEG_TS, MPEG4_Part2, Verified), (MPEG_PS, AVC, AVC_Level), (MPEG_PS, MPEG1_Video, Verified),
-      (MPEG_PS, MPEG2_Video, Verified), (MPEG_PS, MPEG4_Part2, Verified), (Elementary_Video, AVC, AVC_Level),
+      (MPEG_TS, AVC, Verified), (MPEG_TS, MPEG1_Video, Verified), (MPEG_TS, MPEG2_Video, Verified),
+      (MPEG_TS, MPEG4_Part2, Verified), (MPEG_PS, AVC, Verified), (MPEG_PS, MPEG1_Video, Verified),
+      (MPEG_PS, MPEG2_Video, Verified), (MPEG_PS, MPEG4_Part2, Verified), (Elementary_Video, AVC, Verified),
       (Elementary_Video, MPEG1_Video, Verified), (Elementary_Video, MPEG2_Video, Verified),
       (MPEG_TS, MP1, Verified), (MPEG_TS, MP2, Verified), (MPEG_TS, MP3, Verified), (MPEG_TS, AAC, Verified),
       (MPEG_TS, AC3, Verified), (MPEG_TS, EAC3, Verified), (MPEG_TS, DTS, Verified), (MPEG_TS, PCM_Audio, Verified),
@@ -65,13 +65,13 @@ package body Videolib.Capabilities is
       (Ogg, Theora, Verified), (Ogg, VP8, Verified), (Matroska, Theora, Verified),
       (AVI, VP3, Verified), (Matroska, VP3, Verified),
       (QuickTime, VP3, Verified),
-      (FLV, AVC, AVC_Level), (FLV, Sorenson_H263, Verified), (FLV, VP6, Verified), (FLV, Screen_Video, Verified),
+      (FLV, AVC, Verified), (FLV, Sorenson_H263, Verified), (FLV, VP6, Verified), (FLV, Screen_Video, Verified),
       (FLV, VP8, Verified), (FLV, VP9, Verified), (AVI, VP8, Verified), (AVI, VP9, Verified),
       (AVI, ProRes, Verified),
       (AVI, VP6, Verified), (Matroska, VP6, Verified), (AVI, Screen_Video, Verified),
       (Matroska, Screen_Video, Verified),
       (ASF, MPEG4_Part2, Verified), (ASF, MS_MPEG4_V2, Verified), (ASF, MS_MPEG4_V3, Verified),
-      (ASF, MJPEG, Verified), (ASF, AVC, AVC_Level),
+      (ASF, MJPEG, Verified), (ASF, AVC, Verified),
       (ASF, WMV1, Verified), (ASF, WMV2, Verified), (ASF, VC1, Verified), (AVI, WMV1, Verified),
       (AVI, WMV2, Verified), (AVI, VC1, Verified), (Matroska, WMV1, Verified), (Matroska, WMV2, Verified),
       (Matroska, VC1, Verified), (MP4, VC1, Verified), (MPEG_TS, VC1, Verified), (MPEG_PS, VC1, Verified),
@@ -79,7 +79,7 @@ package body Videolib.Capabilities is
       (QuickTime, ProRes, Verified), (MP4, ProRes, Verified), (Matroska, ProRes, Verified),
       (QuickTime, VC3, Verified), (MP4, VC3, Verified), (Matroska, VC3, Verified), (AVI, VC3, Verified),
       (MXF, ProRes, Verified), (MXF, VC3, Verified), (MXF, MPEG2_Video, Verified), (MXF, MPEG4_Part2, Verified),
-      (MXF, AVC, AVC_Level), (MXF, VC1, Verified), (MXF, Raw_Video, Verified), (MXF, FFV1, Verified),
+      (MXF, AVC, Verified), (MXF, VC1, Verified), (MXF, Raw_Video, Verified), (MXF, FFV1, Verified),
       (MXF, PCM_Audio, Verified),
       (ASF, WMA, Verified), (ASF, WMA_Pro, Verified), (ASF, WMA_Lossless, Verified), (ASF, WMA_Voice, Verified),
       (ASF, MP3, Verified), (ASF, MP2, Verified), (ASF, AAC, Verified), (ASF, AC3, Verified),
@@ -89,16 +89,23 @@ package body Videolib.Capabilities is
       (FLV, Speex, Verified), (FLV, Nellymoser, Verified), (FLV, Opus, Verified), (FLV, FLAC, Verified),
       (FLV, AC3, Verified), (FLV, EAC3, Verified)];
 
+   function Patented_Formats return Boolean is (Videolib.Internal.Build_Options.Patented_Formats);
+
+   function Is_Patented_Format (Codec : Codec_Id) return Boolean is
+     (Codec in AVC | VP9 | VC1 | ProRes | VC3 | AAC | Opus | TrueHD | AMR_WB | WMA_Pro | WMA_Lossless | WMA_Voice);
+
    function Container_Support (Kind : Container_Kind) return Support_Level is
      (case Kind is
-         when Demuxed_Container => Verified,
-         when Unknown_Container => Unsupported);
+         --  Nothing but VC-1 is stored in these files.
+         when RCV => Patented_Level,
+         when Unknown_Container => Unsupported,
+         when others => Verified);
 
    function Binding_Support (Kind : Container_Kind; Codec : Codec_Id) return Support_Level is
    begin
       for B of Bindings loop
          if B.Kind = Kind and then B.Codec = Codec then
-            return B.Level;
+            return (if Is_Patented_Format (Codec) and then B.Level = Verified then Patented_Level else B.Level);
          end if;
       end loop;
       return (if Kind in Demuxed_Container and then Codec in Video_Codec then Planned else Unsupported);
@@ -114,8 +121,9 @@ package body Videolib.Capabilities is
 
    function Card_Support (Codec : Codec_Id) return Support_Level is
      (case Codec is
-         when AVC    => (if AVC_Level = Verified then Card_Level else AVC_Level),
-         when VP9    => (if Card_Level = Verified then Implemented_Unverified else Card_Level),
+         when AVC    => (if Patented_Formats then Card_Level else Optional),
+         when VP9    => (if not Patented_Formats then Optional
+                         elsif Card_Level = Verified then Implemented_Unverified else Card_Level),
          when others => Unsupported);
 
    function Card_Profile (Codec : Codec_Id) return String is

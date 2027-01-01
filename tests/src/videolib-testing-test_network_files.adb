@@ -26,7 +26,7 @@ package body Videolib.Testing.Test_Network_Files is
    use type Videolib.Packets.Packet_Info;
 
    Movie : constant String :=
-     (if Build_Options.With_AVC then "fixtures/interop/mp4_avc_32x24.mp4" else "fixtures/net/rtp/mpeg4.mkv");
+     (if Build_Options.Patented then "fixtures/interop/mp4_avc_32x24.mp4" else "fixtures/net/rtp/mpeg4.mkv");
 
    function Text (Value : String) return Unbounded_String renames To_Unbounded_String;
 

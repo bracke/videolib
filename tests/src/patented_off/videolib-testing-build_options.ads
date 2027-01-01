@@ -1,7 +1,7 @@
 --  What the library under test was built with.
 package Videolib.Testing.Build_Options is
 
-   --  VIDEOLIB_AVC of videolib.gpr.
-   With_AVC : constant Boolean := True;
+   --  MEDIA_PATENTED_FORMATS of videolib.gpr.
+   Patented : constant Boolean := False;
 
 end Videolib.Testing.Build_Options;

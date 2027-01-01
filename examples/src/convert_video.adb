@@ -17,6 +17,7 @@ with Videolib.Timestamps;
 --  The extension of TARGET names the container. The keys:
 --
 --     video=h264|vp8|vp9|raw|ffv1|mjpeg|gif|copy|none    audio=aac|opus|vorbis|flac|alac|pcm|copy|none
+--  A build without the formats that patents may cover (README.md) refuses h264, vp9, aac and opus.
 --     quality=1..100        abr=BITS PER SECOND            channels=stereo|mono
 --     vbr=BITS PER SECOND   effort=fast|normal|best        size=WIDTHxHEIGHT
 --     from=SECONDS          to=SECONDS                     subtitles=no
