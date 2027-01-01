@@ -14,7 +14,7 @@
 | SPARK proof scope, fuzz smoke, support truth, public documentation, dependency review | passing, as lanes of `check_all` |
 | Line coverage | 93.54 % (minimum 90 %, TESTING.md), measured before AAC, AC-3, ALAC, MP3 and MP2 audio were added and not repeated since |
 | CI (`.github/workflows/ci.yml`: Linux, Windows, macOS) | revision 2b7d4f4, with AVC and AAC, passed on all three. AC-3, Opus in MP4, ALAC, MP3 and MP2 have not run in CI |
-| Benchmarks | BENCHMARKS.md marks 7 of its targets as missed, all at 1080p. The record predates the overlapped VP8 and VP9 loop filters, and AVC has no dataset |
+| Benchmarks | BENCHMARKS.md, measured on 2027-01-01 with every format built in, marks 5 of its targets as missed, all at 1080p: 60 pictures a second for noisy MJPEG, noisy VP9 and both FFV1 files, and 30 for noisy FFV1. AVC has no dataset |
 
 ## Open release obligations
 
