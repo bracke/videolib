@@ -57,8 +57,6 @@ picture, and an end at most one picture's time late (16.7 ms at 60 pictures a se
   patents may cover are left out of the default build; that decides what is built, not what may be distributed. Open
   questions there:
   - whether the notice of 3GPP TS 26.410 restricts its use as a reference for AAC;
-  - whether the two tables of numbers that audiolib's DTS decoder takes from FFmpeg (LGPL 2.1 or later) are protected,
-    and what would follow for a distribution;
   - the reviews of MJPEG, FFV1, GIF and some audio codecs, which are not recorded.
 - **Speed:** the owner accepts the missed targets or asks for more work.
 - **Evidence:** measure coverage again; run extended fuzzing, the `ada_quality` report and `check_all --release`.
